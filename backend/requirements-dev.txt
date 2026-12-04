@@ -1,0 +1,8 @@
+# CyberLab 后端开发/测试依赖（仅开发机与 CI；不进入运行时镜像）
+# 运行时依赖经 -r 一并安装，保证测试环境与镜像依赖版本一致。
+-r requirements.txt
+
+pytest>=8.3,<9.0                 # 单元/契约/集成测试
+pytest-asyncio>=0.24,<2.0        # async 测试（迁移/仓储/沙箱兜底）
+ruff>=0.8,<1.0                   # lint / format
+mypy>=1.13,<2.0                  # 静态类型检查

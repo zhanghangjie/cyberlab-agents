@@ -4,9 +4,10 @@ Revision ID: 0002
 Revises: 0001
 Create Date: 2026-12-04
 
-phase2 §2.3.1 默认权重行（WHERE NOT EXISTS）
+phase2 §2.3.1 默认权重行（WHERE NOT EXISTS + 固定主键 ON CONFLICT DO NOTHING）
 phase2 §2.3.2 全部 41 条 system_config 种子（逐条 INSERT ... ON CONFLICT DO NOTHING）
 参数禁止在应用代码写死；重复执行幂等（§2.3/§2.4）。
+downgrade 仅删除未被管理员改动（config_json 仍等于种子值）的行。
 """
 from __future__ import annotations
 
@@ -22,17 +23,23 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
-_DEFAULT_WEIGHT_SQL = """
+_DEFAULT_WEIGHT_ID = "wgt_01JQZ8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z"
+_DEFAULT_WEIGHT_JSON = (
+    '{"practical":0.5000,"innovation":0.2000,"teamwork":0.1500,"literacy":0.1500}'
+)
+
+# §2.3.1：仅当无 active global 权重行时插入；同时以固定主键做冲突兜底，
+# 避免该 ID 已存在（例如历史切换后重新执行迁移）时的主键冲突。
+_DEFAULT_WEIGHT_SQL = f"""
 INSERT INTO weight_configs (
     weight_config_id, scope, class_id, config_json, version, is_active, effective_from, created_by, created_at
 )
-SELECT 'wgt_01JQZ8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z', 'global', NULL,
-       '{"practical":0.5000,"innovation":0.2000,"teamwork":0.1500,"literacy":0.1500}'::jsonb,
+SELECT '{_DEFAULT_WEIGHT_ID}', 'global', NULL,
+       '{_DEFAULT_WEIGHT_JSON}'::jsonb,
        1, TRUE, now(), NULL, now()
 WHERE NOT EXISTS (SELECT 1 FROM weight_configs WHERE scope = 'global' AND is_active = TRUE)
+ON CONFLICT (weight_config_id) DO NOTHING
 """
-
-_DEFAULT_WEIGHT_ID = "wgt_01JQZ8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z"
 
 # §2.3.2 全部 41 条（顺序与文档一致；值逐字取自文档）
 _SYSTEM_CONFIG_SEEDS: tuple[tuple[str, str], ...] = (
@@ -112,14 +119,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for config_key, _ in _SYSTEM_CONFIG_SEEDS:
+    # 种子回滚只清理"仍等于种子值"的行；管理员改过的配置保留，避免 downgrade 丢数据。
+    delete_config = sa.text(
+        "DELETE FROM system_config "
+        "WHERE config_key = :config_key AND config_json = CAST(:config_json AS jsonb)"
+    )
+    for config_key, config_json in _SYSTEM_CONFIG_SEEDS:
         op.execute(
-            sa.text("DELETE FROM system_config WHERE config_key = :config_key").bindparams(
-                config_key=config_key
-            )
+            delete_config.bindparams(config_key=config_key, config_json=config_json)
         )
     op.execute(
-        sa.text("DELETE FROM weight_configs WHERE weight_config_id = :weight_config_id").bindparams(
-            weight_config_id=_DEFAULT_WEIGHT_ID
+        sa.text(
+            "DELETE FROM weight_configs "
+            "WHERE weight_config_id = :weight_config_id "
+            "AND config_json = CAST(:config_json AS jsonb)"
+        ).bindparams(
+            weight_config_id=_DEFAULT_WEIGHT_ID,
+            config_json=_DEFAULT_WEIGHT_JSON,
         )
     )

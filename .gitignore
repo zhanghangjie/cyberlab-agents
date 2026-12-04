@@ -9,6 +9,9 @@ build/
 # 环境与密钥
 .env
 .env.*
+secrets/
+*.key
+*.pem
 
 # 缓存
 __pycache__/

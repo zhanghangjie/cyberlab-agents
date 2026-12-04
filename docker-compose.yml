@@ -90,6 +90,7 @@ services:
       - sm_api_worker_key
       - sm_api_range_proxy_key
       - sm_api_scheduler_key
+    depends_on: *db-wait
     healthcheck:
       test: ["CMD", "python", "-c", "import docker; docker.from_env().ping()"]
       interval: 15s
@@ -127,6 +128,7 @@ services:
     secrets:
       - db_llm_gateway_password
       - llm_provider_key
+    depends_on: *db-wait
     healthcheck:
       test:
         - CMD

@@ -10,6 +10,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Sequence,
     String,
     Text,
     text,
@@ -18,6 +19,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
+
+# DDL §2.2：seq BIGSERIAL NOT NULL UNIQUE。
+# BIGSERIAL 展开为 BIGINT + owned sequence `events_seq_seq` + DEFAULT nextval(...)。
+# ORM 侧以显式 Sequence 表达该 owned sequence，序列名与 PostgreSQL BIGSERIAL 的
+# 默认命名一致；Alembic 反射时识别"owned sequence + integer column"即视为 SERIAL，
+# 且不比较序列 default（若额外写 server_default 会与反射结果产生伪 modify_default）。
+_EVENTS_SEQ = Sequence("events_seq_seq")
 
 
 class Event(Base):
@@ -33,13 +41,11 @@ class Event(Base):
     )
 
     event_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    # BIGSERIAL：PostgreSQL 侧为 bigint + owned sequence；模型用 autoincrement 表达，
-    # 使 Alembic autogenerate 将反射出的 SERIAL 视为一致（不重复生成 default 变更）。
     seq: Mapped[int] = mapped_column(
         BigInteger,
+        _EVENTS_SEQ,
         nullable=False,
         unique=True,
-        autoincrement=True,
     )
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     aggregate_type: Mapped[str] = mapped_column(String(32), nullable=False)

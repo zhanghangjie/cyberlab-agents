@@ -1,0 +1,40 @@
+# Docker 构建上下文排除（phase2 §1.2）
+# 源码目录 backend/ frontend/ 保留；其余内容不得进入镜像层。
+
+# 版本控制与协作配置
+.git
+.gitignore
+.claude
+
+# 密钥与本地环境（生产以 Docker secrets 注入，绝不进入镜像）
+secrets
+.env
+.env.*
+*.key
+*.pem
+
+# 正式文档与本地产出（镜像运行不需要）
+docs
+*.pdf
+网安攻防智能体(2).pdf
+网安攻防智能体平台（Demo 版）：项目架构与 API 接口契约.md
+
+# 缓存 / 构建产物 / 测试与虚拟环境
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov
+**/.venv
+**/venv
+**/node_modules
+**/dist
+**/build
+**/*.egg-info
+*.log
+
+# 本地数据库文件
+*.sqlite3
+*.db
