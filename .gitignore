@@ -1,0 +1,34 @@
+# 依赖与构建产物
+node_modules/
+venv/
+.venv/
+dist/
+build/
+*.egg-info/
+
+# 环境与密钥
+.env
+.env.*
+
+# 缓存
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# IDE / 系统
+.idea/
+.vscode/
+.DS_Store
+*.log
+
+# 本地数据
+*.sqlite3
+*.db
+
+# 申报书原文（本地留存；仓库以 docs/project-brief.md 蒸馏版为准）
+网安攻防智能体(2).pdf

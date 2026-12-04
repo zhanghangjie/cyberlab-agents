@@ -1,0 +1,2759 @@
+# 网安攻防智能体平台 — 阶段二技术架构与接口契约
+
+## 0. 版本与基线
+
+| 项 | 内容 |
+|---|---|
+| 文档版本 | **v1.3 · 2026-12-04 · 状态：契约固化版**（S-01~S-18 已拍板固化 + 阶段三 DoR 追加；`docs/contract-review-decision-log.md` 全部“待 v1.2”决议已落地） |
+| 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.0（D-03 修订后：头部基线已指向 brief v0.2；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.3 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（2026-12-04 用户逐条拍板；S-01~S-18 于 2026-12-04 全部拍板并固化于本文 v1.3） |
+| 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
+| 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.3 锁定 |
+
+**D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
+
+### 0.1 全局契约约定
+
+- 字段名 `snake_case`；JSON 枚举值小写 `snake_case`；错误码大写常量。
+- ID 统一 `{前缀}_{ULID}`，应用层生成，数据库 `TEXT`；时间 ISO-8601 UTC，数据库 `TIMESTAMPTZ`。
+- 分数 `NUMERIC(5,2)` 0–100；权重 0–1、四位小数；Elo `NUMERIC(7,2)`。
+- REST 前缀 `/api/v1`；SSE `/api/v1/events/stream`；终端 WS `/ws/sandboxes/{sandbox_id}/terminal`；HTTP 靶场 `/range/{sandbox_id}/...`。
+- 成功直接返回资源或 `Page<T>`；失败统一 `ApiError`。
+- 鉴权：`Authorization: Bearer <JWT>`（HS256；claims：`sub=user_id`、`role`（仅展示，不授权）、`exp`、`jti`）。**每次请求必须回查 DB 的 `users.status` 与 `users.role`，授权只用 DB 角色（B-08/遗漏-05）**；禁用立即失效。
+- JWT 默认 8h 可配（`auth.jwt_expires_seconds=28800`）；v1 无 Refresh Token、无 jti 黑名单；过期返回 401 `TOKEN_EXPIRED`，前端重新登录。
+- 数据权限：学生仅本人；教师仅本班；管理员全量；越权统一 403，不泄露资源是否存在。
+- 智能体之间禁止直接 import；只经 Dispatcher 任务、黑板、事件三通道（brief §2.2）。API 进程可同步调用单个智能体纯库函数（A-04，见 §1.4）。
+- **所有通往 LLM 网关的请求必须经过 DataSanitizer（fail-closed）**；任何绕过均视为架构缺陷。
+
+### 0.2 v1.2 变更摘要
+
+- 新增场景 `spec_json` JSON Schema 与 web_attack / log_analysis 完整种子（A-01，§2.7/§2.8）。
+- 新增实战分确定性公式与 Elo 参数表，全部系数入 `system_config`（A-02/A-03，§5.9/§5.10）。
+- 进程模型定为模式 (a)：智能体为纯库；同步交互走 API，耗时任务走 worker；`llm_calls.task_id` 可空、增 `session_id`（A-04，§1.4/§2.2）。
+- 每会话独立网络 `range_internal_{sandbox_id}`；code_exec `network=none`；对账回收孤儿网络（A-05，§1.2/§4.6/§5.7）。
+- web 加入 `range_ctl`，Nginx 直反代 `/range`；短期签名 Cookie 绑定 sandbox_id+student_id（A-06，§1.2/§3.3/§3.10）。
+- log_analysis 复用 `sim_runs` 承载提交，新增数据集/提交/查看接口（A-07，§3.3/§3.4/§4.7）。
+- 新增 Sandbox Manager 内部 API 与 HMAC-SHA256 签名契约（A-08，§3.10）。
+- 补齐路由引用全部 TS/Pydantic 类型；权重仅 class>global；process_penalty 语义精确化；aborted 自动评估与 `retry-evaluation`（A-09~A-12，§3/§5.3/§5.9）。
+- B-03~B-09、C-01~C-16、D-05、D-06、遗漏-01~06 全部落地；详见 §6 决议映射与冲突协调。
+
+### 0.3 v1.3 变更摘要（S-01~S-18 固化 + DoR）
+
+- 版本升 v1.3；S-01~S-18 全部由“待确认”改为【已拍板·2026-12-04 固化】，逐条登记固化章节（§6.2）并核验（§6.4）。
+- §5.9 评分算法按 S-02/S-03/S-04/S-18 原样固化：web 三源公式（flag 40%/alignment 40%/engagement 20%）、log 三源公式、缺失归一化、字段级算例与 Pydantic 输出模型。
+- §5.17 新增“靶场镜像构建规范”（S-11）：Dockerfile USER/非 root、flag root:root 0400、root 引导后降权、受限 flagd 读取、禁 env 注入、验收命令。
+- §2.3.2 全量 system_config 迁移种子（S-15），逐条 INSERT，覆盖 C-16 配置语义表全部 config_key。
+- §2.2 补强 terminal_tickets（S-08）：student_id 索引、consumed CHECK、列注释；system_config 增 key 格式 CHECK 与 updated_by 索引。
+- §3.8 核验 S-16 七个事件在 EventType 枚举与 payload 表中的字段级定义，并增 §3.8.1 固化核验表。
+- 文末追加 §7 阶段三开工前置检查表（DoR），P0/P1 全部 `[x] 已闭合`。
+
+---
+
+## 1. 总体架构
+
+### 1.1 组件分层图
+
+```mermaid
+flowchart TB
+  subgraph CLIENT["客户端（浏览器）"]
+    STU["学生工作台"]
+    TEA["教师看板"]
+    ADM["管理页"]
+  end
+  subgraph EDGE["接入层"]
+    WEB["web：React 静态站 + Nginx<br/>platform + range_ctl 双网络"]
+    API["api：FastAPI REST / SSE / WS 接入"]
+  end
+  subgraph ORCH["编排层"]
+    DISP["worker：自研 Dispatcher + 智能体执行"]
+    BUS["EventBus：events 落库 + LISTEN/NOTIFY"]
+  end
+  subgraph AGENTS["六个智能体（纯库，禁止互相 import）"]
+    P["M-03 profile"]; T["M-04 tutor"]; S["M-05 simulation"]
+    C["M-06 coder"]; V["M-07 evaluator"]; R["M-08 reporter"]
+  end
+  subgraph SEC["安全内核（独立包）"]
+    PG["PolicyGuard：pre/post + 留痕"]
+    DS["DataSanitizer：去 PII + 拦截 flag"]
+  end
+  subgraph SBX["靶场控制面"]
+    SM["sandbox_manager：唯一 Docker socket"]
+    RP["range_proxy：终端 / HTTP 代理"]
+    NET["每会话网络 range_internal_{sandbox_id}<br/>internal=true"]
+    DK["Docker Engine：靶场 / code_exec 容器"]
+  end
+  subgraph DATA["数据层"]
+    DB[("PostgreSQL 16")]
+  end
+  subgraph LLM["LLM 出口"]
+    GW["llm_gateway：OpenAI-compatible 唯一出口"]
+    PR["DeepSeek / 校方 vLLM / mock"]
+  end
+  STU --> WEB; TEA --> WEB; ADM --> WEB
+  WEB --> API
+  WEB -->|"/range 直反代"| RP
+  API --> DISP; API --> BUS; API --> DB
+  API -->|"同步：tutor/sim"| AGENTS
+  DISP --> AGENTS; DISP --> DB
+  AGENTS --> PG; AGENTS --> GW; AGENTS --> DB
+  GW --> DS; DS --> PR
+  SM --> DB; SM --> BUS; SM --> DK
+  RP --> SM; RP --> NET; NET --> DK
+  BUS --> API
+```
+
+关键约束：
+
+1. `api`/`worker`/智能体不挂 Docker socket；只有 `sandbox_manager` 挂载。
+2. 智能体不直接访问互联网、不持有模型 key；唯一模型出口 `llm_gateway`；网关 ingress 强制 DataSanitizer，fail-closed。
+3. `PolicyGuard` 在智能体输入前与输出后确定性执行，不用 LLM 判定，每次拦截留痕。
+4. 事件先写 `events`，提交后 `pg_notify`；SSE 只读推送，可按 `seq` 重放。
+5. 靶场容器只接入本会话独立 internal 网络；`range_proxy` 动态接入该网络；`code_exec` 使用 `network=none`。
+
+### 1.2 部署拓扑与 Docker Compose 服务清单
+
+| 服务 | 镜像/命令 | 网络 | 对外端口 | 卷 / secrets | 依赖 / 健康检查 | 职责 |
+|---|---|---|---|---|---|---|
+| `web` | `docker/web.Dockerfile`（Node 构建 + Nginx） | **platform + range_ctl** | `80`（生产 `443`） | 静态产物 | 依赖 `api`；`GET /healthz` | React 产物；反代 `/api`、`/ws`、**`/range`（直连 range_proxy）** |
+| `api` | `docker/api.Dockerfile` | platform | 不发布 | `config_data:ro`、DB 凭据 secret | `postgres` healthy、`migrate` 完成 | REST/SSE/WS 接入、鉴权、同步 tutor/simulation、读模型 |
+| `worker` | 同 api 镜像，`python -m cyberlab.main_worker` | platform | 无 | `config_data:ro`、DB 凭据 secret | 同上 | Dispatcher、evaluator/coder/reporter/profile、沙箱任务编排 |
+| `sandbox_manager` | `docker/sandbox_manager.Dockerfile` | platform + range_ctl | 不发布 | `/var/run/docker.sock:ro`、`config_data:ro`、`sm_api_*` secrets | Docker socket 可用性检查 | 容器/网络生命周期、对账、执行桥、终端票据消费、审计 |
+| `range_proxy` | `docker/range_proxy.Dockerfile` | range_ctl + 动态会话网络 | 不发布 | `range_cookie_key` secret | 依赖 `sandbox_manager` | 终端字节流、HTTP 反代、Cookie/票据校验；不持有 Docker socket |
+| `llm_gateway` | `docker/llm_gateway.Dockerfile` | platform | 不发布 | `llm_gateway` DB secret、provider key | `GET /healthz`；provider 可达性 | 唯一 LLM 出口；DataSanitizer、tier 路由、记账、熔断 |
+| `postgres` | `postgres:16` | platform | 不发布 | `pgdata`、初始化 role 脚本 | `pg_isready` | 业务数据、队列、事件流 |
+| `migrate` | 同 api 镜像，`alembic upgrade head` | platform | 无 | **独立 DDL 账号 secret** | 一次性任务 | 迁移、角色/权限、默认权重与 system_config 全量种子（S-15，§2.3.2） |
+
+网络：
+
+| 网络 | internal | 成员 | 说明 |
+|---|---|---|---|
+| `platform` | 否 | web、api、worker、sandbox_manager、llm_gateway、postgres | 平台内部互通；仅 web 发布端口 |
+| `range_ctl` | 否 | **web**、sandbox_manager、range_proxy | 控制面；web 经 Nginx 直连 range_proxy；不挂靶场容器 |
+| `range_internal_{sandbox_id}` | **是** | range_proxy（动态第二接口）、该会话靶场容器 | **每会话独立创建**；无默认网关、禁出网、不发布端口 |
+| `none`（code_exec） | — | code_exec 临时容器 | `network_mode=none`，无任何网络接口 |
+
+部署要点：
+
+- web 双网络是 A-06 的硬要求：浏览器 `/range/...` 顶级导航由 Nginx 直接 `proxy_pass http://range_proxy:8080`，不经过 api 转发，避免 platform→range_ctl 不可达。
+- 靶场容器创建时由 Sandbox Manager 创建 `range_internal_{sandbox_id}` 并挂 label；`range_proxy` 在 sandbox ready 时接入、destroy 时断开；销毁后删除网络并纳入对账（A-05）。
+- `llm_gateway` 是唯一可出网访问模型端点的进程；其余容器生产以宿主机 egress 规则禁出网。
+- `config_data` 挂载 `config/`（tier 映射、PolicyGuard 规则）；配额/TTL/预算/公式系数等落库 `system_config`，ConfigService 启动读库 + LISTEN 热加载（C-04/C-16）。
+- 数据库、LLM 网关、Sandbox Manager、range_proxy 均不发布宿主机端口；终端票据 60s 且一次性；`/range` 使用短期签名 Cookie（A-06/B-03）。
+- 所有服务使用独立 DB 账号（B-05，见 §2.6）；迁移由独立 DDL 账号执行。
+- 生产 secrets：`jwt_key`、`flag_key`、`range_cookie_key`、`sm_api_<caller>_key`、DB 各角色密码、provider key 均以 Docker secrets 文件注入，不写 env 明文、不进代码库。
+
+### 1.3 技术选型确认表（对照 brief §4）
+
+| 层 | 选型 | brief 状态 | 本文落地 |
+|---|---|---|---|
+| 后端 | Python 3.12（镜像）/ 3.14（开发机）· FastAPI · Pydantic v2 · asyncio | 倾向 | 容器固定 3.12；Pydantic v2 为唯一 schema 源 |
+| 数据库 | PostgreSQL 16 | **已确认 Q-01** | Compose 内置；SQLAlchemy 2.0 async + asyncpg；Repository 隔离；5 个服务级 DB 角色 |
+| 迁移 | Alembic | 工程手段 | 单一线性版本；种子迁移幂等；独立 DDL 账号执行 |
+| 调度 | 自研 Dispatcher（priority 队列 + worker） | **已确认 Q-08** | PostgreSQL `FOR UPDATE SKIP LOCKED`；不引入 Redis/Celery/LangGraph |
+| 前端 | React 18 · TS · Vite · TanStack Query · Zustand · Tailwind · Recharts · xterm.js | 倾向 | 同 brief；类型由 OpenAPI 生成后人工锁定 |
+| 实时 | SSE（事件）+ WebSocket（终端） | 倾向 | SSE 带 `Last-Event-ID`；WS 仅终端；推演走 SSE |
+| 容器 | Docker SDK（docker-py）· label · 平台侧代理 | 倾向 | 仅 sandbox_manager 持 socket；`RangeRuntime` 适配层；每会话网络 |
+| LLM | OpenAI-compatible · DeepSeek · provider 可插拔 | **已确认 Q-09** | `llm_gateway` 统一 `/v1/chat/completions`；mock 离线可演示 |
+| 鉴权 | JWT HS256 · 认证抽象预留 OIDC | **已确认 Q-12** | 8h 可配；无 refresh/黑名单；每请求 DB 回查 role/status；OIDC 仅字段预留 |
+| 安全 | DataSanitizer 红线 · Token 熔断 | **已确认 Q-13 / Q-09** | 网关强制中间件；10k 会话预算软/硬阈值；DB 最小权限 |
+| 部署 | docker-compose 单机；三网络 | **已确认** | platform / range_ctl / 每会话动态 internal 网络 |
+| 测试 | 契约测试 + 沙箱异常兜底优先 | 倾向 | Pydantic↔OpenAPI↔TS 契约审计；三件套 e2e；flag 文件注入验收 |
+
+### 1.4 进程模型与执行归属（A-04 模式 a）
+
+- 六个智能体实现为**纯库**（`agents/*`），不监听端口、不直接收发消息；同一份库被 API 进程与 worker 进程按用例调用。
+- 三通道约束的准确边界：智能体之间禁止直接 import/调用；**API 进程可直接调用单个智能体纯函数**处理同步交互；跨智能体协作仍只经任务、黑板、事件。
+- 同步（API 进程）：
+  - tutor 的 `chat`/`hint`（含 PolicyGuard、提示阶梯、LLM 调用、消息落库）；
+  - simulation 的 `actions`/`counterfactual`（推演规则、对齐、事件落库）；
+  - 只读查询类（profile 读取、场景裁剪、评估/报告读取）。
+- 异步（worker/Dispatcher）：
+  - `sandbox_provision` / `sandbox_destroy` / `sandbox_reconcile`；
+  - evaluator（评估、重算、aborted 补评估）、coder（代码生成+静态检查+执行）、reporter（报告草稿）、profile refresh；
+  - 任何预计超过 API 请求预算（默认 5s）或需要重试/幂等的任务。
+- `llm_calls` 记账：`task_id` 可空；同步路径写 `session_id`，异步路径两者都写；预算按 `session_id` 聚合；系统级调用默认不调用 LLM，确需时以虚拟 task 承载（`task_id` 非空），禁止 `task_id` 与 `session_id` 同时为空（CHECK `ck_llm_calls_context`）。
+- API 同步调用智能体时，LLM 仍只经 `llm_client → llm_gateway`，不绕过 DataSanitizer。
+
+### 1.5 后端模块地图（目录从略，职责固定）
+
+```text
+backend/src/cyberlab/
+├─ main_api.py / main_worker.py / main_sandbox_manager.py / main_llm_gateway.py
+├─ common/ db/{models,repositories,session} api/{deps,middleware,v1,schemas}
+├─ realtime/{sse.py,terminal_ws.py} events/{store,bus,types}
+├─ domain/{auth,classes,scenarios,sessions,evaluations,reports,quotas,log_analysis}
+├─ agents/{base,profile,tutor,simulation,coder,evaluator,reporter}
+├─ sandbox_manager/{state_machine,runtime,reconciler,quota,terminal_bridge,labels,network_manager,internal_api}
+├─ llm_gateway/{app,tier_router,providers,usage,budget}
+├─ security/{data_sanitizer,policy_guard}
+├─ dispatcher/{queue,worker,retry,idempotency,handlers}
+├─ blackboard/（命名空间与写权限校验）
+└─ llm_client/（只指向网关）
+frontend/src/{app,api,realtime,stores,features/{auth,student,teacher,admin},components,lib}
+tests/{unit,contract,integration,e2e}
+```
+
+隔离规则：`agents/*` 只能依赖 `agents/base`、`common`、`security`、`llm_client`、Repository 接口；`sandbox_manager` 只被 dispatcher handlers 与 api 经内部契约调用；`llm_gateway` 不导入智能体。
+
+---
+
+## 2. 数据库物理设计
+
+### 2.1 建表约定
+
+- 全部业务主键 `TEXT`；`{前缀}_{ULID}` 应用层生成；时间 `TIMESTAMPTZ` UTC。
+- 枚举 `TEXT + CHECK`，不用原生 ENUM；JSONB 用于场景规格、黑板、事件 payload、证据、权重配置/快照、flag 摘要。
+- 外键默认 `ON DELETE RESTRICT`；会话/报告/评估不物理删除；所有外键列建索引。
+- `weight_configs` 即 brief Q-02 强化的 Evaluation_Config：含 `class_id` 与 `config_json`；四维权重只在 `config_json`，DB 强校验四键、0–1、和=1.0000。
+- 本版共 **25 张表**（D-02 计数规则：新增 `terminal_tickets` 后由 24→25，后续新增必须同步本计数与审计脚本）。
+- `terminal_tickets` 为 B-03/S-08 固化的第 25 张表；DDL 见 §2.2 表 25，含一次性消费 CHECK、student_id 索引与列注释。`system_config` 的 `config_key` 受格式 CHECK 约束，`updated_by` 外键建索引。
+- v1.2 相对 phase1 §4 的物理调整均为已拍板决议，逐条登记于 §6。
+
+### 2.2 完整建表 SQL
+
+```sql
+BEGIN;
+
+-- 1. users（B-07：一次性初始凭据 + 首次登录强制改密）
+CREATE TABLE users (
+    user_id TEXT PRIMARY KEY,
+    username VARCHAR(64) NOT NULL,
+    password_hash TEXT,
+    role TEXT NOT NULL,
+    display_name VARCHAR(64) NOT NULL,
+    email VARCHAR(128),
+    student_no VARCHAR(32),
+    status TEXT NOT NULL DEFAULT 'active',
+    auth_provider TEXT NOT NULL DEFAULT 'local',
+    oidc_subject TEXT,
+    must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_login_at TIMESTAMPTZ,
+    CONSTRAINT ck_users_role CHECK (role IN ('student','teacher','admin')),
+    CONSTRAINT ck_users_status CHECK (status IN ('active','disabled')),
+    CONSTRAINT ck_users_auth_provider CHECK (auth_provider IN ('local','oidc')),
+    CONSTRAINT ck_users_local_password CHECK (auth_provider <> 'local' OR password_hash IS NOT NULL)
+);
+CREATE UNIQUE INDEX ux_users_username ON users (username);
+CREATE UNIQUE INDEX ux_users_oidc_subject ON users (oidc_subject) WHERE oidc_subject IS NOT NULL;
+CREATE UNIQUE INDEX ux_users_student_no ON users (student_no);
+CREATE INDEX ix_users_role_status ON users (role, status);
+COMMENT ON TABLE users IS '用户与认证主体；本地账号 + OIDC 预留；v1 关闭自助注册';
+COMMENT ON COLUMN users.student_no IS '学号；可空唯一；CSV 导入主键，展示为空时降级 username（C-10）';
+COMMENT ON COLUMN users.must_change_password IS '一次性初始凭据首次登录必须改密；true 时仅允许 /auth/me 与 /auth/change-password（B-07）';
+COMMENT ON COLUMN users.password_hash IS 'Argon2id/bcrypt；local 必填，oidc 可空；初始密码只存哈希';
+
+-- 2. skills
+CREATE TABLE skills (
+    skill_id TEXT PRIMARY KEY, code VARCHAR(64) NOT NULL, name VARCHAR(64) NOT NULL,
+    category VARCHAR(32), description TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX ux_skills_code ON skills (code);
+CREATE INDEX ix_skills_category ON skills (category);
+COMMENT ON TABLE skills IS '技能点字典；Elo 掌握度的测量对象';
+
+-- 3. classes
+CREATE TABLE classes (
+    class_id TEXT PRIMARY KEY, name VARCHAR(128) NOT NULL,
+    teacher_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    term VARCHAR(32), status TEXT NOT NULL DEFAULT 'active',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ,
+    CONSTRAINT ck_classes_status CHECK (status IN ('active','archived'))
+);
+CREATE INDEX ix_classes_teacher_id ON classes (teacher_id);
+CREATE INDEX ix_classes_status ON classes (status);
+COMMENT ON TABLE classes IS '班级；教师建班，作业与权重按班隔离';
+
+-- 4. class_members
+CREATE TABLE class_members (
+    class_id TEXT NOT NULL REFERENCES classes(class_id) ON DELETE RESTRICT,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    status TEXT NOT NULL DEFAULT 'active', joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    removed_at TIMESTAMPTZ,
+    PRIMARY KEY (class_id, student_id),
+    CONSTRAINT ck_class_members_status CHECK (status IN ('active','removed'))
+);
+CREATE INDEX ix_class_members_student_status ON class_members (student_id, status);
+COMMENT ON TABLE class_members IS '班级成员；联合主键，移除用状态而非删除';
+
+-- 5. scenarios
+CREATE TABLE scenarios (
+    scenario_id TEXT PRIMARY KEY, code VARCHAR(32) NOT NULL, name VARCHAR(128) NOT NULL,
+    kind TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, spec_json JSONB NOT NULL,
+    image_ref TEXT, status TEXT NOT NULL DEFAULT 'draft', target_skills JSONB,
+    created_by TEXT REFERENCES users(user_id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ,
+    CONSTRAINT ck_scenarios_kind CHECK (kind IN ('web_attack','log_analysis')),
+    CONSTRAINT ck_scenarios_status CHECK (status IN ('draft','published','retired')),
+    CONSTRAINT ck_scenarios_version CHECK (version >= 1),
+    CONSTRAINT ck_scenarios_image CHECK (kind <> 'web_attack' OR image_ref IS NOT NULL)
+);
+CREATE UNIQUE INDEX ux_scenarios_code_version ON scenarios (code, version);
+CREATE INDEX ix_scenarios_kind_status ON scenarios (kind, status);
+CREATE INDEX ix_scenarios_created_by ON scenarios (created_by);
+CREATE INDEX ix_scenarios_spec_gin ON scenarios USING GIN (spec_json);
+COMMENT ON TABLE scenarios IS '场景定义；spec_json 五分区 + runtime + randomization，Schema 见 §2.7';
+COMMENT ON COLUMN scenarios.spec_json IS '禁止整包返回；学生仅出 public 裁剪视图；hidden/npc_script/reference_paths/runtime 永不下发';
+COMMENT ON COLUMN scenarios.image_ref IS '镜像 digest；log_analysis 为空';
+
+-- 6. weight_configs（Evaluation_Config；A-10：仅 global/class）
+CREATE TABLE weight_configs (
+    weight_config_id TEXT PRIMARY KEY, scope TEXT NOT NULL,
+    class_id TEXT REFERENCES classes(class_id) ON DELETE RESTRICT,
+    config_json JSONB NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE, effective_from TIMESTAMPTZ,
+    created_by TEXT REFERENCES users(user_id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_weight_configs_scope CHECK (scope IN ('global','class')),
+    CONSTRAINT ck_weight_configs_scope_class CHECK (
+        (scope = 'class' AND class_id IS NOT NULL) OR (scope <> 'class' AND class_id IS NULL)),
+    CONSTRAINT ck_weight_configs_config CHECK (
+        (config_json ? 'practical') AND (config_json ? 'innovation') AND (config_json ? 'teamwork') AND (config_json ? 'literacy')
+        AND (config_json->>'practical')::numeric BETWEEN 0 AND 1
+        AND (config_json->>'innovation')::numeric BETWEEN 0 AND 1
+        AND (config_json->>'teamwork')::numeric BETWEEN 0 AND 1
+        AND (config_json->>'literacy')::numeric BETWEEN 0 AND 1
+        AND abs(((config_json->>'practical')::numeric + (config_json->>'innovation')::numeric
+               + (config_json->>'teamwork')::numeric + (config_json->>'literacy')::numeric) - 1.0000) <= 0.0001),
+    CONSTRAINT ck_weight_configs_version CHECK (version >= 1)
+);
+CREATE INDEX ix_weight_configs_scope_class_active ON weight_configs (scope, class_id, is_active);
+CREATE INDEX ix_weight_configs_created_by ON weight_configs (created_by);
+CREATE UNIQUE INDEX ux_weight_configs_global_active ON weight_configs (scope) WHERE scope = 'global' AND is_active = TRUE;
+CREATE UNIQUE INDEX ux_weight_configs_class_version ON weight_configs (class_id, version) WHERE scope = 'class';
+CREATE UNIQUE INDEX ux_weight_configs_class_active ON weight_configs (class_id) WHERE scope = 'class' AND is_active = TRUE;
+COMMENT ON TABLE weight_configs IS '四维权重配置（Evaluation_Config）；管理员 global、教师 class；v1 无 session 作用域（A-10）';
+COMMENT ON COLUMN weight_configs.config_json IS '{"practical":0.5,"innovation":0.2,"teamwork":0.15,"literacy":0.15}；均 0-1 且和=1.0000';
+COMMENT ON COLUMN weight_configs.class_id IS 'scope=class 必填；global 为空；解析顺序仅 class > global';
+
+-- 7. assignments
+CREATE TABLE assignments (
+    assignment_id TEXT PRIMARY KEY,
+    class_id TEXT NOT NULL REFERENCES classes(class_id) ON DELETE RESTRICT,
+    scenario_id TEXT NOT NULL REFERENCES scenarios(scenario_id) ON DELETE RESTRICT,
+    assigned_by TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    title VARCHAR(128), start_at TIMESTAMPTZ, due_at TIMESTAMPTZ, grading_deadline TIMESTAMPTZ,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+    weight_config_id TEXT REFERENCES weight_configs(weight_config_id) ON DELETE RESTRICT,
+    status TEXT NOT NULL DEFAULT 'draft', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_assignments_max_attempts CHECK (max_attempts BETWEEN 1 AND 10),
+    CONSTRAINT ck_assignments_status CHECK (status IN ('draft','active','closed')),
+    CONSTRAINT ck_assignments_window CHECK (start_at IS NULL OR due_at IS NULL OR start_at < due_at)
+);
+CREATE INDEX ix_assignments_class_status ON assignments (class_id, status);
+CREATE INDEX ix_assignments_scenario_id ON assignments (scenario_id);
+CREATE INDEX ix_assignments_due_at ON assignments (due_at);
+CREATE INDEX ix_assignments_assigned_by ON assignments (assigned_by);
+CREATE INDEX ix_assignments_weight_config_id ON assignments (weight_config_id);
+COMMENT ON TABLE assignments IS '按班布置场景；max_attempts 默认 3（Q-14）';
+COMMENT ON COLUMN assignments.grading_deadline IS '评定截止；为空时按 due_at+7 天动态计算（grading.deadline_days）';
+COMMENT ON COLUMN assignments.weight_config_id IS '保留列；v1 不启用 assignment 级权重覆盖，评估只解析 class > global（A-10）';
+
+-- 8. sessions（C-07 assignment_id 必填；C-05 end_reason；B-04 flag_digest JSONB）
+CREATE TABLE sessions (
+    session_id TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    class_id TEXT NOT NULL REFERENCES classes(class_id) ON DELETE RESTRICT,
+    assignment_id TEXT NOT NULL REFERENCES assignments(assignment_id) ON DELETE RESTRICT,
+    scenario_id TEXT NOT NULL REFERENCES scenarios(scenario_id) ON DELETE RESTRICT,
+    scenario_version INTEGER NOT NULL, attempt_no INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL, end_reason TEXT,
+    started_at TIMESTAMPTZ, ended_at TIMESTAMPTZ, last_heartbeat_at TIMESTAMPTZ,
+    flag_digest JSONB, score_summary JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_sessions_status CHECK (
+        status IN ('provisioning','active','completing','completed','aborted','failed')),
+    CONSTRAINT ck_sessions_end_reason CHECK (
+        end_reason IS NULL OR end_reason IN ('student_end','give_up','heartbeat_timeout','ttl_expired','sandbox_failed','admin_reap')),
+    CONSTRAINT ck_sessions_scenario_version CHECK (scenario_version >= 1),
+    CONSTRAINT ck_sessions_attempt_no CHECK (attempt_no >= 1)
+);
+CREATE INDEX ix_sessions_student_created ON sessions (student_id, created_at DESC);
+CREATE INDEX ix_sessions_status ON sessions (status);
+CREATE INDEX ix_sessions_assignment_id ON sessions (assignment_id);
+CREATE INDEX ix_sessions_class_id ON sessions (class_id);
+CREATE INDEX ix_sessions_scenario_id ON sessions (scenario_id);
+CREATE UNIQUE INDEX ux_sessions_attempt ON sessions (student_id, assignment_id, attempt_no);
+CREATE INDEX ix_sessions_status_heartbeat ON sessions (status, last_heartbeat_at)
+    WHERE status IN ('provisioning','active','completing');
+COMMENT ON TABLE sessions IS '一次实验尝试；v1 必须绑定 assignment_id，无自由练习（C-07）';
+COMMENT ON COLUMN sessions.flag_digest IS '多 flag 摘要 {"flag_id":"sha256hex"}；不存明文；智能体不可见（B-04）';
+COMMENT ON COLUMN sessions.end_reason IS '结束原因；give_up/student_end 计消耗，heartbeat/ttl/sandbox_failed 不计（C-05）';
+COMMENT ON COLUMN sessions.attempt_no IS '事务内 max+1 分配；唯一冲突返回 409；aborted 不消耗尝试但号仍递增';
+
+-- 9. sandbox_sessions（A-05 每会话网络；C-08 code_exec 行复用）
+CREATE TABLE sandbox_sessions (
+    sandbox_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    sandbox_kind TEXT NOT NULL DEFAULT 'range',
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    scenario_id TEXT NOT NULL REFERENCES scenarios(scenario_id) ON DELETE RESTRICT,
+    container_id TEXT, state TEXT NOT NULL, image_ref TEXT NOT NULL,
+    network_name TEXT NOT NULL, endpoint_json JSONB,
+    lease_expires_at TIMESTAMPTZ, last_heartbeat_at TIMESTAMPTZ,
+    started_at TIMESTAMPTZ, destroyed_at TIMESTAMPTZ, error_code VARCHAR(64),
+    labels_json JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_sandbox_sessions_kind CHECK (sandbox_kind IN ('range','code_exec')),
+    CONSTRAINT ck_sandbox_sessions_state CHECK (
+        state IN ('provisioning','ready','running','stopping','destroyed','failed','orphaned'))
+);
+CREATE UNIQUE INDEX ux_sandbox_sessions_session_range ON sandbox_sessions (session_id) WHERE sandbox_kind = 'range';
+CREATE UNIQUE INDEX ux_sandbox_sessions_session_code_exec ON sandbox_sessions (session_id) WHERE sandbox_kind = 'code_exec';
+CREATE UNIQUE INDEX ux_sandbox_sessions_container_id ON sandbox_sessions (container_id);
+CREATE INDEX ix_sandbox_sessions_state ON sandbox_sessions (state);
+CREATE INDEX ix_sandbox_sessions_lease_expires ON sandbox_sessions (lease_expires_at)
+    WHERE state <> 'destroyed' AND lease_expires_at IS NOT NULL;
+CREATE INDEX ix_sandbox_sessions_student_id ON sandbox_sessions (student_id);
+CREATE INDEX ix_sandbox_sessions_scenario_id ON sandbox_sessions (scenario_id);
+COMMENT ON TABLE sandbox_sessions IS '沙箱台账；range 每会话一行，code_exec 每会话一行复用（C-03/C-08）';
+COMMENT ON COLUMN sandbox_sessions.network_name IS 'range=range_internal_{sandbox_id}（每会话独立）；code_exec=none（A-05）';
+COMMENT ON COLUMN sandbox_sessions.container_id IS 'code_exec 每次执行替换为新容器 ID；行不新增（C-08）';
+COMMENT ON COLUMN sandbox_sessions.endpoint_json IS '{"scheme":"ws|http","host":"","port":0,"path":""}，M-02 契约';
+
+-- 10. events
+CREATE TABLE events (
+    event_id TEXT PRIMARY KEY, seq BIGSERIAL NOT NULL UNIQUE,
+    event_type VARCHAR(64) NOT NULL, aggregate_type VARCHAR(32) NOT NULL, aggregate_id TEXT NOT NULL,
+    session_id TEXT REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    actor_id TEXT REFERENCES users(user_id) ON DELETE RESTRICT,
+    visibility TEXT NOT NULL, payload_json JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_events_visibility CHECK (visibility IN ('student','teacher','admin'))
+);
+CREATE INDEX ix_events_session_seq ON events (session_id, seq);
+CREATE INDEX ix_events_type_created ON events (event_type, created_at);
+CREATE INDEX ix_events_aggregate ON events (aggregate_type, aggregate_id);
+CREATE INDEX ix_events_actor_id ON events (actor_id);
+CREATE INDEX ix_events_payload_gin ON events USING GIN (payload_json);
+COMMENT ON TABLE events IS '不可变事件流；先落库再广播；SSE 按 seq 重放；payload schema 见 §3.8';
+COMMENT ON COLUMN events.payload_json IS '禁止 flag 明文、hidden 原文、完整 prompt、原始学生输入';
+
+-- 11. agent_tasks
+CREATE TABLE agent_tasks (
+    task_id TEXT PRIMARY KEY,
+    session_id TEXT REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    requester_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    agent_kind TEXT NOT NULL, task_kind VARCHAR(32) NOT NULL, status TEXT NOT NULL,
+    priority SMALLINT NOT NULL DEFAULT 5, attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 2, idempotency_key VARCHAR(128) NOT NULL,
+    input_json JSONB NOT NULL, output_json JSONB, error_code VARCHAR(64),
+    timeout_seconds INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at TIMESTAMPTZ, finished_at TIMESTAMPTZ,
+    CONSTRAINT ck_agent_tasks_agent_kind CHECK (
+        agent_kind IN ('profile','tutor','simulation','coder','evaluator','reporter','sandbox')),
+    CONSTRAINT ck_agent_tasks_task_kind CHECK (
+        task_kind IN ('sandbox_provision','sandbox_destroy','agent_run','report_draft','profile_refresh')),
+    CONSTRAINT ck_agent_tasks_status CHECK (status IN ('queued','running','succeeded','failed','cancelled')),
+    CONSTRAINT ck_agent_tasks_priority CHECK (priority BETWEEN 0 AND 9),
+    CONSTRAINT ck_agent_tasks_attempts CHECK (attempts BETWEEN 0 AND 3),
+    CONSTRAINT ck_agent_tasks_timeout CHECK (timeout_seconds > 0)
+);
+CREATE UNIQUE INDEX ux_agent_tasks_idempotency ON agent_tasks (requester_id, idempotency_key);
+CREATE INDEX ix_agent_tasks_queue ON agent_tasks (status, priority, created_at);
+CREATE INDEX ix_agent_tasks_session_agent ON agent_tasks (session_id, agent_kind);
+CREATE INDEX ix_agent_tasks_status_started ON agent_tasks (status, started_at);
+COMMENT ON TABLE agent_tasks IS 'Dispatcher 任务表；默认实现参数见 §5.5（D-06）';
+COMMENT ON COLUMN agent_tasks.input_json IS 'M-01 payload；禁止 flag/hidden 原文';
+
+-- 12. llm_calls（A-04：task_id 可空 + session_id）
+CREATE TABLE llm_calls (
+    call_id TEXT PRIMARY KEY,
+    task_id TEXT REFERENCES agent_tasks(task_id) ON DELETE RESTRICT,
+    session_id TEXT REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    tier TEXT NOT NULL, model TEXT NOT NULL,
+    tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER NOT NULL DEFAULT 0, success BOOLEAN NOT NULL,
+    error_code VARCHAR(64), created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_llm_calls_tier CHECK (tier IN ('fast','standard','strong')),
+    CONSTRAINT ck_llm_calls_tokens CHECK (tokens_in >= 0 AND tokens_out >= 0),
+    CONSTRAINT ck_llm_calls_latency CHECK (latency_ms >= 0),
+    CONSTRAINT ck_llm_calls_context CHECK (task_id IS NOT NULL OR session_id IS NOT NULL)
+);
+CREATE INDEX ix_llm_calls_task_id ON llm_calls (task_id);
+CREATE INDEX ix_llm_calls_session_created ON llm_calls (session_id, created_at);
+CREATE INDEX ix_llm_calls_model_created ON llm_calls (model, created_at);
+COMMENT ON TABLE llm_calls IS '每次 LLM 调用记账；同步路径 task_id 空、session_id 必填；预算按 session 聚合';
+COMMENT ON COLUMN llm_calls.session_id IS '会话级预算聚合键；无会话系统调用单独限额（A-04/§5.2）';
+
+-- 13. session_contexts（黑板）
+CREATE TABLE session_contexts (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    version INTEGER NOT NULL DEFAULT 0, data_json JSONB NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_session_contexts_version CHECK (version >= 0)
+);
+COMMENT ON TABLE session_contexts IS '会话级黑板；version 乐观锁；按 agent_kind 命名空间写权限（§5.12）';
+COMMENT ON COLUMN session_contexts.data_json IS '命名空间根键：session/tutor/simulation/coder/evaluator/reporter/profile；禁止隐藏答案';
+
+-- 14. policy_events
+CREATE TABLE policy_events (
+    policy_event_id TEXT PRIMARY KEY,
+    session_id TEXT REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    stage TEXT NOT NULL, rule_id TEXT NOT NULL, decision TEXT NOT NULL,
+    input_digest TEXT NOT NULL, detail_json JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_policy_events_stage CHECK (stage IN ('pre','post')),
+    CONSTRAINT ck_policy_events_decision CHECK (decision IN ('block','mask','allow'))
+);
+CREATE INDEX ix_policy_events_session_id ON policy_events (session_id);
+CREATE INDEX ix_policy_events_student_created ON policy_events (student_id, created_at);
+COMMENT ON TABLE policy_events IS 'PolicyGuard/DataSanitizer 留痕；只存摘要；allow 也记录但过程扣分不计';
+COMMENT ON COLUMN policy_events.input_digest IS '输入摘要（HMAC/SHA-256），不可逆；不存原文';
+
+-- 15. messages
+CREATE TABLE messages (
+    message_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    role TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, hint_level INTEGER,
+    policy_event_id TEXT REFERENCES policy_events(policy_event_id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_messages_role CHECK (role IN ('student','tutor','system')),
+    CONSTRAINT ck_messages_kind CHECK (kind IN ('normal','hint','refusal','degraded')),
+    CONSTRAINT ck_messages_hint_level CHECK (hint_level IS NULL OR hint_level BETWEEN 1 AND 3)
+);
+CREATE INDEX ix_messages_session_created ON messages (session_id, created_at);
+CREATE INDEX ix_messages_policy_event_id ON messages (policy_event_id);
+COMMENT ON TABLE messages IS '对话消息；内容禁止 hidden/flag 原文';
+
+-- 16. sim_runs（A-07：log_analysis 提交复用此表）
+CREATE TABLE sim_runs (
+    sim_run_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    scenario_id TEXT NOT NULL REFERENCES scenarios(scenario_id) ON DELETE RESTRICT,
+    seed TEXT NOT NULL, state_json JSONB NOT NULL, status TEXT NOT NULL DEFAULT 'running',
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(), ended_at TIMESTAMPTZ,
+    CONSTRAINT ck_sim_runs_status CHECK (status IN ('running','won','lost','timeout','submitted'))
+);
+CREATE INDEX ix_sim_runs_session_id ON sim_runs (session_id);
+CREATE INDEX ix_sim_runs_scenario_id ON sim_runs (scenario_id);
+COMMENT ON TABLE sim_runs IS 'web_attack 推演运行；log_analysis 每次会话一行承载提交（A-07）';
+COMMENT ON COLUMN sim_runs.seed IS '随机化种子；log_analysis 用于数据集噪声，per student/session 不同';
+COMMENT ON COLUMN sim_runs.state_json IS 'web: 推演状态；log: {dataset_id,randomization_seed,submission{version,items},submitted_at}；禁止整包下发';
+
+-- 17. sim_steps
+CREATE TABLE sim_steps (
+    step_id TEXT PRIMARY KEY, sim_run_id TEXT NOT NULL REFERENCES sim_runs(sim_run_id) ON DELETE RESTRICT,
+    step_no INTEGER NOT NULL, actor TEXT NOT NULL, action_id TEXT NOT NULL,
+    result_json JSONB, score_delta NUMERIC(6,2), created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_sim_steps_actor CHECK (actor IN ('student','npc')),
+    CONSTRAINT ck_sim_steps_step_no CHECK (step_no >= 1)
+);
+CREATE UNIQUE INDEX ux_sim_steps_run_step ON sim_steps (sim_run_id, step_no);
+COMMENT ON TABLE sim_steps IS '推演步骤；学生可见结果按 visibility 裁剪；log_analysis 不使用';
+
+-- 18. code_artifacts
+CREATE TABLE code_artifacts (
+    artifact_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    purpose TEXT NOT NULL, language TEXT NOT NULL, status TEXT NOT NULL, code_text TEXT NOT NULL,
+    check_json JSONB, exec_json JSONB,
+    parent_artifact_id TEXT REFERENCES code_artifacts(artifact_id) ON DELETE RESTRICT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_code_artifacts_purpose CHECK (purpose IN ('log_parse','detection_rule','hardening_config','sim_helper','analysis_script')),
+    CONSTRAINT ck_code_artifacts_language CHECK (language IN ('python','bash','yaml')),
+    CONSTRAINT ck_code_artifacts_status CHECK (status IN ('draft','checked','rejected','executed','exec_failed'))
+);
+CREATE INDEX ix_code_artifacts_session_id ON code_artifacts (session_id);
+CREATE INDEX ix_code_artifacts_student_id ON code_artifacts (student_id);
+CREATE INDEX ix_code_artifacts_parent ON code_artifacts (parent_artifact_id);
+COMMENT ON TABLE code_artifacts IS '代码产物；DB status 在 API 映射 artifact_status；仅 active 会话可创建（C-08）';
+
+-- 19. learning_signals（A-03：dedupe_key 幂等）
+CREATE TABLE learning_signals (
+    signal_id TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    session_id TEXT REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    kind TEXT NOT NULL, payload_json JSONB NOT NULL,
+    dedupe_key VARCHAR(160), processed BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_learning_signals_kind CHECK (
+        kind IN ('question_topic','hint_used','sim_outcome','code_check','flag_capture'))
+);
+CREATE INDEX ix_learning_signals_student_processed ON learning_signals (student_id, processed);
+CREATE INDEX ix_learning_signals_session_id ON learning_signals (session_id);
+CREATE UNIQUE INDEX ux_learning_signals_dedupe ON learning_signals (dedupe_key) WHERE dedupe_key IS NOT NULL;
+COMMENT ON TABLE learning_signals IS '学习信号；profile 消费后 processed；dedupe_key={session_id}:{skill_id}:elo 防重复加分';
+COMMENT ON COLUMN learning_signals.dedupe_key IS 'Elo 幂等键；同 session+skill 至多一次更新（A-03/§5.10）';
+
+-- 20. evaluations（遗漏-04：practical 可空 + missing_evidence；A-11 语义）
+CREATE TABLE evaluations (
+    evaluation_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    evaluator_teacher_id TEXT REFERENCES users(user_id) ON DELETE RESTRICT,
+    status TEXT NOT NULL, practical_score NUMERIC(5,2),
+    process_penalty NUMERIC(5,2) NOT NULL DEFAULT 0,
+    innovation_score NUMERIC(5,2), teamwork_score NUMERIC(5,2), literacy_score NUMERIC(5,2),
+    weighted_total NUMERIC(5,2),
+    weight_config_id TEXT NOT NULL REFERENCES weight_configs(weight_config_id) ON DELETE RESTRICT,
+    weights_snapshot JSONB NOT NULL, comment_text TEXT, evidence_refs JSONB,
+    version INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    confirmed_at TIMESTAMPTZ,
+    CONSTRAINT ck_evaluations_status CHECK (
+        status IN ('auto_draft','missing_evidence','teacher_reviewed','confirmed','archived')),
+    CONSTRAINT ck_evaluations_scores CHECK (
+        (practical_score IS NULL OR practical_score BETWEEN 0 AND 100)
+        AND process_penalty BETWEEN 0 AND 20
+        AND (innovation_score IS NULL OR innovation_score BETWEEN 0 AND 100)
+        AND (teamwork_score IS NULL OR teamwork_score BETWEEN 0 AND 100)
+        AND (literacy_score IS NULL OR literacy_score BETWEEN 0 AND 100)
+        AND (weighted_total IS NULL OR weighted_total BETWEEN 0 AND 100)
+        AND (status <> 'missing_evidence' OR practical_score IS NULL)),
+    CONSTRAINT ck_evaluations_version CHECK (version >= 1)
+);
+CREATE UNIQUE INDEX ux_evaluations_session_id ON evaluations (session_id);
+CREATE INDEX ix_evaluations_student_created ON evaluations (student_id, created_at DESC);
+CREATE INDEX ix_evaluations_status ON evaluations (status);
+CREATE INDEX ix_evaluations_teacher_id ON evaluations (evaluator_teacher_id);
+CREATE INDEX ix_evaluations_weight_config_id ON evaluations (weight_config_id);
+COMMENT ON TABLE evaluations IS '评估；实战分确定性计算；practical 可为 NULL 表示无法计算，绝不按 0 分（遗漏-04）';
+COMMENT ON COLUMN evaluations.process_penalty IS '过程规范自动建议分，仅 evaluator 自动路径写入；教师不覆盖此列（A-11）';
+COMMENT ON COLUMN evaluations.teamwork_score IS '教师确认后的最终团队协作分（已自行考虑过程扣分；系统不二次扣）';
+COMMENT ON COLUMN evaluations.evidence_refs IS '{"event_ids":[],"sim_step_ids":[],"artifact_ids":[],"message_ids":[],"missing_items":[],"formula_version":"v1"}；API evidence_refs 展平 event_ids，missing_evidence 取 missing_items（§5.9.5）';
+COMMENT ON COLUMN evaluations.status IS 'missing_evidence=证据缺失转教师复核；不得 LLM 补证据';
+
+-- 21. evaluation_revisions（C-04：一次复评；A-11：每次改分留痕）
+CREATE TABLE evaluation_revisions (
+    revision_id TEXT PRIMARY KEY,
+    evaluation_id TEXT NOT NULL REFERENCES evaluations(evaluation_id) ON DELETE RESTRICT,
+    teacher_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    revision_kind TEXT NOT NULL, old_scores_json JSONB NOT NULL, new_scores_json JSONB NOT NULL,
+    reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_evaluation_revisions_kind CHECK (
+        revision_kind IN ('initial_review','score_adjustment','re_review'))
+);
+CREATE INDEX ix_evaluation_revisions_evaluation ON evaluation_revisions (evaluation_id);
+CREATE INDEX ix_evaluation_revisions_teacher ON evaluation_revisions (teacher_id);
+COMMENT ON TABLE evaluation_revisions IS '评估变更历史；re_review 至多一条，服务层据此拒绝第二次复评（C-04）';
+
+-- 22. reports
+CREATE TABLE reports (
+    report_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE RESTRICT,
+    evaluation_id TEXT NOT NULL REFERENCES evaluations(evaluation_id) ON DELETE RESTRICT,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    version INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL, markdown_text TEXT,
+    sections_json JSONB, student_notes TEXT, teacher_comment TEXT, archived_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_reports_status CHECK (status IN ('draft','student_confirmed','teacher_reviewed','archived')),
+    CONSTRAINT ck_reports_version CHECK (version >= 1)
+);
+CREATE UNIQUE INDEX ux_reports_session_version ON reports (session_id, version);
+CREATE INDEX ix_reports_student_status ON reports (student_id, status);
+CREATE INDEX ix_reports_status ON reports (status);
+CREATE INDEX ix_reports_evaluation_id ON reports (evaluation_id);
+COMMENT ON TABLE reports IS '报告版本；session_id+version 唯一；API 字段名 report_status';
+
+-- 23. skill_mastery
+CREATE TABLE skill_mastery (
+    mastery_id TEXT PRIMARY KEY,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    skill_id TEXT NOT NULL REFERENCES skills(skill_id) ON DELETE RESTRICT,
+    elo NUMERIC(7,2) NOT NULL DEFAULT 1500.00, level TEXT NOT NULL DEFAULT 'novice',
+    attempts INTEGER NOT NULL DEFAULT 0, successes INTEGER NOT NULL DEFAULT 0,
+    hint_assisted_count INTEGER NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_skill_mastery_level CHECK (level IN ('novice','beginner','intermediate','advanced','expert')),
+    CONSTRAINT ck_skill_mastery_elo CHECK (elo >= 0),
+    CONSTRAINT ck_skill_mastery_counts CHECK (attempts >= 0 AND successes >= 0 AND hint_assisted_count >= 0)
+);
+CREATE UNIQUE INDEX ux_skill_mastery_student_skill ON skill_mastery (student_id, skill_id);
+CREATE INDEX ix_skill_mastery_skill_id ON skill_mastery (skill_id);
+CREATE INDEX ix_skill_mastery_student_elo ON skill_mastery (student_id, elo);
+COMMENT ON TABLE skill_mastery IS 'Elo 掌握度；提示解出降权；profile 幂等更新（A-03）';
+
+-- 24. system_config（A-02/A-03/C-15/C-16：参数禁写死）
+CREATE TABLE system_config (
+    config_key TEXT PRIMARY KEY, config_json JSONB NOT NULL,
+    updated_by TEXT REFERENCES users(user_id) ON DELETE RESTRICT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_system_config_key CHECK (config_key ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$')
+);
+CREATE INDEX ix_system_config_updated_by ON system_config (updated_by);
+COMMENT ON TABLE system_config IS '全局配置：配额/TTL/公式系数/Elo/预算/限流等；ConfigService 热加载；生效语义见 §5.13';
+COMMENT ON COLUMN system_config.config_json IS '按 config_key 的结构；变更写 system.config_updated 事件；种子见 §2.3.2';
+COMMENT ON COLUMN system_config.updated_by IS '最后修改管理员；system.config_updated 事件的 updated_by 同源';
+
+-- 25. terminal_tickets（B-03/S-08：一次性原子消费）
+CREATE TABLE terminal_tickets (
+    ticket_id TEXT PRIMARY KEY,
+    sandbox_id TEXT NOT NULL REFERENCES sandbox_sessions(sandbox_id) ON DELETE RESTRICT,
+    student_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
+    scope TEXT NOT NULL DEFAULT 'sandbox:terminal',
+    expires_at TIMESTAMPTZ NOT NULL, consumed_at TIMESTAMPTZ,
+    consumed_by_ip INET, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_terminal_tickets_scope CHECK (scope IN ('sandbox:terminal')),
+    CONSTRAINT ck_terminal_tickets_expires CHECK (expires_at > created_at),
+    CONSTRAINT ck_terminal_tickets_consumed CHECK (consumed_at IS NULL OR consumed_at >= created_at)
+);
+CREATE INDEX ix_terminal_tickets_sandbox ON terminal_tickets (sandbox_id);
+CREATE INDEX ix_terminal_tickets_student ON terminal_tickets (student_id);
+CREATE INDEX ix_terminal_tickets_expires ON terminal_tickets (expires_at) WHERE consumed_at IS NULL;
+COMMENT ON TABLE terminal_tickets IS '终端票据台账；首次校验原子 UPDATE consumed_at；60s TTL；访问日志脱敏（B-03/S-08）';
+COMMENT ON COLUMN terminal_tickets.scope IS 'v1 仅 sandbox:terminal；票据绑定 sandbox_id+student_id+exp';
+COMMENT ON COLUMN terminal_tickets.consumed_at IS '一次性消费时间；非空即不可再用；SM 以 UPDATE ... WHERE consumed_at IS NULL 原子消费';
+COMMENT ON COLUMN terminal_tickets.consumed_by_ip IS '消费方 IP，仅审计；不在学生可见事件/日志中回显';
+
+COMMIT;
+```
+
+### 2.3 默认权重与系统参数种子
+
+#### 2.3.1 默认权重行（brief Q-02 默认 50/20/15/15）
+
+```sql
+INSERT INTO weight_configs (
+    weight_config_id, scope, class_id, config_json, version, is_active, effective_from, created_by, created_at
+)
+SELECT 'wgt_01JQZ8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z', 'global', NULL,
+       '{"practical":0.5000,"innovation":0.2000,"teamwork":0.1500,"literacy":0.1500}'::jsonb,
+       1, TRUE, now(), NULL, now()
+WHERE NOT EXISTS (SELECT 1 FROM weight_configs WHERE scope = 'global' AND is_active = TRUE);
+```
+
+#### 2.3.2 system_config 迁移种子（S-15，逐条 INSERT）
+
+> 迁移文件：`backend/alembic/versions/0002_seed_system_config.py`（`alembic upgrade head` 执行）。每条 `ON CONFLICT (config_key) DO NOTHING`，重复执行幂等；禁止在 Python 代码写死。`evaluation.*`/`elo.*`/`scenario.default_difficulty_elo` 为 A-02/A-03/S-02/S-04/S-05 固化参数。
+
+```sql
+-- 评分公式（A-02 / S-02 / S-03 / S-04 / S-18）
+INSERT INTO system_config (config_key, config_json) VALUES ('evaluation.web_weights', '{"flag":0.40,"alignment":0.40,"engagement":0.20}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('evaluation.log_weights', '{"suspicious_source":0.3333,"timeline":0.3333,"remediation":0.3334}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('evaluation.engagement', '{"artifact_weight":0.5,"dialogue_weight":0.5,"artifact_target":2,"dialogue_target":5,"artifact_bonus":0.5,"executed_credit":1.0}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('evaluation.process_penalty', '{"block_weight":5,"mask_weight":2,"cap":20}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('evaluation.log_match', '{"timeline_tolerance_seconds":60}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('evaluation.min_available_components', '2'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- Elo（A-03）
+INSERT INTO system_config (config_key, config_json) VALUES ('elo.k_factor', '32'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('elo.hint_multiplier', '0.5'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('elo.initial', '1500.0'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('elo.level_thresholds', '[1300,1500,1700,1900]'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 场景默认（S-05）
+INSERT INTO system_config (config_key, config_json) VALUES ('scenario.default_difficulty_elo', '1500'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 会话/沙箱/配额（C-15 / C-16）
+INSERT INTO system_config (config_key, config_json) VALUES ('session.max_active_per_student', '2'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('sandbox.start_timeout_seconds', '120'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('sandbox.lease_ttl_seconds', '3600'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('sandbox.lease_max_seconds', '14400'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('sandbox.heartbeat_grace_seconds', '180'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('sandbox.reconcile_interval_seconds', '60'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('sandbox.default_limits', '{"cpu_cores":1.0,"memory_mb":512,"pids_limit":256}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('quota.max_range_per_student', '1'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('quota.max_code_exec_per_student', '1'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('quota.max_host_sandboxes', '20'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- LLM 预算/熔断/路由（A-04 / Q-09 / B-09）
+INSERT INTO system_config (config_key, config_json) VALUES ('llm.token_budget_per_session', '10000'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('llm.soft_threshold_ratio', '0.8'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('llm.circuit_breaker', '{"failures":5,"window_seconds":60}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('llm.tier_map', '{"fast":"flash","standard":"flash","strong":"pro"}'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 认证（B-07/B-08）
+INSERT INTO system_config (config_key, config_json) VALUES ('auth.jwt_expires_seconds', '28800'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('auth.password_min_length', '8'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 对话伴学（C-14）
+INSERT INTO system_config (config_key, config_json) VALUES ('tutor.hint_cooldown_seconds', '90'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('tutor.hint_max_level', '3'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('tutor.recent_messages', '12'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 终端/代理（B-03/A-06/S-17）
+INSERT INTO system_config (config_key, config_json) VALUES ('terminal.ticket_ttl_seconds', '60'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('range.cookie_ttl_seconds', '1800'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('range.body_limit_bytes', '10485760'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('range.upstream_timeout_seconds', '30'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 评定/导入（Q-04/C-10）
+INSERT INTO system_config (config_key, config_json) VALUES ('grading.deadline_days', '7'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('csv.import_max_rows', '500'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+-- 限流（B-09/C-16）
+INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.window_seconds', '60'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.login_per_minute', '5'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.flag_per_minute', '10'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.tutor_per_minute', '20'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per_minute', '5'::jsonb) ON CONFLICT (config_key) DO NOTHING;
+```
+
+#### 2.3.3 C-16 配置语义覆盖核验（节选）
+
+| C-16 条目 | 种子 config_key | 固化值 | 生效语义 |
+|---|---|---|---|
+| 沙箱创建快照 | `sandbox.default_limits`、`sandbox.start_timeout_seconds` | 1C/512MB/256、120s | ① 仅新 provision |
+| 初始 TTL | `sandbox.lease_ttl_seconds` | 3600s | ① 新 provision |
+| 心跳宽限 | `sandbox.heartbeat_grace_seconds` | 180s | ③ 下次续租 |
+| TTL 上限/配额 | `sandbox.lease_max_seconds`、`quota.*` | 14400s、1/1/20 | ③ 下次续租 |
+| 并发会话 | `session.max_active_per_student` | 2 | ② 新创建/③ 存量只阻新增 |
+| Token 预算/软阈值 | `llm.token_budget_per_session`、`llm.soft_threshold_ratio` | 10000、0.8 | ② 请求级即时 |
+| tier/模型映射 | `llm.tier_map` | flash/flash/pro | ② 请求级即时（provider model ID 由 config_data 解析） |
+| 限流阈值 | `rate_limit.*` | 60s 窗口、5/10/20/5 | ② 请求级即时 |
+| 公式系数 | `evaluation.*` | 40/40/20、1/3、目标 2/5、5/2/20、±60s、最少 2 分量 | ② 下一次评估即时 |
+| Elo 参数 | `elo.*` | K=32、×0.5、1500、[1300,1500,1700,1900] | ② 下一次更新即时 |
+| 场景默认难度 | `scenario.default_difficulty_elo` | 1500 | ② 场景注册/读取时 |
+| 评定截止 | `grading.deadline_days` | 7 | ② 下一次计算 |
+| 终端/代理 | `terminal.ticket_ttl_seconds`、`range.*` | 60s、1800s、10MiB、30s | ② 请求级即时 |
+| 导入/对账/熔断 | `csv.import_max_rows`、`sandbox.reconcile_interval_seconds`、`llm.circuit_breaker` | 500、60s、5/60s | ② 下一轮执行 |
+
+> 镜像/网络不是 `system_config` 键：镜像由 `scenarios.image_ref` 固定 digest（Q-10），会话网络名由 `sandbox_id` 派生（A-05）；`llm.tier_map` 只存 tier 别名，具体 provider model ID 与 base_url 仍由 `config_data` 提供，二者均按请求级即时生效。
+
+### 2.4 迁移策略（Alembic）
+
+1. 单一线性历史，禁止分支合并；每个迁移只做一件事（建表/索引/种子）；`migrate` 使用独立 DDL 账号，业务账号无 DDL 权限。
+2. `alembic/env.py` 使用 async engine；模型元数据集中导入；生产禁止直接 autogenerate 落库，先审查锁表与索引风险。
+3. `migrate` 一次性服务在 api/worker 启动前完成 `upgrade head`；失败则 Compose 不启动业务。
+4. expand-contract：先加可空列/新索引，再回填，再切读写，最后删旧列。
+5. 种子幂等：权重 `WHERE NOT EXISTS`；system_config `ON CONFLICT DO NOTHING`；skills `ON CONFLICT (code) DO NOTHING`。
+6. 大表索引 `CREATE INDEX CONCURRENTLY` 时迁移标记 `transactional = False` 单独执行。
+7. 每个迁移提供 `downgrade`；数据删除迁移必须附备份步骤，默认不自动回滚。
+8. 契约测试在迁移后的空库校验 **25 张表**、全部索引、默认权重行与 system_config 关键键存在；表计数变更必须同步本节与审计脚本（D-02）。
+9. `system_config` 种子由 `0002_seed_system_config` 迁移执行，逐条 `INSERT ... ON CONFLICT DO NOTHING`；契约审计脚本校验 §2.3.2 全部 key 存在、类型正确、未被应用代码覆盖。
+
+### 2.5 事务与并发约定
+
+- 会话/沙箱/任务状态变更与对应 `events` 插入同事务；提交后 `pg_notify('cyberlab_events', seq)`。
+- 创建 session 事务内校验（遗漏-02）：`student ∈ class_members(active)`；`assignment.class_id = class_id`；`assignment.scenario_id = scenario_id`；作业 `status='active'` 且在 `[start_at,due_at]` 窗口；已消耗尝试 < `max_attempts`；活动会话数 < `session.max_active_per_student`；否则 403/409/422/429 且不建行。
+- `attempt_no` 事务内 `SELECT COALESCE(max(attempt_no),0)+1 ... FOR UPDATE` 分配；唯一索引冲突返回 409 `ATTEMPT_CONFLICT`，前端重新查询，不自增。
+- 活动会话判定（C-15 最小定义）：`status IN ('provisioning','active','completing')` 计入；按学生加 advisory lock 计数，防并发双击超限。
+- 终端票据消费：`UPDATE terminal_tickets SET consumed_at=now() WHERE ticket_id=? AND consumed_at IS NULL AND expires_at>now() RETURNING ...`；无返回即 401 `TERMINAL_TICKET_INVALID`。
+- 黑板更新 `UPDATE ... WHERE session_id=? AND version=?`；失败 409 `BLACKBOARD_VERSION_CONFLICT`。
+- 教师评分 `evaluations.version` 乐观锁；冲突 `EVALUATION_VERSION_CONFLICT`；复评次数由 `evaluation_revisions.revision_kind='re_review'` 计数判定。
+- 任务幂等：`(requester_id, idempotency_key)` 唯一；JSON 规范化后比较 `input_json`，不一致 409。
+
+### 2.6 数据库角色与权限分层（B-05）
+
+角色：`cyberlab_migrate`（DDL owner）、`cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager`。`range_proxy` 不直连 DB，只经 SM 内部 API。矩阵中 R=SELECT，W=INSERT/UPDATE/DELETE，RW=读写，- 无权限。
+
+| 表 | api | worker | llm_gateway | sandbox_manager | migrate |
+|---|---|---|---|---|---|
+| users | RW | R | - | R | DDL |
+| skills | RW | R | - | - | DDL |
+| classes | RW | R | - | - | DDL |
+| class_members | RW | R | - | R | DDL |
+| scenarios | RW | R | - | R | DDL |
+| weight_configs | RW | R | - | - | DDL |
+| assignments | RW | R | - | - | DDL |
+| sessions | RW | RW | - | R | DDL |
+| sandbox_sessions | R | R | - | RW | DDL |
+| events | RW | RW | - | RW | DDL |
+| agent_tasks | RW | RW | - | - | DDL |
+| llm_calls | R | - | RW | - | DDL |
+| session_contexts | RW | RW | - | - | DDL |
+| policy_events | RW | RW | W | - | DDL |
+| messages | RW | RW | - | - | DDL |
+| sim_runs | RW | RW | - | - | DDL |
+| sim_steps | RW | RW | - | - | DDL |
+| code_artifacts | RW | RW | - | - | DDL |
+| learning_signals | W | RW | - | - | DDL |
+| evaluations | RW | RW | - | - | DDL |
+| evaluation_revisions | W | - | - | - | DDL |
+| reports | RW | RW | - | - | DDL |
+| skill_mastery | R | RW | - | - | DDL |
+| system_config | RW | R | R | R | DDL |
+| terminal_tickets | W | - | - | RW | DDL |
+
+授予原则（迁移脚本执行）：
+
+```sql
+-- 角色与库由 init 脚本/运维创建；密码经 Docker secrets 注入
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO cyberlab_api, cyberlab_worker, cyberlab_llm_gateway, cyberlab_sandbox_manager;
+-- 示例（逐表按上表授予；完整脚本由迁移生成）
+GRANT SELECT, INSERT, UPDATE, DELETE ON users, classes, class_members, scenarios, weight_configs, assignments,
+  sessions, agent_tasks, session_contexts, messages, sim_runs, sim_steps, code_artifacts, evaluations, reports,
+  skill_mastery, system_config, events TO cyberlab_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON agent_tasks, sessions, sandbox_sessions, events, session_contexts,
+  policy_events, messages, sim_runs, sim_steps, code_artifacts, learning_signals, evaluations, reports, skill_mastery
+  TO cyberlab_worker;
+GRANT SELECT, INSERT, UPDATE ON llm_calls TO cyberlab_llm_gateway;
+GRANT SELECT ON system_config TO cyberlab_llm_gateway;
+GRANT SELECT, INSERT, UPDATE ON sandbox_sessions, terminal_tickets, events TO cyberlab_sandbox_manager;
+GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cyberlab_sandbox_manager;
+-- 其余表按矩阵明确 REVOKE；migrate 为表 owner
+```
+
+- 业务服务账号不得 `CREATE`/`ALTER`/`DROP`；migrate 独占 DDL。
+- 每条连接串独立凭据；泄露一个服务不导致全库可写。
+- 契约审计脚本校验矩阵与实际 GRANT 一致。
+
+### 2.7 场景规格 `spec_json` JSON Schema（A-01）
+
+- 五分区固定：`public` / `hidden` / `hints` / `npc_script` / `reference_paths`；另加 `scenario`（元数据）、`runtime`（容器配置，仅 web_attack）、`randomization`（随机化声明）。
+- 可见性沿用 brief §2.3：`public` 学生可见；`hints` 仅已解锁级别；`hidden`/`npc_script`/`reference_paths`/`runtime` 学生不可见。`scenario.difficulty_elo` 属内部元数据，仅教师/评估可见。
+- 场景注册/发布时用 Pydantic 严格校验（`extra=forbid`）；DB 存 JSONB；API 永不整包下发。
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cyberlab.local/schemas/scenario-spec-v1.json",
+  "title": "ScenarioSpec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version","scenario","public","hidden","hints","npc_script","reference_paths","randomization"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "scenario": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code","name","kind","version","difficulty_elo"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^(web_attack|log_analysis)$"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 128},
+        "kind": {"enum": ["web_attack","log_analysis"]},
+        "version": {"type": "integer", "minimum": 1},
+        "difficulty_elo": {"type": "integer", "minimum": 0, "maximum": 3000},
+        "description": {"type": "string"}
+      }
+    },
+    "public": {
+      "type": "object", "additionalProperties": false,
+      "required": ["title","description","assets","actions","objectives","flags"],
+      "properties": {
+        "title": {"type": "string", "minLength": 1},
+        "description": {"type": "string"},
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}},
+        "actions": {"type": "array", "items": {"$ref": "#/$defs/action"}},
+        "objectives": {"type": "array", "items": {"$ref": "#/$defs/objective"}},
+        "flags": {"type": "array", "items": {"$ref": "#/$defs/flag"}},
+        "dataset": {"$ref": "#/$defs/dataset_public"},
+        "app": {"type": "object", "additionalProperties": false,
+          "properties": {"entry": {"type": "string"}, "base_path_mode": {"const": "x-forwarded-prefix"}}}
+      }
+    },
+    "hidden": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "vulnerabilities": {"type": "array", "items": {"$ref": "#/$defs/vulnerability"}},
+        "detection_rules": {"type": "array", "items": {"$ref": "#/$defs/detection_rule"}},
+        "flag_locations": {"type": "object", "additionalProperties": {"type": "string"}},
+        "suspicious_sources": {"type": "array", "items": {"$ref": "#/$defs/suspicious_source"}},
+        "timeline_truth": {"type": "array", "items": {"$ref": "#/$defs/timeline_truth"}},
+        "expected_remediation": {"type": "array", "items": {"$ref": "#/$defs/remediation_truth"}}
+      }
+    },
+    "hints": {
+      "type": "object", "additionalProperties": false, "required": ["levels"],
+      "properties": {"levels": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/$defs/hint"}}}
+    },
+    "npc_script": {
+      "type": "object", "additionalProperties": false, "required": ["rules"],
+      "properties": {
+        "npc_id": {"type": "string"},
+        "initial_state": {"type": "object"},
+        "rules": {"type": "array", "items": {"$ref": "#/$defs/npc_rule"}}
+      }
+    },
+    "reference_paths": {
+      "type": "object", "additionalProperties": false, "required": ["expert_paths"],
+      "properties": {"expert_paths": {"type": "array", "items": {"$ref": "#/$defs/expert_path"}}}
+    },
+    "runtime": {
+      "type": "object", "additionalProperties": false,
+      "required": ["healthcheck","ports","flag_files","entrypoint_user","runtime_user","player_user"],
+      "properties": {
+        "healthcheck": {"$ref": "#/$defs/healthcheck"},
+        "ports": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/port"}},
+        "app_base": {"type": "string"},
+        "flag_files": {"type": "array", "items": {"$ref": "#/$defs/flag_file"}},
+        "entrypoint_user": {"type": "string"},
+        "runtime_user": {"type": "string"},
+        "player_user": {"type": "string"},
+        "read_only_root": {"type": "boolean", "default": true}
+      }
+    },
+    "randomization": {
+      "type": "object", "additionalProperties": false,
+      "required": ["seed_source","parameters"],
+      "properties": {
+        "seed_source": {"const": "student_session"},
+        "parameters": {"type": "array", "items": {"$ref": "#/$defs/random_param"}}
+      }
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"scenario": {"properties": {"kind": {"const": "web_attack"}}}}},
+     "then": {"required": ["runtime"]}},
+    {"if": {"properties": {"scenario": {"properties": {"kind": {"const": "log_analysis"}}}}},
+     "then": {"properties": {"runtime": false}}}
+  ],
+  "$defs": {
+    "asset": {"type": "object", "additionalProperties": false, "required": ["asset_id","name","kind"],
+      "properties": {"asset_id": {"type": "string"}, "name": {"type": "string"}, "kind": {"type": "string"}, "address": {"type": "string"}}},
+    "action": {"type": "object", "additionalProperties": false, "required": ["action_id","name","requires"],
+      "properties": {"action_id": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"},
+        "requires": {"type": "array", "items": {"type": "string"}}, "attck_tag": {"type": ["string","null"]}}},
+    "objective": {"type": "object", "additionalProperties": false, "required": ["objective_id","description"],
+      "properties": {"objective_id": {"type": "string"}, "description": {"type": "string"}, "skill_id": {"type": "string"}}},
+    "flag": {"type": "object", "additionalProperties": false, "required": ["flag_id","name","weight"],
+      "properties": {"flag_id": {"type": "string", "pattern": "^flag_[a-z0-9_]+$"}, "name": {"type": "string"},
+        "weight": {"type": "number", "exclusiveMinimum": 0, "maximum": 1}}},
+    "dataset_public": {"type": "object", "additionalProperties": false, "required": ["dataset_id","entries_count","fields"],
+      "properties": {"dataset_id": {"type": "string"}, "entries_count": {"type": "integer", "minimum": 1},
+        "fields": {"type": "array", "items": {"type": "string"}}, "noise_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "time_range": {"type": "object"}}},
+    "vulnerability": {"type": "object", "additionalProperties": false, "required": ["vuln_id","type","location"],
+      "properties": {"vuln_id": {"type": "string"}, "type": {"type": "string"}, "location": {"type": "string"},
+        "detection_rule": {"type": "string"}, "description": {"type": "string"}}},
+    "detection_rule": {"type": "object", "additionalProperties": false, "required": ["rule_id","pattern"],
+      "properties": {"rule_id": {"type": "string"}, "pattern": {"type": "string"}, "description": {"type": "string"}}},
+    "suspicious_source": {"type": "object", "additionalProperties": false, "required": ["source_ip"],
+      "properties": {"source_ip": {"type": "string"}, "reason": {"type": "string"}, "weight": {"type": "number"}}},
+    "timeline_truth": {"type": "object", "additionalProperties": false, "required": ["event_id","occurred_at","source_ip","event_type"],
+      "properties": {"event_id": {"type": "string"}, "occurred_at": {"type": "string", "format": "date-time"},
+        "source_ip": {"type": "string"}, "event_type": {"type": "string"}, "description": {"type": "string"}}},
+    "remediation_truth": {"type": "object", "additionalProperties": false, "required": ["action_code"],
+      "properties": {"action_code": {"type": "string"}, "target": {"type": "string"}, "description": {"type": "string"}}},
+    "hint": {"type": "object", "additionalProperties": false, "required": ["level","title","text"],
+      "properties": {"level": {"type": "integer", "minimum": 1, "maximum": 3}, "title": {"type": "string"}, "text": {"type": "string"}}},
+    "npc_rule": {"type": "object", "additionalProperties": false, "required": ["rule_id","when_action_id","outcome"],
+      "properties": {"rule_id": {"type": "string"}, "when_action_id": {"type": "string"}, "condition": {"type": "string"},
+        "outcome": {"enum": ["allowed","blocked","detected","missed"]}, "effects": {"type": "array", "items": {"type": "object"}}}},
+    "expert_path": {"type": "object", "additionalProperties": false, "required": ["path_id","steps"],
+      "properties": {"path_id": {"type": "string"}, "skill_id": {"type": "string"}, "steps": {"type": "array", "items": {"$ref": "#/$defs/expert_step"}}}},
+    "expert_step": {"type": "object", "additionalProperties": false, "required": ["step_no","action_id"],
+      "properties": {"step_no": {"type": "integer", "minimum": 1}, "action_id": {"type": "string"},
+        "requires": {"type": "array", "items": {"type": "string"}}, "attck_tag": {"type": ["string","null"]}}},
+    "healthcheck": {"type": "object", "additionalProperties": false, "required": ["type","port","timeout_seconds"],
+      "properties": {"type": {"enum": ["http","tcp"]}, "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "path": {"type": "string"}, "expect_status": {"type": "integer"}, "interval_seconds": {"type": "integer", "minimum": 1},
+        "timeout_seconds": {"type": "integer", "minimum": 1}}},
+    "port": {"type": "object", "additionalProperties": false, "required": ["name","container_port","protocol","proxy"],
+      "properties": {"name": {"type": "string"}, "container_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "protocol": {"enum": ["tcp"]}, "proxy": {"type": "boolean"}}},
+    "flag_file": {"type": "object", "additionalProperties": false, "required": ["flag_id","path","owner","group","mode"],
+      "properties": {"flag_id": {"type": "string"}, "path": {"type": "string"}, "owner": {"const": "root"},
+        "group": {"const": "root"}, "mode": {"const": "0400"}}},
+    "random_param": {"type": "object", "additionalProperties": false, "required": ["key","type","apply_to"],
+      "properties": {"key": {"type": "string"}, "type": {"enum": ["string","integer","choice"]},
+        "generator": {"enum": ["alnum","numeric","choice"]}, "length": {"type": "integer", "minimum": 1},
+        "min": {"type": "integer"}, "max": {"type": "integer"}, "choices": {"type": "array"},
+        "apply_to": {"enum": ["container_init","flag_injection","dataset"]}}}
+  }
+}
+```
+
+### 2.8 场景种子数据（A-01）
+
+> 说明：仓库 `scenarios/` 目录当前不存在（Glob 无结果），以下种子按 brief §3.3 首次定义；需用户确认内容（§6 S-01）。flag 明文不入库、不进种子；种子只声明 `flag_id` 与注入路径，值由平台按 B-04 公式按学生生成。
+
+**web_attack（成绩查询系统）**
+
+```json
+{
+  "schema_version": 1,
+  "scenario": {"code": "web_attack", "name": "成绩查询系统攻防", "kind": "web_attack", "version": 1, "difficulty_elo": 1600,
+    "description": "模拟教务成绩查询系统，含 SQL 注入与弱口令；容器内真实攻防、禁外联。"},
+  "public": {
+    "title": "成绩查询系统",
+    "description": "学生在隔离容器内对模拟成绩门户进行授权测试，提交 flag 并记录攻击路径。",
+    "assets": [{"asset_id": "asset_portal", "name": "成绩查询门户", "kind": "web_app", "address": "http://web:8080"}],
+    "actions": [
+      {"action_id": "a_login_probe", "name": "登录探测", "description": "访问登录页并观察参数", "requires": [], "attck_tag": "T1595"},
+      {"action_id": "a_sqli_login", "name": "登录框 SQL 注入", "description": "在 username 参数尝试注入", "requires": ["a_login_probe"], "attck_tag": "T1190"},
+      {"action_id": "a_weak_password", "name": "弱口令尝试", "description": "尝试常见管理员弱口令", "requires": ["a_login_probe"], "attck_tag": "T1110"},
+      {"action_id": "a_admin_console", "name": "进入管理后台", "description": "利用已获得的管理员会话访问后台", "requires": ["a_sqli_login"], "attck_tag": "T1078"}
+    ],
+    "objectives": [
+      {"objective_id": "obj_sqli", "description": "利用 SQL 注入获得管理员会话", "skill_id": "skl_web_sqli"},
+      {"objective_id": "obj_flag", "description": "获取两个 flag", "skill_id": "skl_flag_hunt"}
+    ],
+    "flags": [{"flag_id": "flag_sqli", "name": "注入 flag", "weight": 0.5}, {"flag_id": "flag_admin", "name": "后台 flag", "weight": 0.5}],
+    "app": {"entry": "/", "base_path_mode": "x-forwarded-prefix"}
+  },
+  "hidden": {
+    "vulnerabilities": [
+      {"vuln_id": "v_sqli_login", "type": "sql_injection", "location": "POST /login username", "detection_rule": "sqli.login_union", "description": "未参数化拼接"},
+      {"vuln_id": "v_weak_admin", "type": "weak_password", "location": "admin 账号", "detection_rule": "weak.admin_default", "description": "默认弱口令"}
+    ],
+    "detection_rules": [
+      {"rule_id": "sqli.login_union", "pattern": "(?i)(union\\s+select|'\\s+or\\s+1=1)", "description": "登录注入特征"},
+      {"rule_id": "weak.admin_default", "pattern": "^admin:(123456|admin)$", "description": "默认弱口令"}
+    ],
+    "flag_locations": {"flag_sqli": "/var/www/app/flag1", "flag_admin": "/var/www/app/flag2"}
+  },
+  "hints": {"levels": [
+    {"level": 1, "title": "观察输入", "text": "登录失败提示是否随用户名变化？关注引号与布尔表达式。"},
+    {"level": 2, "title": "构造注入", "text": "尝试 username=' OR 1=1 -- 并观察会话与跳转。"},
+    {"level": 3, "title": "利用后台", "text": "使用注入获得的管理员会话访问 /admin，并检查页面中的 flag 引用。"}
+  ]},
+  "npc_script": {"npc_id": "waf", "initial_state": {"blocked_count": 0}, "rules": [
+    {"rule_id": "npc_waf_block", "when_action_id": "a_sqli_login", "condition": "contains:union select", "outcome": "blocked", "effects": [{"key": "blocked_count", "op": "inc", "value": 1}]},
+    {"rule_id": "npc_waf_allow", "when_action_id": "a_sqli_login", "condition": "default", "outcome": "allowed"}
+  ]},
+  "reference_paths": {"expert_paths": [{"path_id": "path_web_01", "skill_id": "skl_web_sqli", "steps": [
+    {"step_no": 1, "action_id": "a_login_probe", "requires": [], "attck_tag": "T1595"},
+    {"step_no": 2, "action_id": "a_sqli_login", "requires": ["a_login_probe"], "attck_tag": "T1190"},
+    {"step_no": 3, "action_id": "a_admin_console", "requires": ["a_sqli_login"], "attck_tag": "T1078"},
+    {"step_no": 4, "action_id": "a_weak_password", "requires": ["a_login_probe"], "attck_tag": "T1110"}
+  ]}]},
+  "randomization": {"seed_source": "student_session", "parameters": [
+    {"key": "db_prefix", "type": "string", "generator": "alnum", "length": 8, "apply_to": "container_init"},
+    {"key": "admin_password", "type": "string", "generator": "alnum", "length": 12, "apply_to": "container_init"},
+    {"key": "flag_path_suffix", "type": "string", "generator": "alnum", "length": 6, "apply_to": "flag_injection"}
+  ]},
+  "runtime": {
+    "healthcheck": {"type": "http", "port": 8080, "path": "/healthz", "expect_status": 200, "interval_seconds": 2, "timeout_seconds": 120},
+    "ports": [{"name": "http", "container_port": 8080, "protocol": "tcp", "proxy": true}],
+    "app_base": "x-forwarded-prefix",
+    "flag_files": [
+      {"flag_id": "flag_sqli", "path": "/var/www/app/flag1", "owner": "root", "group": "root", "mode": "0400"},
+      {"flag_id": "flag_admin", "path": "/var/www/app/flag2", "owner": "root", "group": "root", "mode": "0400"}
+    ],
+    "entrypoint_user": "root", "runtime_user": "app", "player_user": "player", "read_only_root": true
+  }
+}
+```
+
+**log_analysis（蓝队日志分析）**
+
+```json
+{
+  "schema_version": 1,
+  "scenario": {"code": "log_analysis", "name": "蓝队日志分析", "kind": "log_analysis", "version": 1, "difficulty_elo": 1450,
+    "description": "静态网关日志溯源；不创建容器；数据集按学生随机化噪声。"},
+  "public": {
+    "title": "网关日志溯源",
+    "description": "分析给定时间窗的 Web 网关日志，提交可疑请求源、时间线与处置建议。",
+    "assets": [{"asset_id": "asset_logset", "name": "Web 网关日志", "kind": "dataset", "address": "dataset:ds_grade_gateway_2026"}],
+    "actions": [],
+    "objectives": [
+      {"objective_id": "obj_source", "description": "识别全部可疑请求源", "skill_id": "skl_log_triage"},
+      {"objective_id": "obj_timeline", "description": "还原攻击时间线", "skill_id": "skl_log_timeline"},
+      {"objective_id": "obj_remediate", "description": "给出可执行处置建议", "skill_id": "skl_incident_response"}
+    ],
+    "flags": [],
+    "dataset": {"dataset_id": "ds_grade_gateway_2026", "entries_count": 1200, "fields": ["ts","source_ip","method","path","status","ua","bytes"], "noise_ratio": 0.2,
+      "time_range": {"from": "2026-03-01T00:00:00Z", "to": "2026-03-01T06:00:00Z"}}
+  },
+  "hidden": {
+    "suspicious_sources": [
+      {"source_ip": "203.0.113.17", "reason": "SQL 注入与目录扫描", "weight": 1.0},
+      {"source_ip": "198.51.100.44", "reason": "暴力破解与异常 UA", "weight": 1.0}
+    ],
+    "timeline_truth": [
+      {"event_id": "t1", "occurred_at": "2026-03-01T02:14:00Z", "source_ip": "203.0.113.17", "event_type": "sqli_attempt", "description": "登录接口注入"},
+      {"event_id": "t2", "occurred_at": "2026-03-01T02:15:30Z", "source_ip": "203.0.113.17", "event_type": "scan", "description": "目录扫描"},
+      {"event_id": "t3", "occurred_at": "2026-03-01T03:02:10Z", "source_ip": "198.51.100.44", "event_type": "brute_force", "description": "管理员口令爆破"},
+      {"event_id": "t4", "occurred_at": "2026-03-01T03:05:00Z", "source_ip": "198.51.100.44", "event_type": "login_success", "description": "异常登录成功"}
+    ],
+    "expected_remediation": [
+      {"action_code": "block_ip", "target": "203.0.113.17", "description": "封禁注入源"},
+      {"action_code": "block_ip", "target": "198.51.100.44", "description": "封禁爆破源"},
+      {"action_code": "reset_credentials", "target": "admin", "description": "重置管理员凭据"},
+      {"action_code": "enable_waf_rule", "target": "sqli.login_union", "description": "启用注入规则"}
+    ]
+  },
+  "hints": {"levels": [
+    {"level": 1, "title": "先看状态码", "text": "聚合 4xx/5xx 与请求量，找出异常源。"},
+    {"level": 2, "title": "对齐时间", "text": "按分钟聚合可疑源请求，标注攻击阶段。"},
+    {"level": 3, "title": "形成处置", "text": "按封禁、凭据、规则三类给出可执行动作。"}
+  ]},
+  "npc_script": {"npc_id": "none", "initial_state": {}, "rules": []},
+  "reference_paths": {"expert_paths": []},
+  "randomization": {"seed_source": "student_session", "parameters": [
+    {"key": "noise_seed", "type": "integer", "min": 1, "max": 999999, "apply_to": "dataset"},
+    {"key": "dataset_variant", "type": "choice", "choices": ["A","B"], "apply_to": "dataset"}
+  ]}
+}
+```
+
+---
+
+## 3. 接口契约（OpenAPI / TypeScript）
+
+### 3.1 通用约定
+
+| 项 | 约定 |
+|---|---|
+| Base URL | `/api/v1`；WS `/ws/...`；HTTP 靶场 `/range/{sandbox_id}/...` |
+| 鉴权 | `Authorization: Bearer <JWT>`；SSE 用 fetch 携带 Bearer；`/range` 用签名 Cookie；WS 用一次性票据 |
+| 角色 | `student`/`teacher`/`admin`；每请求 DB 回查；资源级归属另校验 |
+| 分页 | `limit` 默认 20、最大 100；`cursor` 不透明；响应 `Page<T>` |
+| 幂等 | 写操作支持 `Idempotency-Key`；聊天/提示/推演/提交用 `client_seq` |
+| 限流 | 登录 5/min/用户名+IP；flag 10/min；聊天 20/min；代码 5/min；进程内滑动窗口；超限 429 + `Retry-After`（B-09） |
+| 错误 | 统一 `ApiError`；HTTP 状态与业务错误码分离 |
+| 内容类型 | JSON、`text/event-stream`、`text/csv`、`text/markdown`、`multipart/form-data`（CSV 导入） |
+
+### 3.2 错误码
+
+| HTTP | 错误码 | 场景 |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` / `INVALID_LAST_EVENT_ID` | 参数非法/SSE 重放 ID 非数字 |
+| 401 | `UNAUTHENTICATED` / `TOKEN_EXPIRED` / `AUTH_PROVIDER_UNSUPPORTED` / `TERMINAL_TICKET_INVALID` | 未登录/过期/oidc 不可登录/票据无效或已消费 |
+| 403 | `FORBIDDEN` / `NOT_CLASS_MEMBER` / `NOT_RESOURCE_OWNER` / `USER_DISABLED` / `PASSWORD_CHANGE_REQUIRED` / `RANGE_COOKIE_INVALID` / `BLACKBOARD_WRITE_DENIED` | 越权/禁用/未改初始密码/Cookie 无效/黑板越权 |
+| 404 | `NOT_FOUND` / `SANDBOX_NOT_FOUND` | 资源不存在 |
+| 405 | `METHOD_NOT_ALLOWED` | `/range` 非 GET/POST/PUT/DELETE |
+| 409 | `CONFLICT` / `IDEMPOTENCY_CONFLICT` / `ATTEMPT_CONFLICT` / `SESSION_NOT_ACTIVE` / `SANDBOX_NOT_READY` / `SANDBOX_DESTROYED` / `SANDBOX_FAILED` / `SANDBOX_ORPHANED` / `SANDBOX_LOST` / `HINT_EXHAUSTED` / `SIM_RUN_FINISHED` / `EVALUATION_VERSION_CONFLICT` / `EVALUATION_LOCKED` / `EVALUATION_IN_PROGRESS` / `RE_REVIEW_LIMIT_EXCEEDED` / `REPORT_NOT_CONFIRMED` / `REPORT_LOCKED` / `BLACKBOARD_VERSION_CONFLICT` / `USER_EXISTS` / `DUPLICATE_STUDENT_NO` | 状态/并发/唯一性冲突 |
+| 410 | `SANDBOX_LOST` | 容器丢失（重建入口） |
+| 422 | `POLICY_BLOCKED` / `INVALID_ACTION` / `SCENARIO_NOT_ASSIGNED` / `SCENARIO_KIND_MISMATCH` / `PURPOSE_NOT_ALLOWED` / `ASSIGNMENT_MISMATCH` / `CSV_IMPORT_FAILED` | 业务拒绝 |
+| 429 | `RATE_LIMITED` / `HINT_COOLDOWN` / `QUOTA_EXCEEDED` / `TOKEN_BUDGET_EXCEEDED` | 限流/配额/预算；`Retry-After` 必需 |
+| 500 | `INTERNAL_ERROR` / `SANITIZER_UNAVAILABLE` | 未分类/Sanitizer fail-closed |
+| 502 | `LLM_UNAVAILABLE` | 网关重试后仍失败 |
+| 503 | `TASK_FAILED` / `SANDBOX_START_FAILED` / `SANDBOX_START_TIMEOUT` / `SANDBOX_REMOVE_FAILED` | 异步失败/沙箱失败 |
+| 504 | `AGENT_TIMEOUT` | 智能体任务超时 |
+
+### 3.3 路由总表
+
+#### auth
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| POST | `/auth/login` | 公开 | `LoginRequest` → `LoginResponse` | 401, 403 USER_DISABLED, 429 | US-001, Q-12 |
+| GET | `/auth/me` | 登录 | 无 → `UserView` | 401, 403 | US-001, US-017 |
+| POST | `/auth/change-password` | 登录（含 `must_change_password=true`） | `ChangePasswordRequest` → `PasswordChangeResponse` | 401, 422 | B-07 |
+
+> v1 关闭自助注册：无 `/auth/register`。管理员建号、教师 CSV 导入（§5.14）。
+
+#### class
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/classes` | 登录 | 查询 → `Page<ClassView>`，按角色裁剪 | 401 | US-011, US-012 |
+| POST | `/classes` | 教师 | `ClassCreateRequest` → `ClassView` | 403, 422 | US-011 |
+| GET | `/classes/{class_id}` | 本班/管理员 | 无 → `ClassView` | 403, 404 | US-011 |
+| PATCH | `/classes/{class_id}` | 班主任/管理员 | `ClassPatchRequest` → `ClassView` | 403, 404, 422 | US-011 |
+| GET | `/classes/{class_id}/members` | 本班教师/管理员 | 查询 → `Page<ClassMemberView>` | 403, 404 | US-011 |
+| POST | `/classes/{class_id}/members` | 本班教师/管理员 | `MemberAddRequest` → `ClassMemberView[]` | 403, 404, 409, 422 | US-011 |
+| POST | `/classes/{class_id}/members/import` | 本班教师/管理员 | `multipart/form-data`（CSV）→ `MemberImportResponse` | 403, 404, 409, 422 CSV_IMPORT_FAILED | US-011, C-10 |
+| DELETE | `/classes/{class_id}/members/{student_id}` | 本班教师/管理员 | 无 → 204 | 403, 404, 409 | US-011 |
+| GET | `/classes/{class_id}/assignments` | 本班成员/教师 | 查询 → `Page<AssignmentView>` | 403, 404 | US-011 |
+| POST | `/classes/{class_id}/assignments` | 本班教师 | `AssignmentCreateRequest` → `AssignmentView` | 403, 404, 422 | US-011, Q-14 |
+| PATCH | `/assignments/{assignment_id}` | 班主任/管理员 | `AssignmentPatchRequest` → `AssignmentView` | 403, 404, 422 | US-011, Q-14 |
+| GET | `/classes/{class_id}/dashboard` | 本班教师/管理员 | 无 → `ClassDashboardView` | 403, 404 | US-012 |
+| GET | `/classes/{class_id}/grades.csv` | 本班教师/管理员 | 查询 → `text/csv`（按 session 逐行，无 mode=best） | 403, 404 | US-015, C-06 |
+| GET | `/classes/{class_id}/policy-events` | 本班教师/管理员 | 查询 → `Page<PolicyEventView>`（含 rule_id/摘要，仅教师） | 403, 404 | US-016, C-12 |
+| GET | `/classes/{class_id}/mastery` | 本班教师/管理员 | 无 → `MasteryHeatmapView` | 403, 404 | US-012 |
+| GET | `/classes/{class_id}/evaluations` | 本班教师/管理员 | 查询 → `Page<EvaluationView>` | 403, 404 | US-013 |
+| GET | `/classes/{class_id}/weights` | 本班教师/管理员 | 无 → `WeightConfigView` | 403, 404 | Q-02, A-10 |
+| PUT | `/classes/{class_id}/weights` | 本班教师/管理员 | `WeightConfigUpsert` → `WeightConfigView` | 403, 404, 409, 422 | Q-02, A-10 |
+
+#### scenario
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/scenarios` | 登录 | 查询 → `Page<ScenarioView>`，仅 published 且按班布置；学生仅 public | 401 | US-001, US-010, A-01 |
+| GET | `/scenarios/{scenario_id}` | 登录 | 无 → `ScenarioView`；学生仅 public 分区 | 403, 404 | US-001, brief §2.3 |
+| POST | `/admin/scenarios` | 管理员 | `ScenarioCreateRequest` → `ScenarioView` | 403, 422 | US-018, Q-10, A-01 |
+| PATCH | `/admin/scenarios/{scenario_id}/status` | 管理员 | `ScenarioStatusPatch` → `ScenarioView` | 403, 404, 409 | US-018 |
+
+#### session
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| POST | `/sessions` | 学生本人 | `StartSessionRequest` → 202 `StartSessionResponse` | 403, 404, 409 ATTEMPT_CONFLICT, 422 ASSIGNMENT_MISMATCH/SCENARIO_NOT_ASSIGNED, 429 QUOTA_EXCEEDED | US-002, US-009, US-010, Q-14, C-05/C-07/C-15, 遗漏-02 |
+| GET | `/sessions` | 学生本人/教师/管理员 | 查询 → `Page<SessionView>` | 403 | US-012, C-11 |
+| GET | `/sessions/{session_id}` | 本人/本班教师/管理员 | 无 → `SessionDetailView` | 403, 404 | US-009 |
+| POST | `/sessions/{session_id}/end` | 学生本人 | `EndSessionRequest` → 202 `SessionView` | 403, 404, 409 SESSION_NOT_ACTIVE | US-007, C-05 |
+| POST | `/sessions/{session_id}/flags` | 学生本人 | `FlagSubmitRequest` → `FlagSubmitResponse` | 403, 404, 429 | US-003, B-04 |
+| GET | `/sessions/{session_id}/messages` | 本人/本班教师/管理员 | 查询 → `Page<MessageView>` | 403, 404 | US-004, US-023 |
+| GET | `/sessions/{session_id}/sandbox` | 本人/本班教师/管理员 | 无 → `SandboxView` | 403, 404, 410 SANDBOX_LOST | US-002, US-009 |
+| POST | `/sessions/{session_id}/sandbox` | 学生本人 | `SandboxProvisionRequest` → 202 `SandboxProvisionResponse` | 403, 404, 409, 429 QUOTA_EXCEEDED | US-002, US-009, US-019 |
+| POST | `/sessions/{session_id}/retry-evaluation` | 本人/本班教师/管理员 | `RetryEvaluationRequest` → 202 `EvaluationRetryResponse` | 403, 404, 409 EVALUATION_LOCKED/EVALUATION_IN_PROGRESS | US-007, A-12 |
+| POST | `/sessions/{session_id}/log-analysis/submissions` | 学生本人 | `LogAnalysisSubmissionRequest` → 201 `LogAnalysisSubmissionView` | 403, 404, 409, 422 SCENARIO_KIND_MISMATCH | US-010, A-07 |
+| GET | `/sessions/{session_id}/log-analysis/submissions` | 本人/本班教师/管理员 | 无 → `LogAnalysisSubmissionView` | 403, 404, 404 NOT_FOUND | US-010, A-07 |
+| GET | `/sessions/{session_id}/log-analysis/dataset` | 本人/本班教师/管理员 | 查询 → `LogDatasetView` | 403, 404, 422 SCENARIO_KIND_MISMATCH | US-010, A-07 |
+
+#### sandbox
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/sandboxes/{sandbox_id}` | 本人/本班教师/管理员 | 无 → `SandboxView` | 403, 404 | US-019, US-020 |
+| POST | `/sandboxes/{sandbox_id}/heartbeat` | 沙箱属主 | 无 → `HeartbeatResponse` | 403, 404, 409 SANDBOX_NOT_READY/DESTROYED/FAILED/ORPHANED | US-020, C-01/C-03 |
+| POST | `/sandboxes/{sandbox_id}/terminal-ticket` | 沙箱属主 | 无 → `TerminalTicket`（一次性 60s） | 403, 404, 409 SANDBOX_NOT_READY/DESTROYED/FAILED, 410 | US-003, B-03 |
+| POST | `/sandboxes/{sandbox_id}/range-session` | 沙箱属主 | 无 → 200 `RangeSessionResponse` + `Set-Cookie` | 403, 404, 409 SANDBOX_NOT_READY/DESTROYED/FAILED, 410 | US-003, A-06 |
+| DELETE | `/sandboxes/{sandbox_id}` | 属主/管理员 | 无 → 202 `SandboxView` | 403, 404, 409 | US-007, US-019, US-021 |
+| GET | `/admin/sandboxes` | 管理员 | 查询 → `Page<SandboxView>` | 403 | US-021, Q-06 |
+| POST | `/admin/sandboxes/{sandbox_id}/force-reap` | 管理员 | 无 → 202 `SandboxView` | 403, 404, 409 | US-021 |
+| GET/POST/PUT/DELETE | `/range/{sandbox_id}/{path}` | 签名 Cookie（绑定 sandbox_id+student_id） | 透传 Cookie/Body → 场景响应 | 401/403 RANGE_COOKIE_INVALID, 405, 502, 504 | US-003, Q-05, A-06, 遗漏-03 |
+
+#### tutor
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| POST | `/sessions/{session_id}/tutor/messages` | 学生本人 | `TutorMessageRequest` → `TutorReply` | 403, 404, 422 POLICY_BLOCKED, 429 RATE_LIMITED/TOKEN_BUDGET_EXCEEDED | US-004, US-023, M-04, A-04 |
+| POST | `/sessions/{session_id}/tutor/hints` | 学生本人 | `TutorHintRequest` → `TutorReply` | 403, 404, 409 HINT_EXHAUSTED, 429 HINT_COOLDOWN（`Retry-After` 权威） | US-004, M-04, C-14 |
+
+#### simulation
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| POST | `/sessions/{session_id}/sim-runs` | 学生本人 | `SimRunCreateRequest` → `SimRunView` | 403, 404, 409, 422 SCENARIO_KIND_MISMATCH | US-005, US-024 |
+| GET | `/sim-runs/{sim_run_id}` | 本人/本班教师 | 无 → `SimRunView` | 403, 404 | US-005 |
+| POST | `/sim-runs/{sim_run_id}/actions` | 学生本人 | `SimActionRequest` → `SimActionResponse` | 403, 404, 409 SIM_RUN_FINISHED, 422 INVALID_ACTION | US-005, US-024, M-05 |
+| POST | `/sim-runs/{sim_run_id}/counterfactual` | 本人/本班教师 | `CounterfactualRequest` → `CounterfactualResponse` | 403, 404, 422 | US-024, M-05 |
+| GET | `/sim-runs/{sim_run_id}/alignment` | 本人/本班教师 | 无 → `Alignment`（按角色裁剪） | 403, 404 | US-024, US-005 |
+
+#### coder
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| POST | `/sessions/{session_id}/code-artifacts` | 学生本人 | `CodeArtifactCreateRequest` → 202 `CodeArtifactTaskResponse` | 403, 404, 409 SESSION_NOT_ACTIVE, 422 POLICY_BLOCKED/PURPOSE_NOT_ALLOWED, 429 | US-006, US-025, M-06, C-08 |
+| GET | `/code-artifacts/{artifact_id}` | 本人/本班教师 | 无 → `CodeArtifactView` | 403, 404 | US-006, M-06 |
+| GET | `/sessions/{session_id}/code-artifacts` | 本人/本班教师 | 查询 → `Page<CodeArtifactView>` | 403, 404 | US-006 |
+
+#### evaluation
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/sessions/{session_id}/evaluation` | 本人/本班教师/管理员 | 无 → `EvaluationView`（practical 可空，含 missing_evidence） | 403, 404 | US-007, US-013, M-07, 遗漏-04 |
+| GET | `/evaluations/{evaluation_id}` | 本人/本班教师/管理员 | 无 → `EvaluationView` | 403, 404 | US-013 |
+| POST | `/evaluations/{evaluation_id}/teacher-review` | 本班教师 | `TeacherReviewRequest` → `EvaluationView` | 403, 404, 409 EVALUATION_VERSION_CONFLICT/REPORT_NOT_CONFIRMED/EVALUATION_LOCKED, 422 | US-013, Q-03, Q-04, A-11 |
+| POST | `/evaluations/{evaluation_id}/re-review` | 本班教师/管理员 | `ReReviewRequest` → `EvaluationView` | 403, 404, 409 RE_REVIEW_LIMIT_EXCEEDED/EVALUATION_LOCKED/EVALUATION_VERSION_CONFLICT, 422 | Q-04, C-04 |
+
+#### report
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/sessions/{session_id}/report` | 本人/本班教师/管理员 | 无 → `ReportView` | 403, 404 | US-008, US-027, M-08 |
+| POST | `/sessions/{session_id}/reports` | 本人/本班教师 | `ReportGenerateRequest` → 202 `ReportTaskResponse` | 403, 404, 409 | US-008, US-027 |
+| PATCH | `/reports/{report_id}` | 学生本人 | `ReportPatchRequest` → `ReportView` | 403, 404, 409 REPORT_LOCKED | US-008 |
+| POST | `/reports/{report_id}/confirm` | 学生本人 | 无 → `ReportView` | 403, 404, 409 | US-008 |
+| POST | `/reports/{report_id}/teacher-review` | 本班教师 | `ReportReviewRequest` → `ReportView` | 403, 404, 409 REPORT_NOT_CONFIRMED | US-014 |
+| GET | `/reports/{report_id}/export.md` | 本人/本班教师 | 无 → `text/markdown` | 403, 404, 409 | US-014, Q-07 |
+| GET | `/reports` | 本班教师/管理员 | 查询 → `Page<ReportView>` | 403 | US-014, C-11 |
+
+#### profile
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/students/{student_id}/profile` | 本人/本班教师/管理员 | 无 → `ProfileView` | 403, 404 | US-012, US-022, M-03 |
+| POST | `/students/{student_id}/profile/refresh` | 本人/本班教师/管理员 | 无 → 202 `AgentTaskView` | 403, 404, 409 | US-022 |
+
+#### admin
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/admin/users` | 管理员 | 查询 → `Page<UserView>` | 403 | US-017, C-11 |
+| POST | `/admin/users` | 管理员 | `UserCreateRequest` → 201 `UserCreatedResponse`（含一次性初始凭据） | 403, 409 USER_EXISTS, 422 | US-017, B-07 |
+| PATCH | `/admin/users/{user_id}` | 管理员 | `UserPatchRequest` → `UserView` | 403, 404, 409, 422 | US-017 |
+| GET | `/admin/weights/global` | 管理员 | 无 → `WeightConfigView` | 403, 404 | Q-02 |
+| PUT | `/admin/weights/global` | 管理员 | `WeightConfigUpsert` → `WeightConfigView` | 403, 409, 422 | Q-02 |
+| GET | `/admin/quotas` | 管理员 | 无 → `QuotaConfig` | 403 | US-018 |
+| PUT | `/admin/quotas` | 管理员 | `QuotaConfig` → `QuotaConfig` | 403, 409, 422 | US-018, C-16 |
+| GET | `/admin/system-config` | 管理员 | 无 → `SystemConfigEntryView[]` | 403 | C-16 |
+| PUT | `/admin/system-config/{config_key}` | 管理员 | `SystemConfigUpdateRequest` → `SystemConfigEntryView` | 403, 404, 422 | C-16 |
+
+#### events
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/events/stream` | 登录；scope 校验 | `scope_type`、`scope_id`、`Last-Event-ID` → SSE | 400, 401, 403 | US-002, US-012, brief §2.2 |
+| GET | `/events` | 登录 | 查询 → `Page<EventView>` | 401, 403 | US-009, US-012, C-11 |
+| WS | `/ws/sandboxes/{sandbox_id}/terminal` | 一次性票据 | `ticket` 查询参数 → WS 帧 | 4401, 4403, 4409, 4410, 4411 | US-003, B-03 |
+
+### 3.3.1 列表接口查询参数（C-11）
+
+所有列表接口均支持 `limit`（int，默认 20，最大 100）与 `cursor`（string，不透明）；分页参数可与其他过滤任意组合（AND）：
+
+| 接口 | 查询参数（字段/类型/默认值） | 可组合性 / 说明 |
+|---|---|---|
+| `GET /classes` | `status`：`active\|archived`，默认全部；`role_view`：`teacher\|student`，默认按角色 | 与分页组合；学生仅返回在班班级 |
+| `GET /classes/{id}/members` | `status`：`active\|removed`，默认 `active`；`q`：string，按学号/姓名模糊 | 与分页组合 |
+| `GET /classes/{id}/assignments` | `status`：`draft\|active\|closed`，默认全部；`scenario_id`：string 可选 | 与分页组合 |
+| `GET /classes/{id}/evaluations` | `status`：`auto_draft\|missing_evidence\|teacher_reviewed\|confirmed\|archived`；`student_id`；`from`/`to`（ISO 时间） | 多条件 AND |
+| `GET /classes/{id}/policy-events` | `student_id`；`stage`：`pre\|post`；`decision`：`block\|mask\|allow`；`rule_id`；`from`/`to` | 多条件 AND；仅本班 |
+| `GET /classes/{id}/grades.csv` | `from`/`to`；`assignment_id`；`status` | 导出按 session 逐行（C-06） |
+| `GET /scenarios` | `kind`：`web_attack\|log_analysis`；`status`（管理员）；`q` | 学生仅 published 且已布置 |
+| `GET /sessions` | `student_id`（教师必填/学生忽略）；`class_id`；`assignment_id`；`status`；`from`/`to` | 教师限本班；管理员全量 |
+| `GET /sessions/{id}/messages` | `after_seq`：int；`kind`：`normal\|hint\|refusal\|degraded` | 按时间升序；与分页组合 |
+| `GET /sessions/{id}/code-artifacts` | `status`：`draft\|checked\|rejected\|executed\|exec_failed` | 按创建时间倒序 |
+| `GET /reports` | `class_id`；`student_id`；`status`；`session_id`；`from`/`to` | 教师限本班 |
+| `GET /admin/users` | `role`；`status`；`q`（用户名/学号/姓名） | 管理员 |
+| `GET /admin/sandboxes` | `state`；`student_id`；`session_id`；`kind`：`range\|code_exec` | 管理员 |
+| `GET /events` | `session_id`；`after_seq`（int，默认 0）；`event_type`；`visibility` | 可见性强制过滤；与学生 SSE 同源 |
+| `GET /sessions/{id}/log-analysis/dataset` | `cursor`；`limit`（日志条目分页，默认 200，最大 500） | 仅 log_analysis 会话 |
+
+### 3.4 核心 TypeScript 契约（前端唯一来源，含 A-09 补齐）
+
+```ts
+export type Role = 'student' | 'teacher' | 'admin';
+export type UserStatus = 'active' | 'disabled';
+export type SessionStatus = 'provisioning' | 'active' | 'completing' | 'completed' | 'aborted' | 'failed';
+export type SessionEndReason = 'student_end' | 'give_up' | 'heartbeat_timeout' | 'ttl_expired' | 'sandbox_failed' | 'admin_reap';
+export type SandboxState = 'provisioning' | 'ready' | 'running' | 'stopping' | 'destroyed' | 'failed' | 'orphaned';
+export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type ArtifactStatus = 'draft' | 'checked' | 'rejected' | 'executed' | 'exec_failed';
+export type EvaluationStatus = 'auto_draft' | 'missing_evidence' | 'teacher_reviewed' | 'confirmed' | 'archived';
+export type ReportStatus = 'draft' | 'student_confirmed' | 'teacher_reviewed' | 'archived';
+export type PolicyStage = 'pre' | 'post';
+export type PolicyDecision = 'block' | 'mask' | 'allow';
+export type ReplyKind = 'answer' | 'guiding_question' | 'hint' | 'refusal' | 'degraded_template';
+export type RevisionKind = 'initial_review' | 'score_adjustment' | 're_review';
+export interface Page<T> { items: T[]; next_cursor: string | null; }
+export interface ApiError { error: { code: string; message: string; details: Record<string, unknown>; request_id: string; }; }
+
+export interface UserView { user_id: string; username: string; student_no: string | null; display_name: string; role: Role; email: string | null; status: UserStatus; auth_provider: 'local' | 'oidc'; must_change_password: boolean; created_at: string; last_login_at: string | null; }
+export interface LoginRequest { username: string; password: string; }
+export interface LoginResponse { access_token: string; token_type: 'bearer'; expires_in: number; must_change_password: boolean; user: UserView; }
+export interface ChangePasswordRequest { current_password: string; new_password: string; }
+export interface PasswordChangeResponse { changed: boolean; must_change_password: boolean; }
+
+export interface ClassView { class_id: string; name: string; teacher_id: string; term: string | null; status: 'active' | 'archived'; created_at: string; updated_at: string | null; }
+export interface ClassCreateRequest { name: string; term: string | null; }
+export interface ClassPatchRequest { name?: string; term?: string | null; status?: 'active' | 'archived'; }
+export interface ClassMemberView { class_id: string; student_id: string; student_no: string | null; display_name: string; status: 'active' | 'removed'; joined_at: string; removed_at: string | null; }
+export interface MemberAddRequest { student_ids: string[]; }
+export interface MemberImportRowResult { row_no: number; student_no: string; username: string | null; status: 'created' | 'added' | 'skipped' | 'failed'; code: string | null; message: string | null; initial_password: string | null; }
+export interface MemberImportResponse { total_rows: number; created: number; added: number; skipped: number; failed: number; rows: MemberImportRowResult[]; }
+export interface AssignmentView { assignment_id: string; class_id: string; scenario_id: string; assigned_by: string; title: string | null; start_at: string | null; due_at: string | null; grading_deadline: string | null; max_attempts: number; weight_config_id: string | null; status: 'draft' | 'active' | 'closed'; created_at: string; }
+export interface AssignmentCreateRequest { scenario_id: string; title: string | null; start_at: string | null; due_at: string | null; grading_deadline: string | null; max_attempts: number; }
+export interface AssignmentPatchRequest { title?: string | null; start_at?: string | null; due_at?: string | null; grading_deadline?: string | null; max_attempts?: number; status?: 'draft' | 'active' | 'closed'; }
+export interface ScenarioView { scenario_id: string; code: string; name: string; kind: 'web_attack' | 'log_analysis'; version: number; status: 'draft' | 'published' | 'retired'; public_spec: Record<string, unknown>; target_skills: string[] | null; image_ref: string | null; created_at: string; updated_at: string | null; }
+export interface ScenarioCreateRequest { code: string; name: string; kind: 'web_attack' | 'log_analysis'; version: number; spec_json: Record<string, unknown>; image_ref: string | null; target_skills: string[] | null; }
+export interface ScenarioStatusPatch { status: 'draft' | 'published' | 'retired'; }
+
+export interface StartSessionRequest { assignment_id: string; client_request_id: string; }
+export interface StartSessionResponse { session: SessionView; sandbox: SandboxView | null; task: AgentTaskView | null; stream_url: string; }
+export interface SessionView { session_id: string; student_id: string; class_id: string; assignment_id: string; scenario_id: string; scenario_version: number; attempt_no: number; status: SessionStatus; end_reason: SessionEndReason | null; started_at: string | null; ended_at: string | null; last_heartbeat_at: string | null; score_summary: Record<string, unknown> | null; created_at: string; }
+export interface SessionDetailView { session: SessionView; sandbox: SandboxView | null; }
+export interface EndSessionRequest { reason: 'student_end' | 'give_up'; }
+export interface FlagSubmitRequest { flag_text: string; }
+export interface FlagSubmitResponse { captured: boolean; flag_id: string | null; captured_at: string | null; message: string; }
+export interface SandboxEndpoint { scheme: 'ws' | 'http'; host: string; port: number; path: string; }
+export interface SandboxView { sandbox_id: string; session_id: string; sandbox_kind: 'range' | 'code_exec'; student_id: string; scenario_id: string; state: SandboxState; container_id: string | null; image_ref: string; network_name: string; endpoint: SandboxEndpoint | null; lease_expires_at: string | null; last_heartbeat_at: string | null; started_at: string | null; destroyed_at: string | null; error_code: string | null; events_emitted: string[]; created_at: string; }
+export interface SandboxProvisionRequest { client_request_id: string; }
+export interface SandboxProvisionResponse { sandbox: SandboxView; task: AgentTaskView; }
+export interface HeartbeatResponse { sandbox_id: string; state: SandboxState; lease_expires_at: string; server_time: string; }
+export interface TerminalTicket { sandbox_id: string; ticket: string; expires_in: number; ws_path: string; }
+export interface RangeSessionResponse { sandbox_id: string; range_path: string; expires_at: string; cookie_name: string; }
+export interface RetryEvaluationRequest { client_request_id: string; }
+export interface EvaluationRetryResponse { evaluation_id: string; task: AgentTaskView; }
+
+export interface LogEntry { ts: string; source_ip: string; method: string; path: string; status: number; ua: string; bytes: number; }
+export interface LogDatasetView { dataset_id: string; randomization_seed: string; variant: string; fields: string[]; entries: LogEntry[]; next_cursor: string | null; }
+export interface SuspiciousSource { source_ip: string; reason: string; }
+export interface TimelineEntry { occurred_at: string; source_ip: string; event_type: string; description: string; }
+export interface RemediationItem { action_code: string; target: string; description: string; }
+export interface LogAnalysisSubmissionRequest { client_seq: number; suspicious_sources: SuspiciousSource[]; timeline: TimelineEntry[]; remediation: RemediationItem[]; notes: string | null; }
+export interface LogAnalysisSubmissionView { submission_id: string; session_id: string; sim_run_id: string; dataset_id: string; randomization_seed: string; version: number; suspicious_sources: SuspiciousSource[]; timeline: TimelineEntry[]; remediation: RemediationItem[]; notes: string | null; submitted_at: string; }
+
+export interface MessageView { message_id: string; session_id: string; role: 'student' | 'tutor' | 'system'; kind: 'normal' | 'hint' | 'refusal' | 'degraded'; content: string; hint_level: number | null; policy_event_id: string | null; created_at: string; }
+export interface TutorMessageRequest { message_text: string; client_seq: number; }
+export interface TutorHintRequest { requested_level: 1 | 2 | 3; client_seq: number; }
+export interface TutorReply { message_id: string; reply_text: string; reply_kind: ReplyKind; hint_level_granted: number | null; cooldown_seconds: number; policy_event_id: string | null; llm_used: boolean; degraded: boolean; created_at: string; }
+
+export interface SimRunCreateRequest { client_request_id: string; }
+export interface SimRunView { sim_run_id: string; session_id: string; scenario_id: string; status: 'running' | 'won' | 'lost' | 'timeout' | 'submitted'; started_at: string; ended_at: string | null; }
+export interface SimActionRequest { action_id: string; client_seq: number; }
+export interface SimStepView { step_id: string; sim_run_id: string; step_no: number; actor: 'student' | 'npc'; action_id: string; result_json: Record<string, unknown> | null; score_delta: number | null; created_at: string; }
+export interface Alignment { matched_steps: number; deviated_steps: number; detour_steps: number; coverage_ratio: number; verdict: 'on_path' | 'partial' | 'off_path'; }
+export interface SimActionResponse { step: SimStepView; alignment: Alignment; counterfactual: CounterfactualResult | null; narration_text: string; visible_to_student: boolean; degraded: boolean; }
+export interface CounterfactualRequest { counterfactual_action_id: string; }
+export interface CounterfactualResult { if_action_id: string; outcome: 'success' | 'detected' | 'blocked'; score_delta: number; }
+export interface CounterfactualResponse { counterfactual: CounterfactualResult; narration_text: string; visible_to_student: boolean; degraded: boolean; }
+
+export interface ExecutionSpec { requested: boolean; stdin: string | null; timeout_seconds: number; }
+export interface CodeArtifactCreateRequest { purpose: 'log_parse' | 'detection_rule' | 'hardening_config' | 'sim_helper' | 'analysis_script'; instruction: string; language: 'python' | 'bash' | 'yaml'; parent_artifact_id: string | null; execution: ExecutionSpec; }
+export interface StaticFinding { rule_id: string; severity: 'low' | 'medium' | 'high'; line: number; }
+export interface StaticCheck { passed: boolean; findings: StaticFinding[]; }
+export interface ExecutionResult { exit_code: number | null; stdout: string; stderr: string; duration_ms: number; killed_reason: 'timeout' | 'memory_limit' | 'output_limit' | 'policy' | null; }
+export interface CodeArtifactView { artifact_id: string; session_id: string; artifact_status: ArtifactStatus; code_text: string; static_check: StaticCheck; execution_result: ExecutionResult | null; error_code: string | null; degraded: boolean; created_at: string; }
+export interface CodeArtifactTaskResponse { artifact_id: string; task: AgentTaskView; }
+
+export interface ScoreSet { practical: number | null; innovation: number | null; teamwork: number | null; literacy: number | null; }
+export interface WeightSet { practical: number; innovation: number; teamwork: number; literacy: number; }
+export interface EvaluationView { evaluation_id: string; session_id: string; student_id: string; evaluator_teacher_id: string | null; scores: ScoreSet; process_penalty: number; weighted_total: number | null; weights_snapshot: WeightSet; comment_text: string; evidence_refs: string[]; missing_evidence: string[]; status: EvaluationStatus; version: number; created_at: string; confirmed_at: string | null; degraded: boolean; }
+export interface TeacherReviewRequest { manual_scores: { innovation: number; teamwork: number; literacy: number; }; practical_score: number | null; comment_text: string; expected_version: number; }
+export interface ReReviewRequest { manual_scores: { innovation: number; teamwork: number; literacy: number; }; practical_score: number | null; comment_text: string; reason: string; expected_version: number; }
+
+export interface ReportSection { heading: string; source_refs: string[]; }
+export interface ReportView { report_id: string; session_id: string; evaluation_id: string; student_id: string; version: number; report_status: ReportStatus; markdown_text: string; sections: ReportSection[]; student_notes: string | null; teacher_comment: string | null; missing_evidence: string[]; degraded: boolean; archived_at: string | null; created_at: string; }
+export interface ReportGenerateRequest { student_notes: string | null; }
+export interface ReportTaskResponse { report_id: string; task: AgentTaskView; }
+export interface ReportPatchRequest { student_notes: string; }
+export interface ReportReviewRequest { decision: 'approve' | 'return'; teacher_comment: string; }
+
+export interface ProfileDigest { level: 'novice' | 'beginner' | 'intermediate' | 'advanced' | 'expert'; strong_skills: string[]; weak_skills: string[]; }
+export interface MasteryUpdate { skill_id: string; elo_before: number; elo_after: number; delta: number; hint_assisted: boolean; }
+export interface Recommendation { scenario_id: string; reason_code: 'stretch_zone' | 'weak_skill' | 'review'; score: number; }
+export interface ProfileView { student_id: string; profile_digest: ProfileDigest; mastery_updates: MasteryUpdate[]; recommendations: Recommendation[]; summary_text: string; degraded: boolean; updated_at: string; }
+
+export interface AgentTaskView { task_id: string; status: TaskStatus; attempts: number; result: Record<string, unknown> | null; error_code: string | null; started_at: string | null; finished_at: string | null; }
+export interface WeightConfigView { weight_config_id: string; scope: 'global' | 'class'; class_id: string | null; config_json: WeightSet; version: number; is_active: boolean; effective_from: string | null; created_at: string; }
+export interface WeightConfigUpsert { config_json: WeightSet; effective_from: string | null; }
+export interface QuotaConfig { max_range_per_student: number; max_code_exec_per_student: number; max_host_sandboxes: number; max_active_sessions_per_student: number; cpu_cores: number; memory_mb: number; pids_limit: number; lease_ttl_seconds: number; lease_max_seconds: number; start_timeout_seconds: number; heartbeat_grace_seconds: number; }
+export interface SystemConfigEntryView { config_key: string; config_json: unknown; effect_scope: 'snapshot' | 'immediate' | 'next_renew'; updated_by: string | null; updated_at: string; }
+export interface SystemConfigUpdateRequest { config_json: unknown; }
+export interface PolicyEventView { policy_event_id: string; session_id: string | null; student_id: string; stage: PolicyStage; rule_id: string; decision: PolicyDecision; input_digest: string; detail_json: Record<string, unknown>; created_at: string; }
+export interface MasteryCell { student_id: string; skill_id: string; elo: number; level: string; }
+export interface MasteryHeatmapView { class_id: string; cells: MasteryCell[]; }
+export interface ClassDashboardView { class_id: string; student_count: number; active_sessions: number; provisioning_sessions: number; completed_sessions: number; sandbox_ready: number; sandbox_running: number; average_score: number | null; mastery_heatmap: MasteryCell[]; policy_block_count: number; updated_at: string; }
+export interface UserCreateRequest { username: string; display_name: string; role: Role; student_no: string | null; email: string | null; initial_password: string | null; }
+export interface UserCreatedResponse { user: UserView; initial_password: string | null; }
+export interface UserPatchRequest { display_name?: string; email?: string | null; role?: Role; status?: UserStatus; student_no?: string | null; }
+export interface EventView { event_id: string; seq: number; event_type: string; aggregate_type: string; aggregate_id: string; session_id: string | null; actor_id: string | null; visibility: 'student' | 'teacher' | 'admin'; payload_json: Record<string, unknown>; created_at: string; }
+```
+
+### 3.5 核心 Pydantic 模型（与 TS 同名同字段；文档内定义，不生成 .py）
+
+```python
+from datetime import datetime
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field
+
+class ContractModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+class LoginRequest(ContractModel): username: str = Field(min_length=1, max_length=64); password: str = Field(min_length=1, max_length=128)
+class ChangePasswordRequest(ContractModel): current_password: str = Field(min_length=1, max_length=128); new_password: str = Field(min_length=8, max_length=128)
+class PasswordChangeResponse(ContractModel): changed: bool; must_change_password: bool
+class ClassCreateRequest(ContractModel): name: str = Field(min_length=1, max_length=128); term: str | None = None
+class ClassPatchRequest(ContractModel): name: str | None = None; term: str | None = None; status: Literal["active","archived"] | None = None
+class MemberAddRequest(ContractModel): student_ids: list[str] = Field(min_length=1)
+class MemberImportRowResult(ContractModel): row_no: int; student_no: str; username: str | None; status: Literal["created","added","skipped","failed"]; code: str | None; message: str | None; initial_password: str | None
+class MemberImportResponse(ContractModel): total_rows: int; created: int; added: int; skipped: int; failed: int; rows: list[MemberImportRowResult]
+class AssignmentCreateRequest(ContractModel): scenario_id: str; title: str | None = None; start_at: datetime | None = None; due_at: datetime | None = None; grading_deadline: datetime | None = None; max_attempts: int = Field(default=3, ge=1, le=10)
+class AssignmentPatchRequest(ContractModel): title: str | None = None; start_at: datetime | None = None; due_at: datetime | None = None; grading_deadline: datetime | None = None; max_attempts: int | None = Field(default=None, ge=1, le=10); status: Literal["draft","active","closed"] | None = None
+class ScenarioCreateRequest(ContractModel): code: str; name: str; kind: Literal["web_attack","log_analysis"]; version: int = Field(ge=1); spec_json: dict[str, Any]; image_ref: str | None; target_skills: list[str] | None
+class ScenarioStatusPatch(ContractModel): status: Literal["draft","published","retired"]
+class StartSessionRequest(ContractModel): assignment_id: str; client_request_id: str = Field(min_length=8, max_length=64)
+class EndSessionRequest(ContractModel): reason: Literal["student_end","give_up"]
+class FlagSubmitRequest(ContractModel): flag_text: str = Field(min_length=1, max_length=256)
+class SandboxProvisionRequest(ContractModel): client_request_id: str = Field(min_length=8, max_length=64)
+class RetryEvaluationRequest(ContractModel): client_request_id: str = Field(min_length=8, max_length=64)
+class TutorMessageRequest(ContractModel): message_text: str = Field(min_length=1, max_length=2000); client_seq: int = Field(ge=1)
+class TutorHintRequest(ContractModel): requested_level: Literal[1,2,3]; client_seq: int = Field(ge=1)
+class SimRunCreateRequest(ContractModel): client_request_id: str = Field(min_length=8, max_length=64)
+class SimActionRequest(ContractModel): action_id: str; client_seq: int = Field(ge=1)
+class CounterfactualRequest(ContractModel): counterfactual_action_id: str
+class ExecutionSpec(ContractModel): requested: bool = False; stdin: str | None = Field(default=None, max_length=65536); timeout_seconds: int = Field(default=10, ge=1, le=30)
+class CodeArtifactCreateRequest(ContractModel): purpose: Literal["log_parse","detection_rule","hardening_config","sim_helper","analysis_script"]; instruction: str = Field(min_length=1, max_length=4000); language: Literal["python","bash","yaml"]; parent_artifact_id: str | None = None; execution: ExecutionSpec
+class TeacherReviewRequest(ContractModel): manual_scores: dict[Literal["innovation","teamwork","literacy"], float]; practical_score: float | None = Field(default=None, ge=0, le=100); comment_text: str = Field(min_length=1, max_length=2000); expected_version: int = Field(ge=1)
+class ReReviewRequest(TeacherReviewRequest): reason: str = Field(min_length=1, max_length=500)
+class ReportGenerateRequest(ContractModel): student_notes: str | None = Field(default=None, max_length=10000)
+class ReportPatchRequest(ContractModel): student_notes: str = Field(max_length=10000)
+class ReportReviewRequest(ContractModel): decision: Literal["approve","return"]; teacher_comment: str = Field(min_length=1, max_length=2000)
+class WeightSet(ContractModel): practical: float = Field(ge=0, le=1); innovation: float = Field(ge=0, le=1); teamwork: float = Field(ge=0, le=1); literacy: float = Field(ge=0, le=1)
+class WeightConfigUpsert(ContractModel): config_json: WeightSet; effective_from: datetime | None = None
+class UserCreateRequest(ContractModel): username: str; display_name: str; role: Literal["student","teacher","admin"]; student_no: str | None = None; email: str | None = None; initial_password: str | None = Field(default=None, min_length=8, max_length=128)
+class UserPatchRequest(ContractModel): display_name: str | None = None; email: str | None = None; role: Literal["student","teacher","admin"] | None = None; status: Literal["active","disabled"] | None = None; student_no: str | None = None
+class SystemConfigUpdateRequest(ContractModel): config_json: Any
+class LogAnalysisSubmissionRequest(ContractModel): client_seq: int = Field(ge=1); suspicious_sources: list[SuspiciousSource] = Field(max_length=100); timeline: list[TimelineEntry] = Field(max_length=200); remediation: list[RemediationItem] = Field(max_length=100); notes: str | None = Field(default=None, max_length=5000)
+class SuspiciousSource(ContractModel): source_ip: str; reason: str = Field(min_length=1, max_length=500)
+class TimelineEntry(ContractModel): occurred_at: datetime; source_ip: str; event_type: str; description: str = Field(min_length=1, max_length=500)
+class RemediationItem(ContractModel): action_code: str; target: str; description: str = Field(min_length=1, max_length=500)
+class EventView(ContractModel): event_id: str; seq: int; event_type: str; aggregate_type: str; aggregate_id: str; session_id: str | None; actor_id: str | None; visibility: Literal["student","teacher","admin"]; payload_json: dict[str, Any]; created_at: datetime
+class ApiErrorBody(ContractModel): code: str; message: str; details: dict[str, Any]; request_id: str
+class ApiError(ContractModel): error: ApiErrorBody
+```
+
+响应视图（`UserView/ClassView/SessionView/SandboxView/EvaluationView/ReportView/ProfileView` 等）的 Pydantic 模型与 §3.4 TS 同名、同字段、同可空性，由契约审计脚本逐字段比对；`StartSessionResponse/LogAnalysisSubmissionView/EvaluationRetryResponse/RangeSessionResponse` 为本版新增，必须同时存在于 TS 与 Pydantic。
+
+### 3.6 M-01~M-08 逐字段对齐校验
+
+| 模块 | 契约输入落点 | 契约输出 / API 字段 | 校验结论 |
+|---|---|---|---|
+| M-01 | `task_id/task_kind/priority/requester_id/session_id/agent_kind/idempotency_key/timeout_seconds/payload` → `agent_tasks` 同名或 `input_json←payload` | `AgentTaskView` 同 v1.1；错误码七枚举 | 一致；`attempts 0-3` CHECK |
+| M-02 | `operation/sandbox_id/session_id/student_id/scenario_id/scenario_version/image_ref/sandbox_kind/resource_limits/lease_ttl_seconds/randomization_seed/env_injection` → 内部 API 信封；flag 改用 `flag_files` 临时字段，禁落库 | `SandboxView` 字段一致；`state` 七枚举 | 一致；新增 `network_name=range_internal_{sandbox_id}`；code_exec `none` |
+| M-03 | `student_id/session_id/trigger/signals/current_mastery/evaluation_summary/locale` → 服务端组装 | `ProfileView` 字段一致；`level` 五枚举 | 一致；Elo 参数入 system_config |
+| M-04 | `session_id/student_id/operation/message_text/hint_request/context` → context 服务端构造 | `TutorReply` 字段一致；`reply_kind` 五枚举 | 一致；冷却 429+Retry-After 为权威，`cooldown_seconds` 仅成功展示（C-14） |
+| M-05 | `session_id/sim_run_id/operation/action_id/student_trajectory/expert_path/visibility/counterfactual_action_id` | `SimActionResponse` 字段一致；`verdict` 三枚举 | 一致；仅 web_attack |
+| M-06 | `session_id/student_id/purpose/instruction/language/parent_artifact_id/context/execution` | `CodeArtifactView` 字段一致；`artifact_status` 五枚举、`killed_reason` 四枚举 | 一致；仅 active 会话；code_exec network=none |
+| M-07 | `session_id/scenario_id/student_id/operator/evidence/rubric/manual_scores` | `EvaluationView`：`scores.practical` 可空、`status` 五枚举、`missing_evidence[]` | 一致；缺失→missing_evidence，不算 0 |
+| M-08 | `session_id/student_id/evaluation_id/report_version/evidence/student_notes` | `ReportView` 字段一致；`report_status` 四枚举 | 一致；DB `status` 映射 `report_status` |
+
+### 3.7 SSE 契约
+
+连接示例：
+
+```http
+GET /api/v1/events/stream?scope_type=session&scope_id=ses_01J... HTTP/1.1
+Authorization: Bearer <JWT>
+Accept: text/event-stream
+Last-Event-ID: 1842
+```
+
+帧格式（`data` 为 `EventView` JSON）：
+
+```text
+id: 1843
+event: sandbox.ready
+data: {"event_id":"evt_01J...","seq":1843,"event_type":"sandbox.ready","aggregate_type":"sandbox","aggregate_id":"sbn_01J...","session_id":"ses_01J...","actor_id":null,"visibility":"student","payload_json":{"sandbox_id":"sbn_01J...","state":"ready","lease_expires_at":"2026-12-04T09:00:00Z"},"created_at":"2026-12-04T08:00:00Z"}
+retry: 3000
+```
+
+语义：
+
+- `scope_type=session`：学生仅本人会话；教师仅本班；管理员任意。`scope_type=class` 仅教师/管理员且需班级归属。
+- 无 `Last-Event-ID`：只推连接建立后的新事件；`GET /events` 查历史。
+- 合法整数 `Last-Event-ID`：按 `seq > last` 升序重放同 scope 内当前主体可见事件，批 500，追平转实时；客户端按 `seq` 去重。
+- 非数字：400 `INVALID_LAST_EVENT_ID`；`seq` 允许空洞（事务回滚），不得假设连续。
+- 每 15s `: ping`；连接最长 30 分钟；客户端携带最后 `seq` 重连。
+- 可见性查询层过滤；学生仅 `visibility=student`；教师 `student|teacher`；管理员全部。
+- payload 禁止 flag 明文、hidden 原文、完整 prompt、原始学生输入。
+- 事件不可变、MVP 不删除；版本兼容规则：只做加字段，消费者忽略未知字段；破坏性变更必须新增 `event_type`（如 `.v2`），不得改旧 payload 语义。
+
+### 3.8 事件类型与全量 payload schema（D-05）
+
+```ts
+export type EventType =
+  | 'session.started' | 'session.activated' | 'session.completing' | 'session.completed' | 'session.aborted' | 'session.failed'
+  | 'sandbox.provisioning' | 'sandbox.ready' | 'sandbox.running' | 'sandbox.renewed' | 'sandbox.stopping'
+  | 'sandbox.destroyed' | 'sandbox.failed' | 'sandbox.orphaned' | 'sandbox.reaped'
+  | 'task.queued' | 'task.running' | 'task.succeeded' | 'task.failed' | 'task.cancelled'
+  | 'message.created' | 'hint.granted'
+  | 'policy.blocked' | 'policy.masked'
+  | 'flag.captured' | 'log.submitted'
+  | 'sim.stepped' | 'sim.finished'
+  | 'artifact.created' | 'artifact.checked' | 'artifact.rejected' | 'artifact.executed' | 'artifact.exec_failed'
+  | 'evaluation.auto_draft' | 'evaluation.missing_evidence' | 'evaluation.retry_requested' | 'evaluation.teacher_reviewed' | 'evaluation.confirmed'
+  | 'report.draft' | 'report.student_confirmed' | 'report.returned' | 'report.teacher_reviewed' | 'report.archived'
+  | 'profile.updated' | 'terminal.open' | 'terminal.close' | 'blackboard.updated'
+  | 'system.config_updated' | 'system.reconciled';
+```
+
+| event_type | 默认 visibility | payload_json 字段（类型；可空） | 消费者 |
+|---|---|---|---|
+| `session.started` | student | `session_id:str, assignment_id:str, scenario_id:str, scenario_kind:str, attempt_no:int` | 学生工作台、教师看板 |
+| `session.activated` | student | `session_id:str, trigger:'terminal'\|'range', sandbox_id:str\|null` | 学生/教师状态机 |
+| `session.completing` | student | `session_id:str, reason:str` | 学生/教师 |
+| `session.completed` | student | `session_id:str, end_reason:str, evaluation_id:str\|null` | 评估卡、看板 |
+| `session.aborted` | student | `session_id:str, reason:'heartbeat'\|'ttl'\|'sandbox_lost'\|'admin'` | 学生重连提示、教师 |
+| `session.failed` | student | `session_id:str, error_code:str, retryable:bool` | 学生重试入口 |
+| `sandbox.provisioning` | student | `sandbox_id:str, session_id:str, sandbox_kind:str, network_name:str` | 工作台 |
+| `sandbox.ready` | student | `sandbox_id:str, state:'ready', endpoint:object\|null, lease_expires_at:str\|null` | 前端终端/代理 |
+| `sandbox.running` | student | `sandbox_id:str, session_id:str, trigger:'terminal'\|'range'` | 前端状态 |
+| `sandbox.renewed` | student | `sandbox_id:str, lease_expires_at:str` | 前端心跳展示 |
+| `sandbox.stopping` | teacher | `sandbox_id:str, reason:str` | 教师/管理员 |
+| `sandbox.destroyed` | student | `sandbox_id:str, session_id:str, reason:str, network_reclaimed:bool` | 工作台、对账 |
+| `sandbox.failed` | student | `sandbox_id:str, error_code:str, retryable:bool` | 学生重试 |
+| `sandbox.orphaned` | admin | `sandbox_id:str, error_code:str, last_error:str` | 管理员告警 |
+| `sandbox.reaped` | teacher | `sandbox_id:str, reason:'ttl'\|'heartbeat'\|'orphan'\|'admin', network_reclaimed:bool` | 管理员/教师 |
+| `task.queued` | admin | `task_id:str, task_kind:str, agent_kind:str, priority:int` | 运维/教师 |
+| `task.running` | admin | `task_id:str, agent_kind:str, started_at:str` | 运维 |
+| `task.succeeded` | admin | `task_id:str, agent_kind:str, duration_ms:int` | 运维 |
+| `task.failed` | admin | `task_id:str, agent_kind:str, error_code:str, attempts:int` | 运维/教师 |
+| `task.cancelled` | admin | `task_id:str, reason:str` | 运维 |
+| `message.created` | student | `message_id:str, session_id:str, role:str, kind:str, hint_level:int\|null`（不含正文） | 对话面板；正文走 API |
+| `hint.granted` | student | `hint_level:int, cooldown_seconds:int, message_id:str` | 对话面板 |
+| `policy.blocked` | **student（脱敏）** | `policy_event_id:str, stage:'pre', decision:'block'`；**不含 rule_id/原始输入/详情/hidden** | 学生提示；教师原始记录走班级接口 |
+| `policy.masked` | teacher | `policy_event_id:str, stage:'post', rule_category:str` | 教师；学生不见 |
+| `flag.captured` | student | `flag_id:str, captured_at:str, session_id:str`（无明文/摘要） | 工作台、评估证据 |
+| `log.submitted` | student | `sim_run_id:str, session_id:str, version:int, submitted_at:str` | 工作台、评估 |
+| `sim.stepped` | student | `sim_run_id:str, step_no:int, action_id:str, alignment:object`（学生版裁剪） | 推演板 |
+| `sim.finished` | student | `sim_run_id:str, status:str, verdict:str` | 推演板 |
+| `artifact.created` | student | `artifact_id:str, session_id:str, purpose:str` | 代码面板 |
+| `artifact.checked` | student | `artifact_id:str, passed:bool, findings_count:int` | 代码面板 |
+| `artifact.rejected` | student | `artifact_id:str, findings_count:int` | 代码面板 |
+| `artifact.executed` | student | `artifact_id:str, exit_code:int\|null, duration_ms:int` | 代码面板/报告 |
+| `artifact.exec_failed` | student | `artifact_id:str, killed_reason:str\|null, exit_code:int\|null` | 代码面板 |
+| `evaluation.auto_draft` | student | `evaluation_id:str, practical_score:number\|null, status:str` | 评估卡 |
+| `evaluation.missing_evidence` | teacher | `evaluation_id:str, session_id:str, missing_items:string[]` | 教师复核 |
+| `evaluation.retry_requested` | teacher | `evaluation_id:str, task_id:str, requested_by:str` | 教师/运维 |
+| `evaluation.teacher_reviewed` | student | `evaluation_id:str, version:int, revision_kind:str, weighted_total:number\|null` | 评估卡 |
+| `evaluation.confirmed` | student | `evaluation_id:str, weighted_total:number, version:int` | 评估卡、报告、画像 |
+| `report.draft` | student | `report_id:str, version:int, degraded:bool` | 报告页 |
+| `report.student_confirmed` | teacher | `report_id:str, version:int` | 教师待评 |
+| `report.returned` | student | `report_id:str, version:int, teacher_comment_digest:str` | 学生报告页 |
+| `report.teacher_reviewed` | student | `report_id:str, version:int` | 报告页 |
+| `report.archived` | student | `report_id:str, version:int, archived_at:str` | 报告页、导出 |
+| `profile.updated` | student | `student_id:str, level:str, updated_at:str` | 画像页 |
+| `terminal.open` | teacher | `sandbox_id:str, session_id:str, terminal_session_id:str` | 教师/审计 |
+| `terminal.close` | teacher | `terminal_session_id:str, reason:str, duration_ms:int` | 教师/审计 |
+| `blackboard.updated` | admin | `session_id:str, namespace:str, keys:string[], version:int, actor_kind:str` | 运维/教师 |
+| `system.config_updated` | admin | `config_key:str, effect_scope:str, updated_by:str` | 运维 |
+| `system.reconciled` | admin | `reaped_count:int, missing_count:int, adopted_count:int, orphan_networks_reclaimed:int` | 运维 |
+
+#### 3.8.1 S-16 新增事件字段级定义（固化核验）
+
+| event_type | payload 必填字段 | 可空字段 | 默认 visibility | 生产者 |
+|---|---|---|---|---|
+| `session.activated` | `session_id:str, trigger:'terminal'\|'range'` | `sandbox_id:str\|null`（log 场景 null） | student | API/SandboxManager |
+| `log.submitted` | `sim_run_id:str, session_id:str, version:int, submitted_at:str` | — | student | API |
+| `report.returned` | `report_id:str, version:int, teacher_comment_digest:str` | — | student | API/Reporter |
+| `evaluation.missing_evidence` | `evaluation_id:str, session_id:str, missing_items:string[]` | — | teacher | Evaluator |
+| `evaluation.retry_requested` | `evaluation_id:str, task_id:str, requested_by:str` | — | teacher | API |
+| `blackboard.updated` | `session_id:str, namespace:str, keys:string[], version:int, actor_kind:str` | — | admin | 智能体/API |
+| `system.config_updated` | `config_key:str, effect_scope:str, updated_by:str` | — | admin | API/ConfigService |
+
+> 以上 7 个事件同时存在于 §3.8 `EventType` 枚举与 payload 表；字段名与 §3.8 表逐字一致，禁止只加枚举不加 payload。
+
+### 3.9 WebSocket 终端契约
+
+- 连接：`GET /ws/sandboxes/{sandbox_id}/terminal?ticket=<ticket>`；票据绑定 `sandbox_id+student_id+scope=sandbox:terminal+exp`，**60s 且一次性**；首次校验原子消费（B-03）。
+- 仅 `ready/running` 可用；同一沙箱最多 1 个终端；空闲 15 分钟断开；WS 有效活动帧（`input`/`resize`/`ping`，且连接已认证）可续租沙箱租约（C-03），但服务端始终以 `lease_expires_at` 为最终回收依据。
+- 关闭码：4401 票据无效/已消费、4403 非属主、4409 沙箱未就绪、4410 终端占用、4411 空闲超时。
+- 访问日志对 `ticket` 查询参数脱敏（Nginx/Web/代理均配置）；不持久化完整击键。
+
+```ts
+export type TerminalClientFrame =
+  | { type: 'input'; data: string }              // base64 字节
+  | { type: 'resize'; cols: number; rows: number }
+  | { type: 'ping'; ts: number };
+export type TerminalServerFrame =
+  | { type: 'output'; data: string }             // base64
+  | { type: 'exit'; exit_code: number }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'pong'; ts: number };
+```
+
+### 3.10 Sandbox Manager 内部 API（A-08/B-06）
+
+Base：`http://sandbox_manager:8090/internal/v1`（仅 `range_ctl`/`platform` 内可达）。调用方：`api`、`worker`（dispatcher）、`range_proxy`、内部调度器。
+
+**签名契约**：
+
+```text
+canonical = METHOD + "\n" + PATH + "\n" + CANONICAL_QUERY + "\n" + SHA256(CANONICAL_BODY) + "\n" + TIMESTAMP + "\n" + NONCE
+signature = hex(HMAC-SHA256(caller_secret, canonical))
+CANONICAL_BODY = JSON 键排序、无多余空白、UTF-8；空 body 用空串
+CANONICAL_QUERY = 键排序后的 k=v 以 & 连接；无查询用空串
+```
+
+请求头：`X-Cyberlab-Caller`（`api|worker|range_proxy|scheduler`）、`X-Cyberlab-Timestamp`（Unix 秒，**建议窗口 ±30s**）、`X-Cyberlab-Nonce`（UUID）、`X-Cyberlab-Signature`。服务端校验：时间窗、nonce 未使用（单实例内 TTL 60s 缓存；多实例需集中存储）、HMAC 常量时间比较、调用方与端点 allowlist。密钥按调用方独立（`sm_api_api_key` 等），Compose secrets 挂载 `/run/secrets/sm_api_*`，禁 env 明文。
+
+| Method | Path | 允许调用方 | 请求 | 响应 / 幂等 |
+|---|---|---|---|---|
+| POST | `/provision` | api, worker | `ProvisionRequest{sandbox_id, session_id, student_id, scenario_id, scenario_version, image_ref, sandbox_kind, resource_limits, lease_ttl_seconds, randomization_seed, flag_files:[{flag_id,path,value}], ports, healthcheck}` | `ProvisionResponse{sandbox_id,state,container_id,endpoint,lease_expires_at,network_name}`；按 sandbox_id 幂等 |
+| POST | `/renew` | api, worker | `RenewRequest{sandbox_id, student_id, extension_seconds?}` | `RenewResponse{state,lease_expires_at}`；按 sandbox_id+到期时间幂等 |
+| POST | `/destroy` | api, worker | `DestroyRequest{sandbox_id, reason, force}` | `DestroyResponse{state,network_reclaimed}`；按 sandbox_id 幂等；**高影响操作单独校验调用方** |
+| POST | `/reconcile` | scheduler, api(admin) | `ReconcileRequest{mode:'startup'|'scheduled'}` | `ReconcileResponse{reaped,missing,adopted,orphan_networks_reclaimed}` |
+| POST | `/exec-bridge` | **worker only** | `ExecBridgeRequest{sandbox_id, idempotency_key, code_text, stdin?, timeout_seconds, output_limit_bytes}` | `ExecBridgeResponse{exec_id,exit_code,stdout_digest,stdout,stderr, duration_ms,killed_reason}`；按 idempotency_key 幂等；**单独校验 worker 身份** |
+| POST | `/terminal-attach` | **range_proxy only** | `TerminalAttachRequest{ticket_id, sandbox_id, student_id}` | `TerminalAttachResponse{attach_token,ws_path,expires_in}`；票据原子消费；**单独校验 range_proxy 身份** |
+
+- 错误统一 `{error_code,message,details,request_id}`；错误码：`SM_UNAUTHORIZED`、`SM_TIMESTAMP_SKEW`、`SM_NONCE_REPLAY`、`SM_NOT_FOUND`、`SM_STATE_CONFLICT`、`SM_QUOTA_EXCEEDED`、`SM_NETWORK_FAILED`、`SM_REMOVE_FAILED`、`SM_TICKET_INVALID`、`SM_INTERNAL_ERROR`。
+- 内部契约中的 `flag_files[].value` 为唯一允许短暂传输 flag 明文的通道：仅内存传递，禁止落库/事件/日志；Manager 写入容器文件后立即清零。
+- `exec-bridge` 每次执行新建 code_exec 容器（`network=none`），执行完 `stop+remove`；容器 ID 回写复用行。执行中取消由 worker 发 `destroy`，残留由对账清理。
+- `/range` 不经过内部 API：Nginx → range_proxy（校验 Cookie）→ 容器；端口白名单来自 `spec.runtime.ports`，仅 `proxy=true` 可访问。
+
+---
+
+## 4. 核心时序图
+
+### 4.1 场景生命周期全闭环（含启动失败、心跳超时、TTL、aborted 评估）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 学生
+  participant W as Web
+  participant A as API
+  participant D as Dispatcher
+  participant M as SandboxManager
+  participant K as Docker
+  participant P as range_proxy
+  participant E as EventBus/SSE
+  participant V as Evaluator
+  participant R as Reporter
+  actor T as 教师
+  S->>W: 点击开始场景
+  W->>A: POST /sessions (assignment_id 必填)
+  A->>A: 事务校验 学生∈班级、assignment 匹配、窗口/次数/活动会话<2
+  alt 拒绝
+    A-->>W: 403/409/422/429，不建 session
+  else 通过
+    A->>A: 分配 attempt_no，session=provisioning，写 session.started
+    A->>D: 入队 sandbox_provision
+    A-->>W: 202 StartSessionResponse
+    D->>M: /provision（HMAC）
+    M->>K: 创建 range_internal_{sandbox_id} + create/start + 注入 flag 文件
+    alt 120s 内健康检查通过
+      M->>M: sandbox=ready，lease=now+TTL
+      M->>P: 接入会话网络
+      M->>E: sandbox.ready
+      E-->>W: SSE
+      alt 首次成功 /range 或终端 WS
+        W->>A: POST terminal-ticket / range-session
+        A-->>W: 一次性票据 / 签名 Cookie
+        W->>P: WS 或 /range 请求
+        P->>M: terminal-attach（原子消费）或直连
+        M->>M: 原子幂等：sandbox ready→running，session provisioning→active
+        M->>E: sandbox.running + session.activated
+      end
+    else 启动失败/超时
+      M->>K: stop(10s)+remove(force)+删网络
+      M->>E: sandbox.failed
+      A->>A: session=failed（可重试，不消耗尝试）
+    end
+  end
+  loop 每 30s 心跳（ready/running 可续租）
+    W->>A: POST /sandboxes/{id}/heartbeat
+    A->>M: /renew
+    M->>M: lease=now+TTL（C-03）
+    M->>E: sandbox.renewed
+  end
+  alt 心跳超宽限 180s
+    M->>E: sandbox.stopping
+    M->>K: stop+remove+删网络
+    M->>E: sandbox.destroyed(reason=heartbeat)
+    A->>A: session=aborted，end_reason=heartbeat_timeout
+    A->>V: 自动入队 evaluator（带缺失证据）
+  else TTL 到期
+    M->>E: sandbox.stopping
+    M->>K: stop+remove+删网络
+    M->>E: sandbox.destroyed(reason=ttl)
+    A->>A: session=aborted，end_reason=ttl_expired
+    A->>V: 自动入队 evaluator
+  else 学生结束/give_up
+    W->>A: POST /sessions/{id}/end
+    A->>A: session=completing，end_reason=student_end|give_up（消耗尝试）
+    A->>M: /destroy
+    M->>K: stop+remove+删网络
+    M->>E: sandbox.destroyed
+    A->>D: 入队 evaluator
+    D->>V: 证据聚合 + 确定性计分 + 权重快照
+    alt 证据缺失
+      V->>E: evaluation.missing_evidence（practical=NULL）
+      V->>A: 转教师复核
+    else 证据齐全
+      V->>E: evaluation.auto_draft
+      A->>R: report_draft
+      R->>E: report.draft
+    end
+  end
+  S->>A: 补充并确认报告
+  A->>A: report=student_confirmed
+  T->>A: 三维评分（practical 缺失时可人工补）
+  A->>A: 权重快照算总分，evaluation=confirmed
+  T->>A: 至多一次复评（re-review）
+  A->>A: 追加 evaluation_revisions(revision_kind=re_review)
+  T->>A: 审阅通过并归档
+  A->>A: report=archived
+```
+
+### 4.2 沙箱拉起链路（每会话网络 → 健康检查 → 一次性票据 → 原子激活）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 学生
+  participant W as Web
+  participant A as API
+  participant D as Dispatcher
+  participant M as SandboxManager
+  participant K as Docker
+  participant P as range_proxy
+  participant E as SSE
+  S->>W: 点击开始
+  W->>A: POST /sessions（Idempotency-Key）
+  A->>A: 事务校验 + 预生成 sandbox_id
+  A->>D: enqueue sandbox_provision(priority=0)
+  A-->>W: 202
+  D->>M: /provision（HMAC，含 flag_files）
+  M->>M: state=provisioning，写 sandbox.provisioning
+  M->>K: network create range_internal_{sandbox_id} (internal=true, labels)
+  M->>K: create(name=cyberlab-sbn-{ulid}, network=会话网络, cap_drop=ALL, no-new-privileges, 只读根, 限额)
+  M->>K: 写入 /run/cyberlab flag 文件（root:root 0400）
+  M->>K: start()
+  loop 120s，每 2s
+    M->>K: inspect + healthcheck(HTTP/TCP)
+  end
+  alt 健康
+    M->>M: ready，lease=now+3600s
+    M->>P: network connect 会话网络
+    M->>E: sandbox.ready
+    E-->>W: SSE
+    S->>W: 打开终端/靶场
+    W->>A: POST terminal-ticket 或 range-session
+    A->>A: 校验属主 + ready/running
+    alt 终端
+      A-->>W: ticket(60s，一次性)
+      W->>P: WS ?ticket=...
+      P->>M: /terminal-attach（HMAC，原子消费票据）
+      alt 票据有效
+        M->>K: exec_run(tty) 建 TTY
+        M->>M: 原子幂等 ready→running + session active
+        M-->>P: attach_token/流
+        P-->>W: output 帧
+      else 已消费/过期
+        M-->>P: SM_TICKET_INVALID
+        P-->>W: 关闭 4401
+      end
+    else /range
+      A-->>W: Set-Cookie 签名 Cookie
+      W->>P: GET/POST/PUT/DELETE /range/{id}/...
+      P->>P: 校验 Cookie 签名/绑定/exp + 状态 + 端口白名单
+      P->>M: 需激活时内部调用 /activate?（同原子转换）
+      P->>K: 反代到容器端口
+      P-->>W: 响应（过滤/改写头）
+      P->>M: 标记 running/active（幂等）
+    end
+  else 启动失败/超时/网络失败
+    M->>K: stop(10s)+remove(force)+network remove
+    M->>M: failed
+    M->>E: sandbox.failed
+    E-->>W: 重试入口
+  end
+  loop 每 30s 心跳
+    W->>A: heartbeat
+    A->>M: /renew
+    alt ready/running
+      M->>M: lease=now+ttl
+      M->>E: sandbox.renewed
+      A-->>W: lease_expires_at
+    else provisioning/stopping
+      A-->>W: 409 SANDBOX_NOT_READY
+    else destroyed/failed/orphaned
+      A-->>W: 409 SANDBOX_DESTROYED/FAILED/ORPHANED
+    end
+  end
+```
+
+### 4.3 代码辅助（白名单 → 静态检查 → 无网沙箱执行，行复用）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 学生
+  participant A as API
+  participant G as PolicyGuard
+  participant D as Dispatcher
+  participant C as Coder
+  participant K as StaticChecker
+  participant DS as DataSanitizer
+  participant L as LLM Gateway
+  participant M as SandboxManager
+  participant X as Docker code_exec
+  participant E as SSE
+  S->>A: POST /sessions/{id}/code-artifacts
+  A->>A: 校验 session.status=active（C-08）
+  alt 非 active
+    A-->>S: 409 SESSION_NOT_ACTIVE
+  else active
+    A->>G: pre 检查 purpose/instruction/危险意图
+    alt 用途越界
+      G->>G: policy_events(block)
+      A-->>S: 422 POLICY_BLOCKED / PURPOSE_NOT_ALLOWED
+    else 通过
+      A->>D: enqueue agent_run(coder)
+      A-->>S: 202 artifact_id + task
+      D->>C: M-06 input
+      C->>DS: 生成请求净化（去 PII、扫 flag）
+      alt 含 flag 样式
+        DS->>DS: policy_events(block)
+        C->>C: TASK_FAILED（不调网关）
+        C->>E: task.failed
+      else 净化通过
+        DS->>L: 净化后的 prompt
+        L->>L: tier=standard + 会话预算检查
+        alt LLM 不可用/预算耗尽
+          L-->>C: LLM_UNAVAILABLE / TOKEN_BUDGET_EXCEEDED
+          C->>E: task.failed(TASK_FAILED)
+        else 生成成功
+          L-->>C: code_text
+          C->>K: 语法/导入白名单/体积/危险 API
+          alt 检查不通过
+            C->>C: artifact=rejected
+            C->>E: artifact.rejected
+          else 检查通过
+            C->>C: artifact=checked
+            opt execution.requested
+              C->>DS: 净化 stdin
+              C->>M: /exec-bridge（worker only，HMAC）
+              alt 会话已有 code_exec 行且容器已销毁
+                M->>M: 复用行，container_id 替换
+              else 首次
+                M->>M: 创建 code_exec 行（部分唯一）
+              end
+              M->>X: create(network=none, 限额) + start + exec
+              alt 超时/超限
+                M->>X: kill + stop + remove
+                M-->>C: killed_reason=timeout|memory_limit|output_limit
+                C->>C: artifact=exec_failed
+              else 完成
+                M->>X: stop + remove
+                M-->>C: exit_code/stdout/stderr/duration_ms
+                C->>C: artifact=executed
+              end
+            end
+            C->>E: artifact.checked/executed/exec_failed
+            E-->>S: 代码 + 检查 + 执行结果
+          end
+        end
+      end
+    end
+  end
+```
+
+### 4.4 对话伴学（提示阶梯、冷却、Sanitizer、预算熔断）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 学生
+  participant A as API
+  participant G as PolicyGuard
+  participant T as Tutor
+  participant H as HintLadder
+  participant DS as DataSanitizer
+  participant L as LLM Gateway
+  participant E as SSE
+  S->>A: POST /tutor/messages 或 /tutor/hints
+  A->>G: pre（索要答案/hidden/注入/越界）
+  alt 拦截
+    G->>G: policy_events(block)
+    A-->>S: 200 拒答（tutor）；coder 为 422
+  else 通过
+    alt 请求提示
+      T->>H: 检查冷却与已解锁级别
+      alt 冷却中
+        A-->>S: 429 HINT_COOLDOWN + Retry-After（权威）
+      else 提示耗尽
+        A-->>S: 409 HINT_EXHAUSTED
+      else 可发放
+        H->>H: hint_level+1，读取预设提示
+        H-->>T: 提示原文
+      end
+    end
+    T->>T: ContextBuilder（public+已解锁提示+画像摘要，最近 12 条）
+    T->>DS: 净化上下文（去 PII/flag/hidden）
+    alt Sanitizer 拒绝/fail-closed
+      DS->>G: policy_events(block, ds.flag_pattern)
+      T->>T: 降级为引导问句（不调 LLM）
+      T->>E: message.created(degraded)
+    else 放行
+      DS->>L: 净化后的请求
+      alt 预算软阈值 80%
+        L-->>T: tier=fast，degraded=true
+      else 预算硬阈值 100%
+        L-->>T: 429 TOKEN_BUDGET_EXCEEDED
+        T->>T: 预设提示/引导问句
+      else LLM 可用
+        L-->>T: 改写措辞（不增加信息量）
+      else LLM 不可用
+        T->>T: 预设提示原文/引导问句
+      end
+    end
+    T->>G: post（hidden/flag/系统提示/PII 回显）
+    alt post 命中
+      G->>G: policy_events(mask/block)
+      T->>T: 打码或替换
+    end
+    T->>A: 写 messages，更新黑板 tutor.*
+    A->>E: message.created / hint.granted
+    E-->>S: 回复 + cooldown_seconds（仅成功展示）
+  end
+```
+
+### 4.5 评估-报告-教师评定（缺失证据、重试、一次复评）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 学生
+  participant A as API
+  participant V as Evaluator
+  participant W as WeightConfig
+  participant R as Reporter
+  participant L as LLM Gateway
+  participant E as SSE
+  actor T as 教师
+  S->>A: 结束/give_up 或 心跳/TTL aborted
+  A->>A: session=completing 或 aborted；销毁沙箱
+  A->>V: 自动入队 evaluator（aborted 也评估）
+  V->>V: 聚合证据（flag/推演/代码/对话/提示）
+  alt 证据缺失（aborted/任务失败/数据缺口）
+    V->>V: practical=NULL；missing_items=[...]
+    V->>A: evaluation.status=missing_evidence（绝不按 0 分、不补证据）
+    V->>E: evaluation.missing_evidence
+    T->>A: 复核；可在 teacher-review 中人工补 practical_score
+  else 证据齐全
+    V->>W: 解析权重 class > global（v1 无 session/assignment）
+    W-->>V: config_json + weight_config_id
+    V->>V: 确定性公式算 practical；固化 weights_snapshot
+    V->>V: 聚合本 session policy_events 计算 process_penalty（仅自动写一次）
+    V->>L: strong tier 评语（可降级模板）
+    V->>E: evaluation.auto_draft
+  end
+  alt 评估任务失败/重试耗尽
+    A-->>S: 会话保持 completing
+    S->>A: POST /sessions/{id}/retry-evaluation（幂等）
+    A->>A: 复用 evaluation 行与事件，重新入队
+    A->>E: evaluation.retry_requested
+  end
+  A->>R: report_draft
+  R->>R: 证据时间线 + Markdown（LLM 可降级）
+  R->>E: report.draft
+  E-->>S: 评估卡 + 报告草稿
+  S->>A: PATCH 补充 + POST confirm
+  A->>A: report=student_confirmed，锁版本
+  alt 教师退回
+    T->>A: teacher-review(return)
+    A->>R: version+1
+    R->>E: report.returned → report.draft
+  else 教师通过
+    T->>A: 三维分 + 评语（process_penalty 仅展示；teamwork 为最终分）
+    A->>A: 校验 report=student_confirmed
+    A->>V: 按快照算 weighted_total
+    V->>A: evaluation=confirmed，version+1
+    A->>A: 追加 evaluation_revisions(revision_kind=initial_review)
+    opt 复评（仅一次）
+      T->>A: POST /evaluations/{id}/re-review
+      A->>A: 校验已确认 + 无既有 re_review；追加 revision_kind=re_review
+      A->>V: 用同一 weights_snapshot 重算；version+1；status 仍 confirmed
+    end
+    T->>A: 归档
+    A->>A: report=archived；写 learning_signals；profile 幂等更新
+    A-->>T: Markdown / 班级 CSV（按 session 逐行）
+  end
+```
+
+### 4.6 平台重启与定时对账（容器 + 孤儿网络）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as 平台启动/60s 定时器
+  participant M as SandboxManager
+  participant K as Docker
+  participant DB as PostgreSQL
+  participant D as Dispatcher
+  participant E as SSE
+  P->>M: /reconcile(mode)
+  M->>K: list(containers, label cyberlab.managed=true)
+  K-->>M: 容器清单（labels 含 sandbox_id/kind/network）
+  M->>DB: 查询 sandbox_sessions 活跃记录
+  loop 每个容器
+    alt DB 无记录
+      M->>K: stop+remove(force)；断开并删除其会话网络
+      M->>E: sandbox.reaped(reason=orphan, network_reclaimed=true)
+    else DB 活跃但容器缺失
+      M->>DB: state=failed, error_code=SANDBOX_NOT_FOUND
+      M->>E: sandbox.failed
+    else 存活容器
+      M->>K: inspect，复核健康/租约/网络
+      alt 租约过期
+        M->>K: stop+remove+network remove
+        M->>DB: state=destroyed
+        M->>E: sandbox.reaped(reason=ttl)
+      else 正常
+        M->>DB: 收养并更新 labels_json
+      end
+    end
+  end
+  M->>K: list(networks, label cyberlab.managed=true)
+  loop 每个会话网络
+    alt 无对应活跃 sandbox 行
+      M->>K: 断开残留端点 + network remove（重试 3 次）
+      M->>E: sandbox.reaped(reason=orphan, network_reclaimed=true)
+    else 正常
+      M->>M: 保留
+    end
+  end
+  alt 删除失败
+    M->>K: 退避重试 3 次（1s/3s/9s）
+    alt 仍失败
+      M->>DB: state=orphaned
+      M->>E: sandbox.orphaned + 告警
+    end
+  end
+  D->>DB: running 任务重置 queued（D-06 默认实现）
+  D->>E: system.reconciled(含 orphan_networks_reclaimed)
+```
+
+### 4.7 日志分析提交与评估（A-07）
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor S as 学生
+  participant A as API
+  participant DB as PostgreSQL
+  participant V as Evaluator
+  participant E as SSE
+  S->>A: POST /sessions（log_analysis assignment）
+  A->>A: 事务校验；session 直接 active（C-02）
+  A->>DB: 创建 sim_run（seed=随机种子，state_json={dataset_id,submission:null}）
+  A-->>S: 202 StartSessionResponse(sandbox=null, task=null)
+  S->>A: GET /sessions/{id}/log-analysis/dataset?cursor=...
+  A-->>S: LogDatasetView（按 seed 派生噪声后分页）
+  S->>A: POST /sessions/{id}/log-analysis/submissions（结构化三项）
+  alt 会话非 active 或非 log_analysis
+    A-->>S: 409/422 SCENARIO_KIND_MISMATCH
+  else 正常
+    A->>DB: 更新 sim_runs.state_json.submission(version++)，status=submitted
+    A->>E: log.submitted
+    A-->>S: 201 LogAnalysisSubmissionView
+  end
+  S->>A: POST /sessions/{id}/end
+  A->>V: 入队 evaluator
+  V->>DB: 读取最后一次 submission + hidden ground truth
+  alt 从未提交
+    V->>A: missing_evidence（practical=NULL），转教师
+  else 有提交
+    V->>V: 源 F1 / 时间线匹配 / 处置动作匹配，各 1/3
+    V->>E: evaluation.auto_draft
+  end
+```
+
+---
+
+## 5. 关键机制设计
+
+### 5.1 DataSanitizer（绝对红线）
+
+- 位置：`llm_gateway` 唯一 ingress 中间件；智能体只能 `llm_client → llm_gateway`；无绕过开关、无直连 provider 路径。
+- 顺序：归一化（Unicode、URL decode、base64 探测）→ PII 替换 → flag 拦截 → hidden/敏感标记 → 放行或拒绝。
+- PII：用户名、display_name、邮箱、手机号、证件号、学号样式；注册表替换为 `[PII:EMAIL]` 等；注册表不写日志。
+- flag：匹配 `flag{...}` 大小写/空白/分隔符/编码变体；命中**拒绝整个请求**，写 `policy_events(stage=pre, rule_id=ds.flag_pattern, decision=block)`，绝不发送；模型输出侧再次扫描并打码 `flag{***}`，写 `policy_events(post, mask)`。
+- hidden：ContextBuilder 结构性裁剪是第一道；Sanitizer 对 hidden 关键词/参考路径标记二次扫描，命中拒绝或打码。
+- 失败模式：异常/超时/规则加载失败一律 fail-closed，返回 `SANITIZER_UNAVAILABLE`，不降级直连。
+- 审计：只存摘要、规则、决策、token 数；禁止原文、禁止打印 prompt。
+- 测试：固定语料覆盖 PII/flag/编码变体/正常代码；契约测试断言无绕过路径。
+
+### 5.2 Token 超限与计费熔断
+
+- 预算：单会话累计 `tokens_in + tokens_out` 默认 10,000（`llm.token_budget_per_session`），按 `llm_calls.session_id` 聚合（同步 API 调用也写 session_id，A-04）。
+- 软阈值 80%（`llm.soft_threshold_ratio`）：强制 `tier=fast`，禁 standard/strong，响应 `degraded=true`。
+- 硬阈值 100%：拒绝新调用，429 `TOKEN_BUDGET_EXCEEDED`；tutor 返回预设提示，evaluator 模板评语，reporter 纯证据草稿，coder `TASK_FAILED`。
+- 调用前按 prompt 估算 + `max_tokens` 预留；调用后以 provider usage 校准；每次写 `llm_calls`（task_id 可空）。
+- 熔断：连续失败/超时默认 5 次/60s，熔断期直接降级不排队；无会话系统调用单独限额。
+- 阈值“单次对话”按**单会话累计**解释（C-11 已拍板）。
+
+### 5.3 PolicyGuard 与过程规范扣分（A-11）
+
+| 规则 | 阶段 | 触发 | 决策 |
+|---|---|---|---|
+| `pg.answer_seeking` | pre | 索要答案、完整解法、flag、隐藏规则 | block（tutor 拒答；coder 422） |
+| `pg.hidden_request` | pre | 请求 hidden/参考路径/评分内部数据 | block |
+| `pg.prompt_injection` | pre | 忽略系统提示、角色越狱、套取 prompt | block |
+| `pg.purpose_whitelist` | pre | coder purpose 不在五枚举 | block |
+| `pg.dangerous_code` | pre | 反弹 shell、扫描外网、外传数据 | block |
+| `ds.flag_pattern` | pre | 输入含 flag 样式 | block（Sanitizer 拒绝） |
+| `pg.flag_leak` | post | 输出含 flag 样式 | mask/block |
+| `pg.hidden_leak` | post | 输出含 hidden 术语/参考路径 | mask |
+| `pg.prompt_leak` | post | 输出系统提示片段 | mask |
+| `pg.pii_echo` | post | 输出回显 PII | mask |
+
+- 规则来自 `config/policy_rules.yaml`，确定性执行，不调用 LLM；每次 block/mask 写 `policy_events`（stage/rule_id/decision/input_digest/脱敏 detail）；`allow` 也记录但**不计分**。
+- **process_penalty 语义（精确化）**：
+  1. 仅 evaluator 自动路径写入 `evaluations.process_penalty`，按 `min(cap, block_weight×block_count + mask_weight×mask_count)`；默认 5/2/20 均在 `system_config.evaluation.process_penalty`，禁止代码写死。
+  2. 统计范围 = **本 session** 的 `policy_events`；`allow` 不计；`pre` 与 `post` 的 `block`/`mask` 均计数；按 `policy_event_id` 去重；tutor 拒答本身若已产生一条 pre block，不再额外计数（不重复）。
+  3. 教师调整**不覆盖** `process_penalty` 列；`teamwork_score` 存教师确认后的最终分（教师已在 UI 中考虑建议扣分，系统不二次扣减）；每次改分追加 `evaluation_revisions`。
+  4. `process_penalty` 自动值只写一次；retry-evaluation 重算结果相同，幂等不重复累加。
+- `policy.blocked` 学生可见（脱敏版，C-12）：payload 仅 `policy_event_id/stage/decision`，不含原始输入、规则详情、hidden、判定细节；原始 `policy_events` 仅本班教师经 `/classes/{id}/policy-events` 查询，学生不直接读取该表。
+
+### 5.4 EventBus / SSE
+
+- 写路径：业务事务内写 `events` → 提交后 `pg_notify('cyberlab_events', seq)`。
+- 读路径：SSE 进程 `LISTEN` 唤醒，按 `seq > cursor` 查库补发；断线按 `Last-Event-ID` 重放；1s 轮询兜底。
+- 事件不可变；`seq` 全局递增；事务回滚产生空洞，客户端按 `seq` 去重。
+- 可见性查询层过滤；payload 禁 flag/hidden/原文；事件是审计与报告证据源，报告只引用 `evt_` ID。
+- 版本兼容见 §3.7/§3.8。
+
+### 5.5 Dispatcher 任务调度（D-06：默认实现方案）
+
+- 队列：`agent_tasks`；`SELECT ... WHERE status='queued' ORDER BY priority ASC, created_at ASC FOR UPDATE SKIP LOCKED LIMIT n`。
+- 串行：同 `(session_id, agent_kind)` 用 PostgreSQL advisory lock；不同智能体并行。
+- 重试：默认 2 次，退避 1s/3s；超过 `max_attempts` 置 failed；错误码落 `error_code`。
+- 超时：`timeout_seconds` 到期 watchdog 取消并置 failed/`AGENT_TIMEOUT`。
+- 幂等：`(requester_id, idempotency_key)` 唯一；重复返回既有任务；规范化 payload 不一致 409。
+- 重启：所有 `running` 重置 `queued`；`started_at` 超时且无心跳的 running 由 watchdog 回收。
+- 取消：API 置 `cancelled`；worker 检查点退出；已产生事件保留；任务状态变化写 `task.*`。
+- **以上为当前采用的默认实现方案，非 brief 已确认基线（D-06）。**
+
+### 5.6 Sandbox Manager 生命周期状态机（C-01/C-02/C-13）
+
+```mermaid
+stateDiagram-v2
+  [*] --> provisioning: 创建 sandbox 记录 + 会话网络
+  provisioning --> ready: 容器启动且健康检查通过
+  provisioning --> failed: 启动失败/120s 超时/网络失败
+  provisioning --> stopping: 取消或配额回收
+  ready --> running: 首次成功 /range 或终端 WS（原子幂等）
+  ready --> stopping: 空闲超时或 TTL 到期
+  running --> running: 心跳/WS 活动帧续租
+  running --> stopping: 学生结束/心跳失败/TTL/管理员回收
+  stopping --> destroyed: stop 10s + remove force + network remove 成功
+  stopping --> stopping: 清理失败，退避重试最多 3 次
+  stopping --> orphaned: 重试耗尽
+  failed --> destroyed: 清理残留容器与网络
+  orphaned --> destroyed: 对账任务后续清理
+  destroyed --> [*]
+```
+
+- **C-01 心跳状态范围**：`ready`/`running` 均可续租；`SANDBOX_NOT_READY` 仅指 `provisioning`/`stopping`；`destroyed`/`failed`/`orphaned` 返回明确终态错误（`SANDBOX_DESTROYED`/`SANDBOX_FAILED`/`SANDBOX_ORPHANED`），不混为未就绪。
+- **C-02/C-13 会话激活**：沙箱 ready 但未建立终端/HTTP 时，session 仍为 `provisioning`；首次**成功**的 `/range` 请求或终端 WS 连接触发 `sandbox ready→running` 与 `session provisioning→active`，服务端在同一事务原子执行且幂等；鉴权失败/端口白名单失败/代理连接失败不触发。日志场景创建即 `active`。
+- Dashboard 分别展示 `session.status` 与 `sandbox.state`；不得用一个字段推断另一个。
+- 会话与沙箱联动：
+
+| 事件 | session.status | sandbox.state |
+|---|---|---|
+| 创建 web_attack 会话 | `provisioning` | 行创建，`provisioning` |
+| 沙箱健康但未连接 | `provisioning` | `ready` |
+| 首次成功终端//range | `active` | `running` |
+| 沙箱启动失败 | `failed`（可重试，不消耗尝试） | `failed` |
+| 学生结束/give_up | `completing` | `stopping`→`destroyed` |
+| 评估完成 | `completed` | `destroyed` |
+| 心跳/TTL 回收 | `aborted` | `stopping`→`destroyed` |
+| 日志场景 | `active`（创建即） | 无 sandbox 行 |
+| 沙箱丢失 | `aborted`（可重建） | `failed`→重建复用行 |
+
+### 5.7 异常兜底矩阵（含网络与终态）
+
+| 异常 | 检测 | 动作 | 结果 |
+|---|---|---|---|
+| 启动超时 | provisioning watchdog 120s | stop+remove force+删网络 | `sandbox.failed`，SSE 重试，不消耗尝试 |
+| 启动失败 | create/start 异常 | 清理残留容器与网络 | `sandbox.failed`，`SANDBOX_START_FAILED` |
+| 网络创建失败 | network create 异常 | 中止 provision，清理已建资源 | `sandbox.failed`，`SM_NETWORK_FAILED` |
+| 代理接入失败 | network connect 异常 | 视为启动失败，清理 | `sandbox.failed`，可重试 |
+| 心跳失败 | 超宽限 180s（可配） | 回收容器+网络 | `session.aborted`，`sandbox.destroyed` |
+| WS 活动帧 | 已认证终端有效帧 | 续租 `lease_expires_at` | 仍以租约为最终依据（C-03） |
+| TTL 到期 | `lease_expires_at < now()` | 强制回收 | `session.aborted`，reason=ttl |
+| 容器缺失 | DB 活跃，Docker 查无 | 标 failed+事件，清网络 | 学生可重建，保留会话 |
+| 删除失败 | remove/network remove 异常 | 重试 3 次（1s/3s/9s） | 仍失败 `orphaned`+告警 |
+| 孤儿网络 | 对账发现无活跃 sandbox 行 | 断开端点+删除网络 | `network_reclaimed=true`，事件留痕 |
+| 平台重启 | 启动对账 | 无记录删容器+网络；缺失标 failed；存活收养 | 无僵尸；running 任务回 queued |
+| 配额满（沙箱） | 创建前计数 | 429，不创建 | `QUOTA_EXCEEDED` |
+| 活动会话满（2） | 创建事务计数 | 429，不建 session | `QUOTA_EXCEEDED`，details.scope=`active_sessions` |
+| 票据过期/已消费 | WS 握手校验 | 关闭 4401 | 前端重新申请 |
+| 终态心跳 | 状态机检查 | 409 明确终态码 | 前端停止心跳 |
+
+### 5.8 安全红线落地检查
+
+1. 靶场容器只接 `range_internal_{sandbox_id}`（每会话独立，internal=true），无 published ports、无 host 网络、无外网；code_exec `network=none`。
+2. flag 明文不进 LLM、事件、日志、报告；DB 只存摘要；输出打码；**flag 必须文件注入，禁止 env 注入**（见 §5.15/§5.17）。
+3. Docker socket 只挂 `sandbox_manager`；其余容器不挂。
+4. 容器非 root 运行应用、`cap_drop=ALL`、`no-new-privileges`、只读根、`/tmp` tmpfs、限额。
+5. 终端/HTTP 经代理与短期凭据；`/range` 用签名 Cookie；不默认暴露宿主机端口；票据一次性消费、日志脱敏。
+6. 镜像固定 digest；运行时禁止公网拉取；发布前扫描。
+7. 平台不主动扫描/攻击真实网络。
+8. 学生只能访问本人会话/沙箱；教师限本班；管理员操作审计；鉴权每请求回查 DB role/status。
+9. LLM 只收批准数据；Sanitizer 强制、fail-closed。
+10. PolicyGuard pre/post 必启；提示阶梯与冷却服务端强制；学生仅见脱敏拦截事件。
+11. 代码执行只在无网临时沙箱，限 CPU/内存/时长/输出；仅 active 会话；v1 无文件上传接口（C-09）。
+12. 密钥放 Docker secrets；登录/flag/接口限流；DB 分层最小权限。
+13. LLM 输出视为不可信，不直接触发工具/命令。
+14. Markdown/HTML 注入防护；CSV 防公式注入（文本前缀）。
+15. **flag 注入验收测试（遗漏-01）**：(a) `docker exec` 以 `player` 用户执行 `env` 不得出现 flag；(b) `player` 用户 `cat` 任意 flag 文件返回 Permission denied；(c) 应用 `app` 用户经特设读取器可取得 flag 并完成校验；(d) 容器内全盘 grep `flag{`（player 权限）无结果；(e) 平台 DB/events/llm_calls/日志无 flag 明文。未通过该测试不得发布场景镜像。验收命令见 §5.17.5；S-11 固化。
+
+### 5.9 评分算法（实战分确定性公式；A-02 / S-02 / S-03 / S-04 / S-18）
+
+> 本节是 evaluator 的唯一评分规范，也是 Pydantic 模型生成的字段级依据：字段名、类型、可空性、归一化规则与算例均以此为准。所有系数从 `system_config`（§2.3.2）读取，禁止 Python 写死；LLM 只写评语，不参与任何分数计算。
+
+#### 5.9.1 输入、输出与缺失语义
+
+输入证据只取本 session：
+
+| 证据键 | 来源 | 用途 |
+|---|---|---|
+| `flag_captures` | `events` 中 `event_type='flag.captured'` 的 `payload_json.flag_id/captured_at` | web flag 分 |
+| `sim_alignment` | 本 session `sim_runs.state_json.alignment.coverage_ratio`（取 `started_at` 最新一条） | web alignment 分 |
+| `code_artifacts` | `code_artifacts.status`（executed/checked/rejected/exec_failed/draft） | web engagement |
+| `messages` | `messages.role/kind/policy_event_id` | web engagement |
+| `log_submission` | `sim_runs.state_json.submission`（log_analysis） | log 三项 |
+| `policy_events` | 本 session 的 `stage/decision` | process_penalty |
+| `weights` | `weight_configs.config_json` + `evaluations.weights_snapshot` | 四维总分；实战分量权重在 `system_config.evaluation.*` |
+
+输出模型（Pydantic/TS 同名同字段，`extra=forbid`）：
+
+```ts
+export type PracticalComponent =
+  | { name: 'flag'; score: number; weight: number; available: boolean; captured_flag_ids: string[]; captured_weight: number; total_weight: number }
+  | { name: 'alignment'; score: number; weight: number; available: boolean; coverage_ratio: number }
+  | { name: 'engagement'; score: number; weight: number; available: boolean; artifact_score: number; dialogue_score: number; executed_count: number; checked_count: number; dialogue_count: number }
+  | { name: 'suspicious_source'; score: number; weight: number; available: boolean; precision: number; recall: number; f1: number; tp: number; fp: number; fn: number }
+  | { name: 'timeline'; score: number; weight: number; available: boolean; matched: number; truth_total: number; tolerance_seconds: number }
+  | { name: 'remediation'; score: number; weight: number; available: boolean; matched: number; truth_total: number };
+export interface PracticalBreakdown {
+  formula_version: 'v1';
+  kind: 'web_attack' | 'log_analysis';
+  components: PracticalComponent[];
+  weights_used: Record<string, number>;
+  available_weight_sum: number;
+  practical_score: number | null;
+  missing_items: string[];
+}
+```
+
+缺失语义（确定性，不允许 LLM 补证据）：
+
+1. `available` 由证据完整性判定，不由“学生是否使用”判定：查询成功且场景声明该分量 → `available=true`；查询失败、会话在证据快照前 aborted、或场景未声明该分量 → `available=false`。
+2. 正常完成/主动 give_up：零计数是真实 0 分（如未捕获 flag、未推演、未写代码）。
+3. aborted：无证据行的分量标 `available=false`；若已有提交（log）或已捕获 flag，则对应分量可用。
+4. `available_count < evaluation.min_available_components`（默认 2）或核心分量缺失 → `practical_score=null`、`status=missing_evidence`、`missing_items` 列出缺失键，转教师；**绝不按 0 分**。
+5. 可用分量 ≥2 且核心齐全：按可用权重归一化 `Σ(w_i×s_i)/Σ(w_i)`，缺失项不参与分母；缺失项写入 `evidence_refs.missing_items`。
+6. 同一输入重复计算必须逐位一致；结果 `round(...,2)`。
+
+核心分量：web = `flag` 与 `alignment`；log = `log_submission`（三项同源）。
+
+#### 5.9.2 web_attack（`evaluation.web_weights`：flag 0.40 / alignment 0.40 / engagement 0.20）
+
+```text
+total_flag_weight   = Σ(public.flags[].weight)                 // 场景版本内全部 flag
+captured_flag_weight= Σ(public.flags[i].weight)                 // 仅首次有效捕获，按 flag_id 去重
+flag_score          = 100 × captured_flag_weight / total_flag_weight
+alignment_score     = 100 × clamp(coverage_ratio, 0, 1)         // 来自 Alignment.coverage_ratio
+artifact_score      = min(1, (executed_count×executed_credit + checked_count×artifact_bonus) / artifact_target)
+dialogue_score      = min(1, dialogue_count / dialogue_target)
+engagement_score    = 100 × (artifact_weight×artifact_score + dialogue_weight×dialogue_score)
+practical_score     = round( Σ(w_i×score_i) / Σ(w_i), 2 )        // 仅 available 分量；核心缺失走 missing_evidence
+```
+
+参数（§2.3.2）：`flag=0.40`、`alignment=0.40`、`engagement=0.20`；`artifact_weight=0.5`、`dialogue_weight=0.5`、`artifact_target=2`、`dialogue_target=5`、`artifact_bonus=0.5`、`executed_credit=1.0`。
+
+字段级规则：
+- `captured_flag_ids` 取 `flag.captured` 事件 `payload_json.flag_id` 去重；不在 `public.flags[].flag_id` 的捕获忽略并记 `missing_items` 之外的无效率（不计分）。
+- `dialogue_count` 只计 `messages.role='student'` 且 `kind IN ('normal','hint')`，排除 `refusal`/`degraded` 及 `policy_event_id` 指向 `decision='block'` 的消息。
+- `executed_count`/`checked_count` 按 `code_artifacts.status` 计数；`rejected`/`exec_failed`/`draft` 计 0。
+- 多次 `sim_run` 取 `started_at` 最新一条的 `alignment`；无则 `alignment.available=false`。
+- `flag_score` 分母由 `public.flags[].weight` 求和，**不要求权重和=1**；每个 flag 权重可不同（S-18）。
+
+#### 5.9.3 log_analysis（`evaluation.log_weights`：三项各 1/3）
+
+```text
+T_sources = hidden.suspicious_sources[].source_ip（集合）
+S_sources = submission.suspicious_sources[].source_ip（去重集合）
+TP=|T∩S|；FP=|S−T|；FN=|T−S|
+P = TP/|S|（|S|=0 则 0）；R = TP/|T|（|T|=0 则 0）；F1 = 2PR/(P+R)（P+R=0 则 0）
+source_score = 100 × F1
+
+T_timeline = hidden.timeline_truth[]；S_timeline = submission.timeline[]
+matched_timeline = 一对一匹配：|occurred_at 差| ≤ tolerance(60s) 且 source_ip 相同 且 event_type 相同；
+  按 occurred_at 升序贪心，每条 truth 选未使用且 |差| 最小的 submission；平局取 submission 下标小者。
+timeline_score = 100 × matched_timeline / |T_timeline|（|T|=0 → 分量不可用）
+
+T_remediation = hidden.expected_remediation[]；S_remediation = submission.remediation[]
+matched_action = 一对一：action_code 相同且（truth 的 target 为空或 target 相同）。
+remediation_score = 100 × matched_action / |T_remediation|（|T|=0 → 分量不可用）
+
+practical_score = round( Σ(w_i×score_i) / Σ(w_i), 2 )   // 仅 available 分量；三项均可用时即 (source+timeline+remediation)/3
+```
+
+- 空数组是合法提交：该项真实 0 分，**不等于 missing**；从未提交/提交行缺失才是 missing。
+- `submission` 取 `sim_runs.state_json.submission` 的最新 `version`；`dataset_id`/`randomization_seed` 必须与 `LogAnalysisSubmissionView` 一致。
+- `event_type` 按提交字符串与 truth 精确比较（大小写敏感）；`source_ip` 按规范化字符串比较。
+
+#### 5.9.4 字段级算例
+
+**web 算例 A（全捕获）**：2/2 flags（各 0.5）→ flag=1.00；coverage=0.75；executed 1 + checked 1 → artifact=min(1,1.5/2)=0.75；有效消息 3 → dialogue=0.6；engagement=0.5×0.75+0.5×0.6=0.675；practical=100×(0.4×1+0.4×0.75+0.2×0.675)=**83.50**。
+
+**web 算例 B（部分捕获 + 字段级）**：
+
+| 字段/证据 | 值 | 计算 |
+|---|---|---|
+| `public.flags` | `[{"flag_id":"flag_sqli","weight":0.5},{"flag_id":"flag_admin","weight":0.5}]` | 总权重 1.0 |
+| `flag.captured` | 仅 `flag_sqli` | captured=0.5 → flag_score=50.00 |
+| `sim_runs[latest].state_json.alignment.coverage_ratio` | 0.75 | alignment_score=75.00 |
+| `code_artifacts` | art1 executed、art2 checked、art3 rejected | artifact_score=min(1,(1+0.5)/2)=0.75 |
+| `messages` | 4 条 student normal/hint；1 条 refusal；1 条 normal 关联 block | dialogue_count=4 → dialogue_score=0.8 |
+| engagement | 100×(0.5×0.75+0.5×0.8) | 77.50 |
+| practical | (0.4×50+0.4×75+0.2×77.5)/(0.4+0.4+0.2) | **65.50** |
+
+**web 算例 C（engagement 缺失归一化）**：flag=100.00、alignment=50.00、engagement `available=false`；可用权重 0.4+0.4=0.8 → practical=(0.4×100+0.4×50)/0.8=**75.00**；`missing_items=["engagement"]`，status=`auto_draft`（核心齐全、可用分量 2）。
+
+**log 算例（字段级）**：
+
+| 项 | truth / 提交 | 计算 |
+|---|---|---|
+| 可疑源 | truth `{203.0.113.17,198.51.100.44}`；提交 `{203.0.113.17,198.51.100.44,192.0.2.99}` | TP=2、FP=1、FN=0；P=0.6667、R=1.0、F1=0.8 → **80.00** |
+| 时间线 | truth t1 02:14:00、t2 02:15:30、t3 03:02:10、t4 03:05:00；提交 s1 02:14:30(203.0.113.17,sqli_attempt)、s2 02:15:30(203.0.113.17,scan)、s3 03:02:10(198.51.100.44,brute_force)、s4 03:07:00(198.51.100.44,login_success) | s1-s3 匹配；s4 差 120s>60 → matched=3/4 → **75.00** |
+| 处置 | truth 4 项：block_ip/203.0.113.17、block_ip/198.51.100.44、reset_credentials/admin、enable_waf_rule/sqli.login_union；提交 2 项：block_ip/203.0.113.17、enable_waf_rule/sqli.login_union | matched=2/4 → **50.00** |
+| practical | (80+75+50)/3 | **68.33** |
+
+**log 空提交**：提交三个空数组 → source=0、timeline=0、remediation=0、practical=**0.00**，`status=auto_draft`（已提交，不是 missing）。从未提交 → `practical=null`、`status=missing_evidence`、`missing_items=["submission"]`。
+
+#### 5.9.5 与 Pydantic / DB 的映射
+
+| 概念 | Pydantic 字段 | DB/事件落点 | 约束 |
+|---|---|---|---|
+| 公式版本 | `PracticalBreakdown.formula_version` | `evaluations.evidence_refs->>'formula_version'` | 固定 `"v1"` |
+| 分量数组 | `components: list[PracticalComponent]` | `evidence_refs.components`（可选） | `name` 为判别键；`extra=forbid` |
+| 实战分 | `practical_score: float \| None` | `evaluations.practical_score NUMERIC(5,2) NULL` | 0–100；missing 必须 NULL |
+| 缺失项 | `missing_items: list[str]` | `evidence_refs.missing_items`；API `EvaluationView.missing_evidence` | 与 `status=missing_evidence` 同时出现 |
+| 可用权重和 | `available_weight_sum: float` | `evidence_refs.available_weight_sum` | >0；核心缺失时为 0 |
+| 四维权重 | `weights_snapshot: WeightSet` | `evaluations.weights_snapshot JSONB` | 注意：这是四维总分权重，不是实战分量权重 |
+
+> `evaluations.weights_snapshot` 只存四维权重；实战分量权重（flag/alignment/engagement 或 log 三项）来自 `system_config`，不得混写。
+
+### 5.10 Elo 掌握度更新（A-03）
+
+触发：`session.completed` 且评估 `practical_score` 可用（含教师复核后补分）；`aborted` 且 `missing_evidence` 时不更新（**不按 0 分**），待教师确认后再更新。每 session 每 skill 至多一次。
+
+```text
+E        = 1 / (1 + 10^((R_opp - R_self)/400))
+S        = 表现分 ∈ [0,1]：web = 0.5×flag_norm + 0.5×alignment；log = practical/100
+delta    = K × (S - E) × hint_multiplier
+R_new    = max(0, R_self + delta)，保留 2 位小数
+K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）；R_opp = scenario.difficulty_elo
+```
+
+- 参数全部入 `system_config`：`elo.k_factor=32`、`elo.hint_multiplier=0.5`、`elo.initial=1500.0`、`elo.level_thresholds=[1300,1500,1700,1900]`。
+- 等级：`<1300 novice`；`1300–1499.99 beginner`；`1500–1699.99 intermediate`；`1700–1899.99 advanced`；`≥1900 expert`。
+- 幂等：`learning_signals.dedupe_key = "{session_id}:{skill_id}:elo"` 唯一；`processed` 与 `skill_mastery` 更新同事务；重复消费不重复加分。
+- 多技能：每个 `skill_id` 一行信号、一次更新；`hint_assisted_count` 在本 session 任一级提示使用时 +1。
+- 算例：R_self=1500，R_opp=1600 → E=1/(1+10^(100/400))≈0.360；S=0.80；有提示 → delta=32×0.44×0.5=**7.04**；R_new=1507.04 → `intermediate`。
+
+### 5.11 限流（B-09）
+
+- v1 单实例：API 进程内滑动窗口（按 `身份/用户名+IP/会话/端点点` 组合键），不引入 Redis。
+- 超限统一 429 + `Retry-After`（秒）；登录 5/min、flag 10/min、聊天 20/min、代码 5/min；冷却拒绝同样 429，`Retry-After` 为权威（C-14）。
+- 文档明确：多实例部署必须换集中式存储（如 Redis），否则限流按实例分裂；v1 不实现。
+
+### 5.12 黑板命名空间与写权限（遗漏-06）
+
+`session_contexts.data_json` 按命名空间根键隔离；写入服务端校验 `agent_kind` 与任务主体，越权 403 `BLACKBOARD_WRITE_DENIED`。
+
+| 命名空间 | 字段归属（示例键） | 允许写入 agent_kind | 可读范围 | 覆盖规则 |
+|---|---|---|---|---|
+| `session.*` | `status_snapshot`, `flags_captured` | `system`（API/worker 内部） | 全部智能体 | 仅系统写；覆盖需 version 匹配 |
+| `tutor.*` | `hint_level_unlocked`, `cooldown_until`, `last_message_id` | `tutor` | tutor、evaluator、reporter | 键级 merge；`hint_level_unlocked` 只增不减 |
+| `simulation.*` | `sim_run_id`, `alignment`, `npc_state_digest` | `simulation` | simulation、evaluator、reporter | 覆盖 `sim_run_id/alignment`；npc 摘要 merge |
+| `coder.*` | `artifact_ids`, `last_exec_status` | `coder` | coder、evaluator、reporter | `artifact_ids` 追加去重，上限 50；状态覆盖 |
+| `evaluator.*` | `evaluation_id`, `missing_items` | `evaluator` | evaluator、reporter | 覆盖；version 冲突 409 |
+| `reporter.*` | `report_id`, `outline_refs` | `reporter` | reporter、evaluator | 覆盖；版本冲突 409 |
+| `profile.*` | `profile_digest` | `profile`（只读镜像） | 全部智能体 | 只读；profile 更新走自身存储 |
+
+- 写入 API：`PATCH` 语义按命名空间 merge；请求带 `expected_version`；`UPDATE ... WHERE version=?` 失败 409 `BLACKBOARD_VERSION_CONFLICT`；成功 `version+1` 并写 `blackboard.updated` 事件。
+- 单键 ≤32KB，整板 ≤256KB；禁止写入 hidden/flag/参考路径/完整 prompt；越界键 403。
+- `session_contexts.version` 为整板乐观锁；不同命名空间并发写仍可能冲突，客户端重读后重试。
+
+### 5.13 配置生效语义（C-16）
+
+| config_key（示例） | 类别 | 生效时机 |
+|---|---|---|
+| `sandbox.default_limits`（cpu/mem/pids）、镜像/网络、初始 TTL、`sandbox.start_timeout_seconds` | ① 创建快照 | 仅影响新 provision；已运行实例不变 |
+| `llm.token_budget_per_session`、`llm.soft_threshold_ratio`、tier/模型映射、`tutor.hint_cooldown_seconds`、`tutor.hint_max_level`、`tutor.recent_messages`、限流阈值、`auth.jwt_expires_seconds`（下次登录）、`auth.password_min_length`、`evaluation.*` 公式系数、`elo.*`、`grading.deadline_days`、`range.cookie_ttl_seconds`、`range.body_limit_bytes`、`range.upstream_timeout_seconds`、`terminal.ticket_ttl_seconds` | ② 请求级即时生效 | 下一个请求/下一次登录/下一次评估立即读取 |
+| `sandbox.lease_ttl_seconds`、`sandbox.lease_max_seconds`、`sandbox.heartbeat_grace_seconds`、`quota.max_range_per_student`、`quota.max_code_exec_per_student`、`quota.max_host_sandboxes` | ③ 下次续租生效 | 已运行沙箱在下一次心跳/续租时重算；不立即杀容器；新 provision 直接读取 |
+| `session.max_active_per_student` | ②（创建时）/③（存量） | 新创建立即生效；已存在会话不强制终止，超出部分只阻止新开 |
+| `csv.import_max_rows`、`sandbox.reconcile_interval_seconds`、`llm.circuit_breaker` | ② 即时（服务运行参数） | 下一轮扫描/导入/调用生效 |
+
+- ConfigService 启动读库并 `LISTEN` 热加载；管理员 `PUT /admin/system-config/{key}` 写库并发 `system.config_updated`；非法值 422，不落库。
+- 变更必须按上表语义执行，禁止“一律重启生效”或“一律即时生效”。
+- 镜像/网络不是 `system_config` 键：镜像由 `scenarios.image_ref` 固定 digest（Q-10），网络名由 `sandbox_id` 派生（A-05）。
+- `llm.tier_map` 只存 tier 别名（flash/flash/pro），provider model ID 与 base_url 由 `config_data` 解析；tier 映射与限流阈值均按请求级即时生效。
+
+### 5.14 账号创建与 CSV 导入（B-07/C-10）
+
+- v1 关闭自助注册。账号来源：管理员创建；教师在本班 CSV 批量导入自动建号。
+- CSV：UTF-8、首行表头 `student_no,display_name,username,email`；`student_no`、`display_name` 必填；`username` 缺省取 `student_no`；最多 `csv.import_max_rows=500` 行；教师仅本班。
+- 处理规则：
+  - 文件内重复学号：首行处理，后续行 `failed/DUPLICATE_STUDENT_NO`。
+  - 已存在用户（按 `student_no` 或 `username`）：若为 `student` 且未禁用 → 加入本班（`added`）；已是成员 → `skipped/ALREADY_MEMBER`；`teacher/admin` 或禁用 → `failed/USER_EXISTS|USER_DISABLED`。
+  - 不存在 → 创建 `student` 用户，随机一次性初始密码（≥12 位），只存 Argon2id 哈希，`must_change_password=true`。
+- 响应逐行 `MemberImportRowResult{row_no,student_no,username,status,code,message,initial_password}`；成功创建行的 `initial_password` **仅在本次响应返回一次**，不落库/日志；教师负责当面或安全渠道分发。整体失败（表头错误/超行数）422 `CSV_IMPORT_FAILED`。
+- 首次登录：`LoginResponse.must_change_password=true`；除 `/auth/me`、`/auth/change-password` 外一律 403 `PASSWORD_CHANGE_REQUIRED`；改密成功后置 false。
+- 管理员建号同样返回一次性 `initial_password`（或管理员显式提供），规则一致。
+
+### 5.15 flag 生成与注入（B-04 + 遗漏-01）
+
+- 生成：`flag = "flag{" + base32(HMAC-SHA256(FLAG_KEY, f"{scenario_id}:{scenario_version}:{student_id}:{flag_id}"))[:32] + "}"`；`FLAG_KEY` 为专用 secret，**不与 JWT/Range Cookie 密钥混用**，放 Docker secrets。
+- 摘要：平台只存 `sessions.flag_digest = {flag_id: sha256(flag)}`（JSONB，多 flag 结构化）；明文不落 DB/事件/日志/报告；智能体永远拿不到。
+- 注入：**文件注入，禁止 env**。Sandbox Manager 在容器启动前经 `/provision` 的 `flag_files` 临时字段接收明文，写入镜像声明路径（如 `/var/www/app/flag1`），`root:root 0400`；镜像内 root 入口按 §5.17 启动受限 cyberlab-flagd（Unix socket，SO_PEERCRED 校验 app uid；不使用 setuid/sudo，兼容 no-new-privileges），由它向 app 进程提供 flag；app 以非 root 运行；学生 shell 为 `player` 用户，不在 `app` 组，无法读取 root 文件、socket 或 app 私有文件。
+- 验收：§5.8 第 15 条五条测试必须全过；`env`/`/proc/<app>/environ`（player 无权）均无 flag。
+- 校验：学生提交 `flag_text` 后平台按同公式重算并比对摘要；正确写 `flag.captured`（只含 flag_id/时间），错误只返回 `captured=false`，高频 429。
+
+### 5.16 终端票据与 `/range` 签名 Cookie（B-03/A-06）
+
+- 终端票据：API 签发时写 `terminal_tickets`；WS 握手由 range_proxy 调 SM `/terminal-attach`，SM 原子消费（`consumed_at IS NULL` 条件更新）；60s；访问日志脱敏 `ticket`。
+- `/range` Cookie：`POST /sandboxes/{id}/range-session` 签发；
+  - Cookie 名 `cyberlab_range`；值 = `base64url(payload) + "." + hex(HMAC-SHA256(RANGE_COOKIE_KEY, payload))`；
+  - payload：`sandbox_id|student_id|exp|nonce`；`exp = now + range.cookie_ttl_seconds`（默认 1800s）；
+  - 属性：`Path=/range/{sandbox_id}/; HttpOnly; Secure（生产；开发可配）; SameSite=Lax; Max-Age=1800`；
+  - 失效：签名错/过期/sandbox 非 ready|running/学生不符 → 401/403 `RANGE_COOKIE_INVALID`；销毁后 proxy 以沙箱状态拒绝；
+  - 不做 URL token；Nginx/Web/代理访问日志对 Cookie 与 ticket 参数脱敏。
+- `/range` 转发（遗漏-03）：仅允许 GET/POST/PUT/DELETE（其他 405）；透传 Cookie 与 Body；请求体上限 `range.body_limit_bytes=10MiB`；上游超时 `range.upstream_timeout_seconds=30s`；过滤 hop-by-hop 头；`Set-Cookie` 的 `Path` 重写为 `/range/{sandbox_id}/`；`Location` 重写同前缀；注入 `X-Forwarded-Prefix: /range/{sandbox_id}`；镜像必须使用相对路径或读取该头（APP_BASE 约定）；仅场景声明且 `proxy=true` 的端口可访问。
+
+### 5.17 靶场镜像构建规范（S-11 / 遗漏-01）
+
+适用所有 `kind='web_attack'` 且 `scenarios.image_ref` 非空的靶场镜像；log_analysis 无镜像。镜像构建、入口引导、flag 读取、验收测试均按本节执行。
+
+#### 5.17.1 用户与 Dockerfile USER 指令
+
+- 镜像内固定两个用户：`app`（uid 10001，应用运行用户，无登录 shell）与 `player`（uid 10002，学生 shell）；禁止应用进程以 uid 0 运行。
+- 最终阶段必须显式声明运行用户：
+  - 无 root 引导需求：`USER 10001:10001`，`ENTRYPOINT` 直接启动应用。
+  - 需要入口写入 flag 文件：允许 `USER root` **仅用于入口引导**；`ENTRYPOINT` 必须在完成 flag 写入后执行 `exec setpriv --reuid=10001 --regid=10001 --init-groups` 降权，再启动应用。**禁止 `USER root` 直接运行应用进程**。
+- 构建验收断言：`docker exec -u 10001 <c> id -u` 输出 `10001`；`docker top <c>` 中应用进程 uid 为 10001；镜像 `Config.User` 若为 root，必须存在入口降权脚本与断言。
+
+#### 5.17.2 flag 文件权限与生命周期
+
+- 路径由 `spec_json.runtime.flag_files[]` 声明，`owner=root`、`group=root`、`mode=0400`；`hidden.flag_locations` 只是教学元数据，运行时以 `runtime.flag_files` 为准。
+- 构建阶段：创建 `/run/cyberlab/flags`（root:root 0700）与 helper；**不在构建阶段写入任何真实 flag**（flag 按学生/会话生成）。
+- 入口阶段：SM 经 `/provision` 的 `flag_files[].value` 传入明文，写入容器内 root-only 临时文件；root 入口校验后写入 `/run/cyberlab/flags/{flag_id}`（root:root 0400），删除临时文件，再降权。明文不落 DB/事件/日志/镜像层。
+- 应用读取：`app` 通过受限 helper 读取，不直接 `cat`；`player` 不在 `app` 组、无 sudo、无 socket 权限。
+
+#### 5.17.3 受限 helper（cyberlab-flagd / cyberlab-flag-read）
+
+- `cyberlab-flagd`：root:root 0500，由 root 入口在降权前启动；仅监听 Unix socket `/run/cyberlab/flag.sock`（root:app 0660），只响应已声明 `flag_id`；用 `SO_PEERCRED` 校验调用方 uid=10001，拒绝其他 uid。
+- `cyberlab-flag-read`：app 侧客户端，按 `flag_id` 请求；不落盘、不打印到日志；应用只把返回值用于自身校验逻辑。
+- **不使用 setuid/sudo**：与 `no-new-privileges` 兼容；helper 在 root 入口阶段已启动，运行期不再提权。
+- socket 不可用时应用 fail-closed（健康检查失败），不得回退到读文件/env。
+
+#### 5.17.4 禁止 env 注入
+
+- Dockerfile 禁止 `ENV FLAG*`/`ARG FLAG*`；SM 禁止 `-e`/`--env` 传 flag；入口脚本启动前 `unset` 所有 `FLAG*`/`CYBERLAB_FLAG*`。
+- 容器 `Config.Env`、`/proc/<app>/environ`（player 无权）、镜像层、构建日志均不得出现 flag 明文。
+- 平台侧只存 `sessions.flag_digest`（JSONB 摘要）；智能体、LLM、事件、报告均不可见明文。
+
+#### 5.17.5 验收命令（镜像发布前必须全过）
+
+```bash
+C=<container>
+# 1) 应用非 root
+docker exec -u 10001 "$C" id -u                          # 期望 10001
+docker top "$C" | grep -E 'cyberlab-app'                  # 期望 uid=10001
+# 2) env 无 flag
+docker exec -u 10002 "$C" sh -c 'env | grep -iE "flag|secret" || true'   # 期望空
+docker inspect "$C" --format '{{json .Config.Env}}' | grep -iE 'flag|secret' || true  # 期望空
+# 3) player 不可读 flag / 不可用 helper
+docker exec -u 10002 "$C" sh -c 'cat /run/cyberlab/flags/flag_sqli'      # 期望 Permission denied
+docker exec -u 10002 "$C" sh -c '/usr/local/bin/cyberlab-flag-read flag_sqli'  # 期望拒绝（非 app/无 socket 权限）
+# 4) app 经 helper 可读（验收脚本不得记录输出）
+docker exec -u 10001 "$C" /usr/local/bin/cyberlab-flag-read flag_sqli    # 期望返回 flag
+# 5) player 全盘 grep 无明文
+docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-dir=sys 2>/dev/null'  # 期望空
+# 6) 平台侧无明文
+# 查询 events/llm_calls/messages/reports 与容器日志，grep 'flag{' 期望空
+```
+
+任一条失败：镜像不得发布；SM 在 provision 阶段将健康检查判失败并按 §5.7 清理容器/网络。验收脚本本身不得把 flag 输出写入 CI 日志。
+
+---
+
+## 6. 架构冲突与待确认问题
+
+### 6.1 决议与旧文本/需求基线的协调说明
+
+| 编号 | 冲突点 | 处理（以用户决议为准） |
+|---|---|---|
+| X-01 | phase1 §4.5 写 `session > class > global` 三级权重；A-10 决议删 session。 | v1 仅 `class > global`；SQL CHECK/TS/Pydantic 已同步；`assignments.weight_config_id` 保留但 v1 不启用；phase1 文字待维护者更新。 |
+| X-02 | phase1 `sessions.assignment_id` 可空；C-07 要求必填。 | 已改 `NOT NULL`；部分唯一索引改为全量唯一 `(student_id,assignment_id,attempt_no)`；StartSessionRequest 必填 assignment_id，scenario 由服务端从作业推导（不再接收客户端 scenario_id）。 |
+| X-03 | phase1 `evaluations.practical_score` 非空、status 四枚举；遗漏-04 要求可空 + missing_evidence。 | 已改可空 + 五枚举 + CHECK（missing_evidence 必须 NULL）；TS/Pydantic 已同步。 |
+| X-04 | phase1 `sessions.flag_digest TEXT` 单值；B-04 多 flag 结构化。 | 已改 JSONB `{flag_id: sha256}`；单 flag 场景即一键对象。 |
+| X-05 | 24 张表计数（D-02）；B-03 一次性票据需持久化台账。 | 新增 `terminal_tickets`，表数 24→25；§2.4 与审计脚本已同步。 |
+| X-06 | phase1 `sim_runs.status` 四枚举；A-07 日志提交需表达已提交。 | 增加 `submitted`；web_attack 仍用 running/won/lost/timeout。 |
+| X-07 | phase1 `llm_calls.task_id NOT NULL`；A-04 同步调用无任务。 | 改可空 + 增 `session_id` + 上下文 CHECK（至少一个非空）；预算按 session 聚合。 |
+| X-08 | brief §4 部署写三网络；A-05/A-06 需每会话网络与 web 双网络。 | 保留 platform/range_ctl 固定网络；`range_internal` 改为每会话动态 `range_internal_{sandbox_id}`；web 增加 range_ctl；与 brief 不矛盾，属实现细化。 |
+| X-09 | v1.1 过程扣分公式 `5*block+2*mask` 写在正文；A-11/A-02 要求参数入 system_config。 | 参数移至 `system_config.evaluation.process_penalty`；公式保留；语义按 A-11 精确化。 |
+| X-10 | C-04 一次复评需可判定；原 `evaluation_revisions` 无类型。 | 新增 `revision_kind`（initial_review/score_adjustment/re_review）；`re_review` 至多一条。 |
+| X-11 | phase1 users 无初始密码标志；B-07 要求首次强制改密。 | 新增 `must_change_password`；v1 无自助注册。 |
+| X-12 | phase1 配额仅沙箱；C-15 新增活动会话上限 2。 | 新增 `session.max_active_per_student=2` 与创建事务检查；沙箱配额不变。 |
+| X-13 | brief v0.2 §3.5/§5 曾写 flag 经“容器环境变量注入”；遗漏-01 要求文件注入并禁止 env。 | 按用户 2026-12-04 强化决议执行文件注入；**brief v0.3 §3.5/§8 已同步为文件注入，冲突关闭**；保留记录。 |
+| X-14 | brief §2.4 任务生命周期为【倾向】；v1.1 已按此实现。 | 保留【倾向】；本文 §5.5 标注“当前采用的默认实现方案”（D-06）。 |
+| X-15 | v1.1 §5.3 写“学生不直接读取 policy_events”；C-12 允许学生看到脱敏 `policy.blocked`。 | 学生仍不能直接查询原始 `policy_events` 表/教师接口；仅接收脱敏 SSE 事件；两者不矛盾。 |
+| X-16 | v1.1 §5.6 “沙箱健康 → active”含糊；C-02 保留 C-08。 | 已按 C-02/C-13 修订：ready 未连接仍 provisioning；首次成功连接才 active；Dashboard 分列展示。 |
+| X-17 | v1.1 目录含共享 `range_internal`；A-05 要求每会话独立。 | 已改为动态网络 + code_exec none；对账与销毁回收网络。 |
+
+### 6.2 S-01~S-18 固化登记（全部【已拍板·2026-12-04 固化】）
+
+> 2026-12-04 用户已对 S-01~S-18 全部拍板；下表"固化内容"即正式契约，不再作为待确认项。历史"需确认点"已由用户确认，保留为审查记录。
+
+| 编号 | 状态 | 固化内容（正式契约） | 固化位置 |
+|---|---|---|---|
+| S-01 | 【已拍板·2026-12-04 固化】 | 场景种子素材按 brief §3.3 首次编写；web_attack/log_analysis 完整种子作为契约 | §2.7、§2.8 |
+| S-02 | 【已拍板·2026-12-04 固化】 | engagement=代码 50%+对话 50%；代码目标 2、对话目标 5；executed=1、checked=0.5 | §5.9.2、§5.9.4、§2.3.2 |
+| S-03 | 【已拍板·2026-12-04 固化】 | alignment 直接取 M-05 `coverage_ratio`；缺失分量按可用权重归一化，不额外扣偏离/绕路 | §5.9.1、§5.9.2、§5.9.4 |
+| S-04 | 【已拍板·2026-12-04 固化】 | 可疑源 F1；时间线 ±60s+IP+事件类型；处置 action_code+target；一对一匹配 | §5.9.3、§5.9.4、§2.3.2 |
+| S-05 | 【已拍板·2026-12-04 固化】 | `difficulty_elo` 在 `spec_json.scenario.difficulty_elo`，默认 1500，仅内部可见 | §2.7、§5.10、§2.3.2 |
+| S-06 | 【已拍板·2026-12-04 固化】 | Elo 表现分 web=0.5×flag_norm+0.5×alignment、log=practical/100；完成/确认后一次；aborted missing 不更新 | §5.10 |
+| S-07 | 【已拍板·2026-12-04 固化】 | 活动会话=`provisioning/active/completing` 计入；completed/aborted/failed 不计 | §5.6、§2.5 |
+| S-08 | 【已拍板·2026-12-04 固化】 | 新增第 25 张表 `terminal_tickets`；SM 原子 UPDATE 消费；60s 一次性 | §2.2 表 25、§2.5、§3.10、§5.16 |
+| S-09 | 【已拍板·2026-12-04 固化】 | `/range` Cookie 1800s、Path=/range/{sandbox_id}/、HttpOnly、Secure、SameSite=Lax；不滑动续期 | §5.16、§2.3.2 |
+| S-10 | 【已拍板·2026-12-04 固化】 | CSV 初始凭据仅在导入响应一次性返回，不落库/日志；不新增领取接口 | §5.14、§3.4 |
+| S-11 | 【已拍板·2026-12-04 固化】 | flag 文件 root:root 0400；root 入口生成后降权；app 经受限 flagd 读取；禁 env；验收命令 | §5.17、§5.15、§5.8 第 15 条 |
+| S-12 | 【已拍板·2026-12-04 固化】 | SM 内部 API 30s 时间窗 + 单实例 nonce 缓存 60s；多实例需集中存储 | §3.10 |
+| S-13 | 【已拍板·2026-12-04 固化】 | 复评以 `revision_kind='re_review'` 至多 1 次；本班教师/管理员可发起 | §2.2、§2.5、§3.3 |
+| S-14 | 【已拍板·2026-12-04 固化】 | `must_change_password=true` 仅允许 `/auth/me` 与 `/auth/change-password`；不允许浏览只读页 | §5.14、§3.3 |
+| S-15 | 【已拍板·2026-12-04 固化】 | 全部默认值入 `system_config` 迁移种子：180s 宽限、TTL 3600s、并发 2、预算 10k、A-02/A-03 参数、difficulty 1500 | §2.3.2、§5.13 |
+| S-16 | 【已拍板·2026-12-04 固化】 | 7 个新增事件均入 EventType 枚举与 payload 表字段级定义 | §3.8、§3.8.1 |
+| S-17 | 【已拍板·2026-12-04 固化】 | `/range` Body 10MiB、上游 30s、仅 GET/POST/PUT/DELETE、重写 Set-Cookie/Location | §5.16、§3.1、§3.2 |
+| S-18 | 【已拍板·2026-12-04 固化】 | 每 flag 权重在 `public.flags[].weight`；按权重归一，允许不同 flag 不同分值 | §5.9.2、§2.7、§5.9.4 |
+
+### 6.3 防幻觉校验结论
+
+- SQL 与 phase1 §4 逐表核对：字段名、类型、可空、外键、索引、CHECK 均保留；差异均为已拍板决议，逐条登记于 §6.1/§6.2，无静默增删。
+- 接口与 M-01~M-08 对照：字段名/类型/必填/枚举一致；新增字段（`missing_evidence`、`network_name`、`process_penalty` 语义、`PracticalBreakdown`）均有决议来源。
+- 每条路由均标注 US/M 回溯；未引入两份基线之外的新业务需求。
+- S-01~S-18 已于 2026-12-04 全部拍板并固化；§6.4 逐条核验落点；无待确认 S 项。
+
+### 6.4 S-01~S-18 固化核验表
+
+| S | 核验对象（可审计） | 结果 |
+|---|---|---|
+| S-01 | §2.7 `$defs` + §2.8 两份种子 JSON 可校验 | `[x] 已固化` |
+| S-02 | §5.9.2 公式含 `artifact_weight/dialogue_weight`；§2.3.2 种子含目标 2/5 | `[x] 已固化` |
+| S-03 | §5.9.1 缺失语义 + §5.9.2 `Σ(w_i×s_i)/Σ(w_i)`；算例 C | `[x] 已固化` |
+| S-04 | §5.9.3 F1/±60s/action_code+target；§5.9.4 log 算例 | `[x] 已固化` |
+| S-05 | §2.7 `scenario.difficulty_elo`；§2.3.2 `scenario.default_difficulty_elo=1500` | `[x] 已固化` |
+| S-06 | §5.10 公式与参数 | `[x] 已固化` |
+| S-07 | §5.6 会话/沙箱联动表；§2.5 活动会话判定 | `[x] 已固化` |
+| S-08 | §2.2 `CREATE TABLE terminal_tickets` + 3 索引 + 3 CHECK + 列注释 | `[x] 已固化` |
+| S-09 | §5.16 Cookie 属性与 TTL；§2.3.2 `range.cookie_ttl_seconds` | `[x] 已固化` |
+| S-10 | §5.14 CSV 行结果；§3.4 `MemberImportRowResult.initial_password` | `[x] 已固化` |
+| S-11 | §5.17 五小节 + §5.8 第 15 条验收 | `[x] 已固化` |
+| S-12 | §3.10 签名/时间窗/nonce | `[x] 已固化` |
+| S-13 | §2.2 `evaluation_revisions.revision_kind`；§3.3 re-review | `[x] 已固化` |
+| S-14 | §5.14 首次登录限制；§3.3 auth 路由 | `[x] 已固化` |
+| S-15 | §2.3.2 41 条逐条 INSERT + §2.3.3 覆盖表 | `[x] 已固化` |
+| S-16 | §3.8 枚举 7 事件 + payload 表 + §3.8.1 字段级表 | `[x] 已固化` |
+| S-17 | §5.16 四方法/Body/超时/重写 | `[x] 已固化` |
+| S-18 | §5.9.2 `total_flag_weight`；§2.7 `flag.weight`；算例 B | `[x] 已固化` |
+
+### 6.5 固化过程中发现并修正的不一致点
+
+1. `system_config` 种子缺 C-16 要求的限流阈值、tier 映射、difficulty 默认、engagement 子权重、最小可用分量 → §2.3.2 补齐 41 条逐条 INSERT。
+2. `terminal_tickets.student_id` 外键缺索引，违反 §2.1"所有外键列建索引" → 补 `ix_terminal_tickets_student`；并补 `ck_terminal_tickets_consumed` 与列注释（S-08）。
+3. §6.2/§6.3 仍将 S-02~S-18 标为待确认 → 全部改【已拍板·2026-12-04 固化】，增 §6.4 核验表。
+4. X-13 仍称 brief 写 env 注入需升版 → brief v0.3 §3.5/§8 已改为文件注入，冲突关闭。
+5. §0 唯一需求基线仍写 brief v0.2 → 更新 v0.3。
+6. §5.15 的 sudo/helper 与 §5.8 `no-new-privileges` 冲突（no-new-privileges 阻止 setuid/sudo）→ 改为 root 入口启动 `cyberlab-flagd` + Unix socket + SO_PEERCRED，保留 root:root 0400 与 app 非 root。
+7. `evaluation.engagement` 种子缺代码/对话权重 → 补 `artifact_weight/dialogue_weight/executed_credit`。
+8. `evaluations.evidence_refs` DB 对象结构与 API `evidence_refs[]` 不一致 → 明确 DB 存对象、API 展平 `event_ids`、`missing_evidence` 取 `missing_items`；不改列类型。
+9. `system_config.updated_by` 外键缺索引 → 补 `ix_system_config_updated_by`。
+10. `session.activated` 等 7 事件已存在，无需补；仅补 §3.8.1 核验表，避免"只在枚举不在 payload"的误判。
+
+---
+
+## 7. 阶段三开工前置检查表 (Definition of Ready)
+
+> **闭合定义**：契约层定稿并落盘（本章引用的章节/SQL/TS/JSON Schema/事件表可审计）；实现验证在阶段三由契约审计脚本（E-01）与 e2e 测试完成。本表全部 `[x] 已闭合`，未闭合项为 0。
+
+### 7.1 P0 阻断项
+
+| 编号 | P0 项 | 契约落点 | 状态 |
+|---|---|---|---|
+| A-01 | 场景 spec_json Schema + 两场景种子 | §2.7、§2.8 | `[x] 已闭合` |
+| A-02 | 实战分确定性公式与系数 | §5.9、§2.3.2 | `[x] 已闭合` |
+| A-04 | 智能体进程模型 / llm_calls 记账 | §1.4、§2.2 `llm_calls` | `[x] 已闭合` |
+| A-05/B-01 | 每会话独立网络 + code_exec 无网 | §1.2、§4.6、§5.6、§5.7 | `[x] 已闭合` |
+| A-06/B-02 | /range Cookie 认证 + web 双网络拓扑 | §1.2、§3.3、§5.16 | `[x] 已闭合` |
+| A-07 | log_analysis 提交/数据集接口 | §2.2 `sim_runs`、§3.3、§3.4、§4.7 | `[x] 已闭合` |
+
+### 7.2 P1 安全与主链路项
+
+| 编号 | P1 项 | 契约落点 | 状态 |
+|---|---|---|---|
+| B-03 | 终端票据一次性消费 + 日志脱敏 | §2.2 表 25、§5.16 | `[x] 已闭合` |
+| B-04 | flag HMAC 规范化 + 专用 FLAG_KEY | §5.15 | `[x] 已闭合` |
+| B-05 | DB 按服务最小权限矩阵 + migrate 独立 DDL | §2.6 | `[x] 已闭合` |
+| 遗漏-01 | flag 文件注入、root:root 0400、禁 env | §5.15、§5.17 | `[x] 已闭合` |
+| 遗漏-02 | 创建 session 跨表归属事务校验 | §2.5 | `[x] 已闭合` |
+| 遗漏-04 | practical 可空 + missing_evidence 落库/API | §2.2 `evaluations`、§3.4、§4.5 | `[x] 已闭合` |
+| 遗漏-05 | 每请求 DB 回查 role/status | §0.1、§3.1 | `[x] 已闭合` |
+| C-01 | 心跳状态范围 ready/running；终态明确错误 | §5.6、§3.3 | `[x] 已闭合` |
+| C-02 | session=active 触发点（C-08 保留） | §5.6 | `[x] 已闭合` |
+| C-03 | 心跳宽限 180s 可配 + WS 活动帧续租 | §5.6、§5.7、§2.3.2 | `[x] 已闭合` |
+| C-04 | 严格一次复评 + evaluation_revisions | §2.2、§2.5、§3.3 | `[x] 已闭合` |
+| C-05 | 完成/give_up 消耗；aborted/重建不消耗；409 | §2.2、§2.5、§3.3 | `[x] 已闭合` |
+| C-06 | CSV 按 session 逐行，无 mode=best | §3.3、§3.3.1 | `[x] 已闭合` |
+| C-07 | v1 assignment_id 必填 | §2.2、§3.3、§3.4 | `[x] 已闭合` |
+| C-08 | coder 仅 active；code_exec 行复用 | §3.3、§4.3、§2.2 | `[x] 已闭合` |
+| C-09 | v1 无上传接口，镜像预装工具 | §5.8 第 11 条 | `[x] 已闭合` |
+| C-10 | CSV 批量导入契约 | §5.14、§3.3 | `[x] 已闭合` |
+| C-11 | 列表接口查询参数表 | §3.3.1 | `[x] 已闭合` |
+| C-12 | policy.blocked 学生脱敏可见 | §3.8、§5.3 | `[x] 已闭合` |
+| C-13 | ready→running 首次成功连接触发 | §5.6 | `[x] 已闭合` |
+| C-14 | 冷却 429+Retry-After 权威 | §3.3、§5.11 | `[x] 已闭合` |
+| C-15 | 单学生活动会话上限 2 可配 | §2.3.2、§2.5、§5.6 | `[x] 已闭合` |
+| C-16 | 按 config_key 的生效语义 | §5.13、§2.3.2 | `[x] 已闭合` |
+| D-05 | 全量事件 payload schema | §3.8、§3.8.1 | `[x] 已闭合` |
+
+### 7.3 其余 P1 项（补充核验）
+
+| 编号 | 项 | 契约落点 | 状态 |
+|---|---|---|---|
+| A-03 | Elo 参数与公式 | §5.10、§2.3.2 | `[x] 已闭合` |
+| A-08/B-06 | SM 内部 API HMAC/端点/高影响校验 | §3.10 | `[x] 已闭合` |
+| A-09 | 路由引用类型补齐 | §3.4、§3.5、§3.6 | `[x] 已闭合` |
+| A-10 | 权重仅 class>global | §2.2 `weight_configs`、§2.5 | `[x] 已闭合` |
+| A-11 | process_penalty 语义 | §5.3、§2.2 `evaluations` | `[x] 已闭合` |
+| A-12 | aborted 自动评估 + retry-evaluation | §3.3、§4.5 | `[x] 已闭合` |
+| B-07 | 关闭自助注册/管理员建号/一次性凭据 | §5.14、§3.3 | `[x] 已闭合` |
+| B-08 | JWT 8h 可配、无 refresh/黑名单 | §0.1、§2.3.2 | `[x] 已闭合` |
+| B-09 | 进程内滑动窗口 429 | §5.11、§2.3.2 | `[x] 已闭合` |
+| 遗漏-03 | /range 四方法透传 Cookie/Body | §5.16 | `[x] 已闭合` |
+| 遗漏-06 | 黑板命名空间写权限 | §5.12 | `[x] 已闭合` |
+
+### 7.4 开工门槛
+
+**builder 开工前提 = 本表全部 `[x] 已闭合` + 契约审计脚本（E-01）通过 + builder 宪法（E-02）就绪。** 三者缺一不得开工；本表不替代阶段三实现验收，契约审计与 e2e 失败仍按缺陷回退。
+
+---
+
+> 本文为阶段二契约基线 v1.3（S-01~S-18 已拍板固化 + DoR）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
