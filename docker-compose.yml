@@ -1,0 +1,217 @@
+# CyberLab 平台部署拓扑（phase2 §1.2）
+# 网络约束：
+#   - platform / range_ctl 为固定网络；
+#   - range_internal_{sandbox_id} 由 sandbox_manager 在运行时按会话动态创建，禁止在此静态定义；
+#   - 仅 web 发布宿主机端口；其余服务不发布端口。
+# 密钥：生产环境以 Docker secrets 文件注入（./secrets/*，不提交仓库）。
+
+x-api-image: &api-image
+  build:
+    context: .
+    dockerfile: docker/api.Dockerfile
+  image: cyberlab-api:local
+
+x-db-wait: &db-wait
+  postgres:
+    condition: service_healthy
+  migrate:
+    condition: service_completed_successfully
+
+services:
+  # React 静态站 + Nginx；platform + range_ctl 双网络（A-06）
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    image: cyberlab-web:local
+    restart: unless-stopped
+    networks:
+      - platform
+      - range_ctl
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # REST / SSE / WS 接入，鉴权，同步 tutor/simulation，读模型
+  api:
+    <<: *api-image
+    restart: unless-stopped
+    networks:
+      - platform
+    volumes:
+      - config_data:/app/config:ro
+    secrets:
+      - db_api_password
+      - jwt_key
+      - flag_key
+      - range_cookie_key
+      - sm_api_api_key
+    depends_on: *db-wait
+
+  # Dispatcher + evaluator/coder/reporter/profile + 沙箱任务编排
+  worker:
+    <<: *api-image
+    command: ["python", "-m", "cyberlab.main_worker"]
+    restart: unless-stopped
+    networks:
+      - platform
+    volumes:
+      - config_data:/app/config:ro
+    secrets:
+      - db_worker_password
+      - flag_key
+      - sm_api_worker_key
+      - sm_api_scheduler_key
+    depends_on: *db-wait
+
+  # 唯一持有 Docker socket 的服务；platform + range_ctl
+  sandbox_manager:
+    build:
+      context: .
+      dockerfile: docker/sandbox_manager.Dockerfile
+    image: cyberlab-sandbox-manager:local
+    restart: unless-stopped
+    networks:
+      - platform
+      - range_ctl
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - config_data:/app/config:ro
+    secrets:
+      - db_sandbox_manager_password
+      - sm_api_api_key
+      - sm_api_worker_key
+      - sm_api_range_proxy_key
+      - sm_api_scheduler_key
+    healthcheck:
+      test: ["CMD", "python", "-c", "import docker; docker.from_env().ping()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # 终端字节流与 /range HTTP 代理；不持有 Docker socket；会话网络运行时动态接入
+  range_proxy:
+    build:
+      context: .
+      dockerfile: docker/range_proxy.Dockerfile
+    image: cyberlab-range-proxy:local
+    restart: unless-stopped
+    networks:
+      - range_ctl
+    secrets:
+      - range_cookie_key
+      - sm_api_range_proxy_key
+    depends_on:
+      sandbox_manager:
+        condition: service_healthy
+
+  # 唯一 LLM 出口：DataSanitizer、tier 路由、记账、熔断
+  llm_gateway:
+    build:
+      context: .
+      dockerfile: docker/llm_gateway.Dockerfile
+    image: cyberlab-llm-gateway:local
+    restart: unless-stopped
+    networks:
+      - platform
+    volumes:
+      - config_data:/app/config:ro
+    secrets:
+      - db_llm_gateway_password
+      - llm_provider_key
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # 业务数据、队列、事件流；不发布端口
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    networks:
+      - platform
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    secrets:
+      - postgres_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # 一次性迁移任务：独立 DDL 账号执行 alembic upgrade head
+  migrate:
+    <<: *api-image
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    networks:
+      - platform
+    secrets:
+      - db_migrate_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+networks:
+  platform:
+    driver: bridge
+  range_ctl:
+    driver: bridge
+  # range_internal_{sandbox_id} 为每会话动态网络（internal=true），由 sandbox_manager 创建与回收。
+
+volumes:
+  pgdata:
+  config_data:
+
+secrets:
+  # 数据库角色口令（B-05：每服务独立账号，迁移独立 DDL 账号）
+  postgres_password:
+    file: ./secrets/postgres_password
+  db_migrate_password:
+    file: ./secrets/db_migrate_password
+  db_api_password:
+    file: ./secrets/db_api_password
+  db_worker_password:
+    file: ./secrets/db_worker_password
+  db_llm_gateway_password:
+    file: ./secrets/db_llm_gateway_password
+  db_sandbox_manager_password:
+    file: ./secrets/db_sandbox_manager_password
+  # 应用密钥（不得与数据库口令混用）
+  jwt_key:
+    file: ./secrets/jwt_key
+  flag_key:
+    file: ./secrets/flag_key
+  range_cookie_key:
+    file: ./secrets/range_cookie_key
+  # Sandbox Manager 内部 API 各调用方独立 HMAC 密钥（§3.10）
+  sm_api_api_key:
+    file: ./secrets/sm_api_api_key
+  sm_api_worker_key:
+    file: ./secrets/sm_api_worker_key
+  sm_api_range_proxy_key:
+    file: ./secrets/sm_api_range_proxy_key
+  sm_api_scheduler_key:
+    file: ./secrets/sm_api_scheduler_key
+  # LLM provider key（仅 llm_gateway 持有）
+  llm_provider_key:
+    file: ./secrets/llm_provider_key

@@ -1,0 +1,31 @@
+# CyberLab 后端运行时依赖（phase2 §1.3 技术栈）
+# 容器固定 Python 3.12；本文件不包含契约之外的框架/中间件（无 Redis/Celery/LangGraph）。
+
+# --- Web / API ---
+fastapi>=0.115,<1.0              # REST/SSE 路由框架（OpenAPI 契约源）
+uvicorn>=0.32,<1.0               # FastAPI 官方推荐 ASGI 运行时
+python-multipart>=0.0.18,<1.0    # CSV 成员导入 multipart/form-data（§5.14）
+
+# --- 数据校验 / 配置 ---
+pydantic>=2.9,<3.0               # v2 唯一 schema 源（§3.5）；extra=forbid
+
+# --- 数据库 / 迁移（PostgreSQL 16）---
+sqlalchemy[asyncio]>=2.0.36,<2.1 # 2.0 async ORM/Repository；[asyncio] 带入 greenlet
+asyncpg>=0.30,<0.31              # SQLAlchemy async 的 PostgreSQL 驱动
+alembic>=1.14,<2.0               # 单一线性迁移历史；migrate 一次性任务执行
+
+# --- 沙箱控制面 ---
+docker>=7.1,<8.0                 # docker-py；仅 sandbox_manager 持有 socket（§1.2）
+
+# --- 内部 HTTP / LLM 网关 ---
+httpx>=0.28,<1.0                 # SM 内部 API 客户端、LLM provider 调用（唯一出口）
+
+# --- 认证 / 密码 ---
+PyJWT>=2.10,<3.0                 # HS256 JWT（claims: sub/role/exp/jti；§0.1）
+argon2-cffi>=23.1,<26.0          # Argon2id 口令哈希（§5.14）
+
+# --- 开发/测试依赖（仅开发机与 CI；运行时镜像可按此分区裁剪）---
+pytest>=8.3,<9.0                 # 单元/契约/集成测试
+pytest-asyncio>=0.24,<2.0        # async 测试（迁移/仓储/沙箱兜底）
+ruff>=0.8,<1.0                   # lint / format
+mypy>=1.13,<2.0                  # 静态类型检查
