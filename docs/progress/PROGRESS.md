@@ -2,6 +2,7 @@
 
 | 任务ID | 状态 | commit | 审计结果 | 遗留 BLOCKED/裁决 |
 |---|---|---|---|---|
-| T-000 | done | 53ffcdf…824a787（4 段入库，未推送：PAT 缺 workflow scope） | dev 12/0/16 exit 0；self-test 39/39 | 推送待 token 修复；R-004 v1.4 待执行 |
-| T-001 | preflight | - | - | W0 测试骨架：builder 步骤 A 进行中 |
-| T-002 | running | - | - | R-004 phase2 v1.4 + governance §8.8 回填：architect 进行中 |
+| T-000 | done | 53ffcdf…dac235d（本地 6 commit，未推送：PAT 缺 workflow scope） | dev 12/0/16 exit 0；self-test 39 单元 | 推送待 token 修复 |
+| T-001 | done | 待提交（backend 组） | dev 13/0/15 exit 0；7 passed；line 98.74%≥80%；C-27 48 依赖；reviewer 通过 | 无 |
+| T-002 | done | 待提交（docs+audit 组） | dev 13/0/15 exit 0；C-06 PASS(94 对)；G-01~G-09 全闭环 | C-04/07/08 待 W3 产物；§8.6 重算另立 audit 任务 |
+| W1 底座 | 待开工 | - | - | 下波任务包另起新会话（auth/ConfigService/repositories/events） |

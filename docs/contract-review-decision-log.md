@@ -520,11 +520,17 @@
 | R-001 | G-02 SANDBOX_LOST | 删除 phase2 §3.2 的 409 SANDBOX_LOST，保留 410；architect 核对 §5.6/§5.7/phase1 M-02/时序图有无依赖 409 语义，一并列入补丁草案 | 待 architect 补丁草案 → 用户审阅 → 写入 phase2 v1.3.2 |
 | R-002 | G-05 依赖锁定 | 全量 `==` 精确锁定（含传递依赖），Python 3.12 干净环境 pip freeze 生成；不引入 pip-tools/uv；requirements-dev 的 `-r` 写法先由 governance §3 明确是否允许（否则改内联）；CI Actions 固定官方 tag 对应 commit SHA（checkout v4=11d5960a326750d5838078e36cf38b85af677262、setup-python v5=a26af69be951a213d495a4c3e4e4022e16d87065，出处：GitHub API refs/tags），PR 描述附出处待用户复核；锁文件生成环境统一 Python 3.12，禁用 3.14 | SHA 已落 CI；锁文件与 governance §3 待 architect |
 | R-003 | G-08/G-09（C-06 9 条） | 不得为变绿改审计规则。先分两类：**(甲) 文档缺陷**（ApiError 嵌套形态、各处可空性不一致）——以 Pydantic 为唯一 schema 源（phase2 §1.3），architect 逐条对照 DDL/US 判定并出补丁草案；**(乙) 解析器等价规则**（datetime↔ISO-8601 UTC string、Any↔unknown、Literal 键 dict↔Record）——必须有 phase2 条文依据，成立后 audit-maintainer 在 audit/ 分支提交并附正反夹具，经用户批准合入 | 待 architect 分类与依据 |
-| R-004 | G-03 响应视图展开 | 提升为 W1 开工前必决。倾向：后端以显式 Pydantic 响应模型为准（extra=forbid），OpenAPI 产物由代码生成并提交，前端类型由其生成并锁定（生成工具按依赖申请流程单独报批）；architect 出方案草案并说明对 C-04/C-07/C-08 影响 | 待 architect 方案草案 |
+| R-004 | G-03 响应视图展开 | 提升为 W1 开工前必决。倾向：后端以显式 Pydantic 响应模型为准（extra=forbid），OpenAPI 产物由代码生成并提交，前端类型由其生成并锁定（生成工具按依赖申请流程单独报批）；architect 出方案草案并说明对 C-04/C-07/C-08 影响 | **已执行**：phase2 v1.4 已落盘（§3.5 补齐 59 个显式模型至 101 类 + §5.18 OpenAPI/前端类型锁定）；C-06 实测 PASS（94 对）；G-03 闭环 |
 | R-005 | G-04/G-07 | 并入 phase2 v1.3.2 补丁批次 | 待 architect |
 | R-006 | 流程-1 release 常红 | PR 与 main 使用 dev 模式；release 仅 tag 触发；governance 写明"演示前 release 门槛：所有 P0 项的 NI 清零" | CI 已改（tag 触发 release + SHA 固定）；governance 文本待 architect |
 | R-007 | 流程-2 提交拆分 | bootstrap 顺序 audit/ → docs/ → ops/；因分支保护未启用，由用户本地分三次提交推送，每次只含一类路径；主 Claude 提供提交清单与自检命令；分支保护配置完成后主 Claude 设计"负向验证"（错误前缀分支越界 PR 应被 path-guard 拦截） | 提交清单见主对话；负向验证待用户完成 §6.3 配置后执行 |
 | 流程-3 | 分支保护手动配置 | 由用户手动完成（governance §6.3 11 步），完成后回报 | 待用户 |
+| R-008 | T-001 Q2 迁移测试库隔离（会商缺口升级） | 方案 A：采纳 builder 方案立即执行（唯一临时库、随机后缀、`TEMPLATE template0`、finally DROP、只 DROP 本进程创建、凭据不进日志；`cyberlab_migrate` 不得授 CREATEDB），并已在 phase2 §2.4 增补第 10 条固化 | **已执行**：§2.4.10 已落盘（v1.4）；T-001 任务包已含该机制 |
+| R-009 | T-001 Q1 附随：90% 分域覆盖率门禁启用时点（W0 无 security/agents/domain 包） | 方案 A：W0 仅启用后端整体 line ≥80%；分域 90% 自 W1 对应包落地起按 governance §6.2 默认生效，不再单独审批 | **已执行**：governance §6.2 已写入启用时点条文 |
+| R-010 | T-001 执行链：pytest-cov 登记 / CI --cov 接线 | pytest-cov 为 D-01 已批准依赖：①phase2 §1.3 登记（已落盘 v1.4）；②audit 脚本 ALLOWED_DEPS/TRANSITIVE_ALLOW 登记 pytest-cov/coverage（已落盘，随本批 audit 变更）；③CI 覆盖率门禁由 `backend/pytest.ini` addopts 承载（builder 可写 backend/**），`.github/workflows` 无需改动，ops 无动作 | **已执行**：①②已落盘；③随 T-001 由 builder 实现 pytest.ini |
+| R-011 | DEP-001 greenlet（T-001 执行中发现的 R-002 锁缺口） | 方案 A：批准 greenlet==3.5.6（MIT，SQLAlchemy asyncio 必需传递依赖）入 `backend/requirements.txt`；audit-maintainer 在 TRANSITIVE_ALLOW 登记；不升版 phase2（传递依赖非选型）；B（同步驱动）与 C（CI 预装镜像）均违反 async engine 契约/锁完整性，否决 | **已执行**：审计白名单登记 + 锁行补齐；干净 3.12 容器复验 7 passed / 98.74%；C-27 48 依赖 PASS；DEP-001 关闭 |
+
+> **T-001 会商闭环与遗留项处置（2026-12-05 用户批准"以上全部确认"）**：Q1 关闭（覆盖率门禁随测试文件落地同步启用，不得延迟 W1）；Q2 升级裁决后按方案 A 执行（R-008）；遗留-1 自测计数口径按实测 39 单元（38 run_case + 1 全局断言）回填，不补第 39 个 run_case 夹具；遗留-2/3（C-04 WS/range 归一化、C-08 生成物顶层类型策略）确认 W3 生成器落地前以 `audit/*` PR 完成，不阻塞 W0/W1；遗留-4 §8.6 对象数 619→678 已加注，正式重算另立 audit 任务。
 
 > 裁决原文见主对话 2026-12-05；执行顺序约束：涉及契约的必须先出补丁草案（diff 形式）经用户审阅确认后才写入 phase2；写入之前不得据此写任何业务代码。
 
@@ -535,3 +541,5 @@
 > - 待 architect 落盘：phase2 v1.3.2（R-001/R-003 甲/R-005）与 governance v1.3（R-002/R-006/D6）。
 
 > **R 批次闭环确认（2026-12-05 晚）**：phase2 v1.3.2 已落盘（R-001 去重、R-003 甲类 6 条、R-005 参数名、§4.6 台账码注释）；governance v1.3 已落盘（R-002/R-006/D6/§8.6 计数）；audit 脚本 v2.2（乙类规则 + 39 自测夹具 + 传递依赖登记）；锁文件生成完成。**实测：`--self-test` 39/39 exit 0；`--mode dev` 12 PASS / 0 FAIL / 16 NI，exit 0**。C-06 按 D6 口径为 NI（G-03，待 R-004 补齐响应模型后转 PASS）；16 项 NI 均为骨架期待项。G-02/G-05/G-08/G-09 闭环；G-03 待 R-004；Actions SHA 待用户复核。
+
+> **R-004 闭环确认（2026-12-05 晚）**：architect 完成 R-004 方案设计但受工具限制无法写盘（300KB 文件仅 Write 无 Edit）；主 Claude 持既有授权（v1.3.2 先例）用 Edit 落盘：phase2 升 v1.4（§0.4 变更摘要、§3.5 新增 59 个显式模型合计 101 类、§3.5 尾注、§5.18 OpenAPI 生成与前端类型锁定、版本引用更新）、governance 升 v1.4（§3.3/§6.1/§6.2/§6.6/§8.3/§8.5/§8.6/§8.8/§9 回填）。**实测：`--self-test` exit 0（39 单元：38 run_case + 1 全局断言）；`--mode dev` 13 PASS / 0 FAIL / 15 NI，exit 0；C-06 PASS（94 对模型字段一致）**。G-03 闭环；C-04 待 W3 openapi.json、C-07 待 backend 模型、C-08 待 schema.gen.ts，三者仍 NI，不得宣称 PASS；release 门槛未达。防幻觉校验发现的 4 项遗留已经用户批准处置（见上"T-001 会商闭环与遗留项处置"）。

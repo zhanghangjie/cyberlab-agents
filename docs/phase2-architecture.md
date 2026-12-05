@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.3.2 · 2026-12-05 · 状态：契约补丁版**（R-001 错误码去重；R-003 契约字段对齐；R-005 版本引用与查询参数名统一） |
+| 文档版本 | **v1.4 · 2026-12-05 · 状态：契约固化版**（R-004 显式响应模型 + OpenAPI/前端类型锁定；R-001/R-003/R-005 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.3.2 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，契约部分固化于本文 v1.3.2） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.4 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，契约部分固化于本文 v1.4） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.3.2 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.4 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -48,6 +48,14 @@
 - §2.2 补强 terminal_tickets（S-08）：student_id 索引、consumed CHECK、列注释；system_config 增 key 格式 CHECK 与 updated_by 索引。
 - §3.8 核验 S-16 七个事件在 EventType 枚举与 payload 表中的字段级定义，并增 §3.8.1 固化核验表。
 - 文末追加 §7 阶段三开工前置检查表（DoR），P0/P1 全部 `[x] 已闭合`。
+
+### 0.4 v1.4 变更摘要（R-004）
+
+- 版本升 v1.4；§3.5 补齐全部响应视图 Pydantic 模型：§3.4 的 95 个 TS 接口除 `Page<T>` 泛型外全部有同名同字段 Pydantic 类，另增 §5.9.1 的 `PracticalBreakdown` 与六个分量组件类，合计 101 个契约类；C-06 预期由 NI（`VIEWS_NOT_EXPANDED(52)`）转 PASS（94 对）。
+- 显式响应模型为后端唯一 schema 源（`extra=forbid`）：OpenAPI 产物由代码生成并提交锁定（新增 §5.18）；前端类型以生成物锁定，§3.4 为人工可读参考；冲突以 §3.4/§3.5 为准。
+- 新增 §5.18“OpenAPI 生成与前端类型锁定”：生成器命令、排除规则、WS 扩展、CI 漂移检查与 C-04/C-07/C-08 语义。
+- §1.3 登记已批准 dev 依赖 pytest-cov（D-01）；§2.4 新增第 10 条“迁移契约测试库隔离”（R-008，2026-12-05 用户批准：唯一临时库 + finally DROP + 严禁对配置库 downgrade）。
+- §2 SQL、§3.3 路由表、§3.8 事件、§5.9 公式均未改动（R-004 不改变既有契约）。
 
 ---
 
@@ -157,6 +165,7 @@ flowchart TB
 | 容器 | Docker SDK（docker-py）· label · 平台侧代理 | 倾向 | 仅 sandbox_manager 持 socket；`RangeRuntime` 适配层；每会话网络 |
 | LLM | OpenAI-compatible · DeepSeek · provider 可插拔 | **已确认 Q-09** | `llm_gateway` 统一 `/v1/chat/completions`；mock 离线可演示 |
 | 鉴权 | JWT HS256 · 认证抽象预留 OIDC | **已确认 Q-12** | 8h 可配；无 refresh/黑名单；每请求 DB 回查 role/status；OIDC 仅字段预留 |
+| 测试 | pytest · pytest-asyncio · pytest-cov · ruff · mypy | 工程手段 | pytest-cov 为已批准 dev 依赖（D-01，2026-12-05）；覆盖率门槛见 governance §6.2；迁移契约测试库隔离见 §2.4.10 |
 | 安全 | DataSanitizer 红线 · Token 熔断 | **已确认 Q-13 / Q-09** | 网关强制中间件；10k 会话预算软/硬阈值；DB 最小权限 |
 | 部署 | docker-compose 单机；三网络 | **已确认** | platform / range_ctl / 每会话动态 internal 网络 |
 | 测试 | 契约测试 + 沙箱异常兜底优先 | 倾向 | Pydantic↔OpenAPI↔TS 契约审计；三件套 e2e；flag 文件注入验收 |
@@ -804,6 +813,7 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 7. 每个迁移提供 `downgrade`；数据删除迁移必须附备份步骤，默认不自动回滚。
 8. 契约测试在迁移后的空库校验 **25 张表**、全部索引、默认权重行与 system_config 关键键存在；表计数变更必须同步本节与审计脚本（D-02）。
 9. `system_config` 种子由 `0002_seed_system_config` 迁移执行，逐条 `INSERT ... ON CONFLICT DO NOTHING`；契约审计脚本校验 §2.3.2 全部 key 存在、类型正确、未被应用代码覆盖。
+10. 迁移契约测试库隔离（R-008，2026-12-05 用户批准）：测试从 `CYBERLAB_DATABASE_URL` 派生**唯一临时库**（随机后缀、`TEMPLATE template0` 空库，不得以配置库为模板复制数据），迁移与全部校验在该库执行，测试结束（含失败路径）`finally` DROP 本进程创建的库；**严禁对配置库执行 `downgrade`**（0001 downgrade 会 DROP 25 表，属数据删除迁移，默认不自动回滚）；downgrade 验证仅在临时库执行后再 DROP；`cyberlab_migrate` 为 NOCREATEDB（§2.6），不得为测试授 CREATEDB；含口令 DSN 不得写入日志/报告。
 
 ### 2.5 事务与并发约定
 
@@ -1492,8 +1502,9 @@ export interface EventView { event_id: string; seq: number; event_type: string; 
 ### 3.5 核心 Pydantic 模型（与 TS 同名同字段；文档内定义，不生成 .py）
 
 ```python
+from __future__ import annotations
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar, Generic, Annotated, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 class ContractModel(BaseModel):
@@ -1545,9 +1556,89 @@ class RemediationItem(ContractModel): action_code: str; target: str; description
 class EventView(ContractModel): event_id: str; seq: int; event_type: str; aggregate_type: str; aggregate_id: str; session_id: str | None; actor_id: str | None; visibility: Literal["student","teacher","admin"]; payload_json: dict[str, Any]; created_at: datetime
 class ApiErrorBody(ContractModel): code: str; message: str; details: dict[str, Any]; request_id: str
 class ApiError(ContractModel): error: ApiErrorBody
+
+# ---- R-004 v1.4：§3.4 全部视图的显式响应模型（extra=forbid，与 TS 同名同字段同可空性） ----
+T = TypeVar("T")
+
+Role = Literal["student","teacher","admin"]
+UserStatus = Literal["active","disabled"]
+SessionStatus = Literal["provisioning","active","completing","completed","aborted","failed"]
+SessionEndReason = Literal["student_end","give_up","heartbeat_timeout","ttl_expired","sandbox_failed","admin_reap"]
+SandboxState = Literal["provisioning","ready","running","stopping","destroyed","failed","orphaned"]
+TaskStatus = Literal["queued","running","succeeded","failed","cancelled"]
+ArtifactStatus = Literal["draft","checked","rejected","executed","exec_failed"]
+EvaluationStatus = Literal["auto_draft","missing_evidence","teacher_reviewed","confirmed","archived"]
+ReportStatus = Literal["draft","student_confirmed","teacher_reviewed","archived"]
+PolicyStage = Literal["pre","post"]
+PolicyDecision = Literal["block","mask","allow"]
+ReplyKind = Literal["answer","guiding_question","hint","refusal","degraded_template"]
+RevisionKind = Literal["initial_review","score_adjustment","re_review"]
+
+class Page(ContractModel, Generic[T]): items: list[T]; next_cursor: str | None
+class UserView(ContractModel): user_id: str; username: str; student_no: str | None; display_name: str; role: Role; email: str | None; status: UserStatus; auth_provider: Literal["local","oidc"]; must_change_password: bool; created_at: datetime; last_login_at: datetime | None
+class LoginResponse(ContractModel): access_token: str; token_type: Literal["bearer"]; expires_in: int; must_change_password: bool; user: UserView
+class ClassView(ContractModel): class_id: str; name: str; teacher_id: str; term: str | None; status: Literal["active","archived"]; created_at: datetime; updated_at: datetime | None
+class ClassMemberView(ContractModel): class_id: str; student_id: str; student_no: str | None; display_name: str; status: Literal["active","removed"]; joined_at: datetime; removed_at: datetime | None
+class AssignmentView(ContractModel): assignment_id: str; class_id: str; scenario_id: str; assigned_by: str; title: str | None; start_at: datetime | None; due_at: datetime | None; grading_deadline: datetime | None; max_attempts: int; weight_config_id: str | None; status: Literal["draft","active","closed"]; created_at: datetime
+class ScenarioView(ContractModel): scenario_id: str; code: str; name: str; kind: Literal["web_attack","log_analysis"]; version: int; status: Literal["draft","published","retired"]; public_spec: dict[str, Any]; target_skills: list[str] | None; image_ref: str | None; created_at: datetime; updated_at: datetime | None
+class StartSessionResponse(ContractModel): session: SessionView; sandbox: SandboxView | None; task: AgentTaskView | None; stream_url: str
+class SessionView(ContractModel): session_id: str; student_id: str; class_id: str; assignment_id: str; scenario_id: str; scenario_version: int; attempt_no: int; status: SessionStatus; end_reason: SessionEndReason | None; started_at: datetime | None; ended_at: datetime | None; last_heartbeat_at: datetime | None; score_summary: dict[str, Any] | None; created_at: datetime
+class SessionDetailView(ContractModel): session: SessionView; sandbox: SandboxView | None
+class FlagSubmitResponse(ContractModel): captured: bool; flag_id: str | None; captured_at: datetime | None; message: str
+class SandboxEndpoint(ContractModel): scheme: Literal["ws","http"]; host: str; port: int; path: str
+class SandboxView(ContractModel): sandbox_id: str; session_id: str; sandbox_kind: Literal["range","code_exec"]; student_id: str; scenario_id: str; state: SandboxState; container_id: str | None; image_ref: str; network_name: str; endpoint: SandboxEndpoint | None; lease_expires_at: datetime | None; last_heartbeat_at: datetime | None; started_at: datetime | None; destroyed_at: datetime | None; error_code: str | None; events_emitted: list[str]; created_at: datetime
+class SandboxProvisionResponse(ContractModel): sandbox: SandboxView; task: AgentTaskView
+class HeartbeatResponse(ContractModel): sandbox_id: str; state: SandboxState; lease_expires_at: datetime; server_time: datetime
+class TerminalTicket(ContractModel): sandbox_id: str; ticket: str; expires_in: int; ws_path: str
+class RangeSessionResponse(ContractModel): sandbox_id: str; range_path: str; expires_at: datetime; cookie_name: str
+class EvaluationRetryResponse(ContractModel): evaluation_id: str; task: AgentTaskView
+class LogEntry(ContractModel): ts: datetime; source_ip: str; method: str; path: str; status: int; ua: str; bytes: int
+class LogDatasetView(ContractModel): dataset_id: str; randomization_seed: str; variant: str; fields: list[str]; entries: list[LogEntry]; next_cursor: str | None
+class LogAnalysisSubmissionView(ContractModel): submission_id: str; session_id: str; sim_run_id: str; dataset_id: str; randomization_seed: str; version: int; suspicious_sources: list[SuspiciousSource]; timeline: list[TimelineEntry]; remediation: list[RemediationItem]; notes: str | None; submitted_at: datetime
+class MessageView(ContractModel): message_id: str; session_id: str; role: Literal["student","tutor","system"]; kind: Literal["normal","hint","refusal","degraded"]; content: str; hint_level: int | None; policy_event_id: str | None; created_at: datetime
+class TutorReply(ContractModel): message_id: str; reply_text: str; reply_kind: ReplyKind; hint_level_granted: int | None; cooldown_seconds: int; policy_event_id: str | None; llm_used: bool; degraded: bool; created_at: datetime
+class SimRunView(ContractModel): sim_run_id: str; session_id: str; scenario_id: str; status: Literal["running","won","lost","timeout","submitted"]; started_at: datetime; ended_at: datetime | None
+class SimStepView(ContractModel): step_id: str; sim_run_id: str; step_no: int; actor: Literal["student","npc"]; action_id: str; result_json: dict[str, Any] | None; score_delta: float | None; created_at: datetime
+class Alignment(ContractModel): matched_steps: int; deviated_steps: int; detour_steps: int; coverage_ratio: float; verdict: Literal["on_path","partial","off_path"]
+class SimActionResponse(ContractModel): step: SimStepView; alignment: Alignment; counterfactual: CounterfactualResult | None; narration_text: str; visible_to_student: bool; degraded: bool
+class CounterfactualResult(ContractModel): if_action_id: str; outcome: Literal["success","detected","blocked"]; score_delta: float
+class CounterfactualResponse(ContractModel): counterfactual: CounterfactualResult; narration_text: str; visible_to_student: bool; degraded: bool
+class StaticFinding(ContractModel): rule_id: str; severity: Literal["low","medium","high"]; line: int
+class StaticCheck(ContractModel): passed: bool; findings: list[StaticFinding]
+class ExecutionResult(ContractModel): exit_code: int | None; stdout: str; stderr: str; duration_ms: int; killed_reason: Literal["timeout","memory_limit","output_limit","policy"] | None
+class CodeArtifactView(ContractModel): artifact_id: str; session_id: str; artifact_status: ArtifactStatus; code_text: str; static_check: StaticCheck; execution_result: ExecutionResult | None; error_code: str | None; degraded: bool; created_at: datetime
+class CodeArtifactTaskResponse(ContractModel): artifact_id: str; task: AgentTaskView
+class ScoreSet(ContractModel): practical: float | None; innovation: float | None; teamwork: float | None; literacy: float | None
+class EvaluationView(ContractModel): evaluation_id: str; session_id: str; student_id: str; evaluator_teacher_id: str | None; scores: ScoreSet; process_penalty: float; weighted_total: float | None; weights_snapshot: WeightSet; comment_text: str; evidence_refs: list[str]; missing_evidence: list[str]; status: EvaluationStatus; version: int; created_at: datetime; confirmed_at: datetime | None; degraded: bool
+class ReportSection(ContractModel): heading: str; source_refs: list[str]
+class ReportView(ContractModel): report_id: str; session_id: str; evaluation_id: str; student_id: str; version: int; report_status: ReportStatus; markdown_text: str; sections: list[ReportSection]; student_notes: str | None; teacher_comment: str | None; missing_evidence: list[str]; degraded: bool; archived_at: datetime | None; created_at: datetime
+class ReportTaskResponse(ContractModel): report_id: str; task: AgentTaskView
+class ProfileDigest(ContractModel): level: Literal["novice","beginner","intermediate","advanced","expert"]; strong_skills: list[str]; weak_skills: list[str]
+class MasteryUpdate(ContractModel): skill_id: str; elo_before: float; elo_after: float; delta: float; hint_assisted: bool
+class Recommendation(ContractModel): scenario_id: str; reason_code: Literal["stretch_zone","weak_skill","review"]; score: float
+class ProfileView(ContractModel): student_id: str; profile_digest: ProfileDigest; mastery_updates: list[MasteryUpdate]; recommendations: list[Recommendation]; summary_text: str; degraded: bool; updated_at: datetime
+class AgentTaskView(ContractModel): task_id: str; status: TaskStatus; attempts: int; result: dict[str, Any] | None; error_code: str | None; started_at: datetime | None; finished_at: datetime | None
+class WeightConfigView(ContractModel): weight_config_id: str; scope: Literal["global","class"]; class_id: str | None; config_json: WeightSet; version: int; is_active: bool; effective_from: datetime | None; created_at: datetime
+class QuotaConfig(ContractModel): max_range_per_student: int; max_code_exec_per_student: int; max_host_sandboxes: int; max_active_sessions_per_student: int; cpu_cores: float; memory_mb: int; pids_limit: int; lease_ttl_seconds: int; lease_max_seconds: int; start_timeout_seconds: int; heartbeat_grace_seconds: int
+class SystemConfigEntryView(ContractModel): config_key: str; config_json: Any; effect_scope: Literal["snapshot","immediate","next_renew"]; updated_by: str | None; updated_at: datetime
+class PolicyEventView(ContractModel): policy_event_id: str; session_id: str | None; student_id: str; stage: PolicyStage; rule_id: str; decision: PolicyDecision; input_digest: str; detail_json: dict[str, Any]; created_at: datetime
+class MasteryCell(ContractModel): student_id: str; skill_id: str; elo: float; level: str
+class MasteryHeatmapView(ContractModel): class_id: str; cells: list[MasteryCell]
+class ClassDashboardView(ContractModel): class_id: str; student_count: int; active_sessions: int; provisioning_sessions: int; completed_sessions: int; sandbox_ready: int; sandbox_running: int; average_score: float | None; mastery_heatmap: list[MasteryCell]; policy_block_count: int; updated_at: datetime
+class UserCreatedResponse(ContractModel): user: UserView; initial_password: str | None
+
+# ---- §5.9.1 实战分输出模型（Pydantic/TS 同名同字段） ----
+class PracticalFlagComponent(ContractModel): name: Literal["flag"]; score: float; weight: float; available: bool; captured_flag_ids: list[str]; captured_weight: float; total_weight: float
+class PracticalAlignmentComponent(ContractModel): name: Literal["alignment"]; score: float; weight: float; available: bool; coverage_ratio: float
+class PracticalEngagementComponent(ContractModel): name: Literal["engagement"]; score: float; weight: float; available: bool; artifact_score: float; dialogue_score: float; executed_count: int; checked_count: int; dialogue_count: int
+class PracticalLogSuspiciousSourceComponent(ContractModel): name: Literal["suspicious_source"]; score: float; weight: float; available: bool; precision: float; recall: float; f1: float; tp: int; fp: int; fn: int
+class PracticalTimelineComponent(ContractModel): name: Literal["timeline"]; score: float; weight: float; available: bool; matched: int; truth_total: int; tolerance_seconds: int
+class PracticalRemediationComponent(ContractModel): name: Literal["remediation"]; score: float; weight: float; available: bool; matched: int; truth_total: int
+PracticalComponent = Annotated[Union[PracticalFlagComponent, PracticalAlignmentComponent, PracticalEngagementComponent, PracticalLogSuspiciousSourceComponent, PracticalTimelineComponent, PracticalRemediationComponent], Field(discriminator="name")]
+class PracticalBreakdown(ContractModel): formula_version: Literal["v1"]; kind: Literal["web_attack","log_analysis"]; components: list[PracticalComponent]; weights_used: dict[str, float]; available_weight_sum: float; practical_score: float | None; missing_items: list[str]
 ```
 
-响应视图（`UserView/ClassView/SessionView/SandboxView/EvaluationView/ReportView/ProfileView` 等）的 Pydantic 模型与 §3.4 TS 同名、同字段、同可空性，由契约审计脚本逐字段比对；`StartSessionResponse/LogAnalysisSubmissionView/EvaluationRetryResponse/RangeSessionResponse` 为本版新增，必须同时存在于 TS 与 Pydantic。
+R-004（v1.4）：§3.4 全部 94 个非泛型接口与 §5.9.1 `PracticalBreakdown` 均有同名、同字段、同可空性的 Pydantic 类（C-06 比对 94 对）；实现注意：`Page` 为泛型（`Generic[T]`）；`PracticalComponent` 为判别联合**类型别名**（`Annotated[Union[...], Field(discriminator="name")]`），不设同名类；builder 落码时跨类引用按依赖顺序定义，或对后向引用调用 `model_rebuild()`。
 
 ### 3.6 M-01~M-08 逐字段对齐校验
 
@@ -2611,6 +2702,14 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 任一条失败：镜像不得发布；SM 在 provision 阶段将健康检查判失败并按 §5.7 清理容器/网络。验收脚本本身不得把 flag 输出写入 CI 日志。
 
+### 5.18 OpenAPI 生成与前端类型锁定（R-004）
+
+1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.4"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
+4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
+5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
+
 ---
 
 ## 6. 架构冲突与待确认问题
@@ -2774,4 +2873,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.3.2（S-01~S-18 与 R-001~R-006 已固化）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.4（S-01~S-18 与 R-001~R-006 已固化）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
