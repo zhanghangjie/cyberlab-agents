@@ -18,7 +18,7 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 4. `docs/phase1-requirements.md`——仅追溯（US-编号核验）；
 5. `docs/contract-review-decision-log.md`——仅裁决记录；未拍板"推荐"不得进代码。
 
-开始任何任务前必须通读 governance 与 phase2 全文。
+开始任何任务前必须通读 governance §0–§2、§4–§7，以及任务包指定的 phase2 章节（用 Grep/行号区间按需读取，不要求全文）。
 
 # 文件修改权限（governance §1，G-01 已闭环）
 
