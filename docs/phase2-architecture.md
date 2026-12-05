@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.3.1 · 2026-12-05 · 状态：契约固化版**（v1.3 基础上统一健康探针为 `/healthz` 并在 §3.3 登记） |
+| 文档版本 | **v1.3.2 · 2026-12-05 · 状态：契约补丁版**（R-001 错误码去重；R-003 契约字段对齐；R-005 版本引用与查询参数名统一） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.0（D-03 修订后：头部基线已指向 brief v0.2；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.3 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（2026-12-04 用户逐条拍板；S-01~S-18 于 2026-12-04 全部拍板并固化于本文 v1.3） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.3.2 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，契约部分固化于本文 v1.3.2） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.3 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.3.2 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -1178,7 +1178,7 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 | 403 | `FORBIDDEN` / `NOT_CLASS_MEMBER` / `NOT_RESOURCE_OWNER` / `USER_DISABLED` / `PASSWORD_CHANGE_REQUIRED` / `RANGE_COOKIE_INVALID` / `BLACKBOARD_WRITE_DENIED` | 越权/禁用/未改初始密码/Cookie 无效/黑板越权 |
 | 404 | `NOT_FOUND` / `SANDBOX_NOT_FOUND` | 资源不存在 |
 | 405 | `METHOD_NOT_ALLOWED` | `/range` 非 GET/POST/PUT/DELETE |
-| 409 | `CONFLICT` / `IDEMPOTENCY_CONFLICT` / `ATTEMPT_CONFLICT` / `SESSION_NOT_ACTIVE` / `SANDBOX_NOT_READY` / `SANDBOX_DESTROYED` / `SANDBOX_FAILED` / `SANDBOX_ORPHANED` / `SANDBOX_LOST` / `HINT_EXHAUSTED` / `SIM_RUN_FINISHED` / `EVALUATION_VERSION_CONFLICT` / `EVALUATION_LOCKED` / `EVALUATION_IN_PROGRESS` / `RE_REVIEW_LIMIT_EXCEEDED` / `REPORT_NOT_CONFIRMED` / `REPORT_LOCKED` / `BLACKBOARD_VERSION_CONFLICT` / `USER_EXISTS` / `DUPLICATE_STUDENT_NO` | 状态/并发/唯一性冲突 |
+| 409 | `CONFLICT` / `IDEMPOTENCY_CONFLICT` / `ATTEMPT_CONFLICT` / `SESSION_NOT_ACTIVE` / `SANDBOX_NOT_READY` / `SANDBOX_DESTROYED` / `SANDBOX_FAILED` / `SANDBOX_ORPHANED` / `HINT_EXHAUSTED` / `SIM_RUN_FINISHED` / `EVALUATION_VERSION_CONFLICT` / `EVALUATION_LOCKED` / `EVALUATION_IN_PROGRESS` / `RE_REVIEW_LIMIT_EXCEEDED` / `REPORT_NOT_CONFIRMED` / `REPORT_LOCKED` / `BLACKBOARD_VERSION_CONFLICT` / `USER_EXISTS` / `DUPLICATE_STUDENT_NO` | 状态/并发/唯一性冲突 |
 | 410 | `SANDBOX_LOST` | 容器丢失（重建入口） |
 | 422 | `POLICY_BLOCKED` / `INVALID_ACTION` / `SCENARIO_NOT_ASSIGNED` / `SCENARIO_KIND_MISMATCH` / `PURPOSE_NOT_ALLOWED` / `ASSIGNMENT_MISMATCH` / `CSV_IMPORT_FAILED` | 业务拒绝 |
 | 429 | `RATE_LIMITED` / `HINT_COOLDOWN` / `QUOTA_EXCEEDED` / `TOKEN_BUDGET_EXCEEDED` | 限流/配额/预算；`Retry-After` 必需 |
@@ -1351,20 +1351,20 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 | 接口 | 查询参数（字段/类型/默认值） | 可组合性 / 说明 |
 |---|---|---|
 | `GET /classes` | `status`：`active\|archived`，默认全部；`role_view`：`teacher\|student`，默认按角色 | 与分页组合；学生仅返回在班班级 |
-| `GET /classes/{id}/members` | `status`：`active\|removed`，默认 `active`；`q`：string，按学号/姓名模糊 | 与分页组合 |
-| `GET /classes/{id}/assignments` | `status`：`draft\|active\|closed`，默认全部；`scenario_id`：string 可选 | 与分页组合 |
-| `GET /classes/{id}/evaluations` | `status`：`auto_draft\|missing_evidence\|teacher_reviewed\|confirmed\|archived`；`student_id`；`from`/`to`（ISO 时间） | 多条件 AND |
-| `GET /classes/{id}/policy-events` | `student_id`；`stage`：`pre\|post`；`decision`：`block\|mask\|allow`；`rule_id`；`from`/`to` | 多条件 AND；仅本班 |
-| `GET /classes/{id}/grades.csv` | `from`/`to`；`assignment_id`；`status` | 导出按 session 逐行（C-06） |
+| `GET /classes/{class_id}/members` | `status`：`active\|removed`，默认 `active`；`q`：string，按学号/姓名模糊 | 与分页组合 |
+| `GET /classes/{class_id}/assignments` | `status`：`draft\|active\|closed`，默认全部；`scenario_id`：string 可选 | 与分页组合 |
+| `GET /classes/{class_id}/evaluations` | `status`：`auto_draft\|missing_evidence\|teacher_reviewed\|confirmed\|archived`；`student_id`；`from`/`to`（ISO 时间） | 多条件 AND |
+| `GET /classes/{class_id}/policy-events` | `student_id`；`stage`：`pre\|post`；`decision`：`block\|mask\|allow`；`rule_id`；`from`/`to` | 多条件 AND；仅本班 |
+| `GET /classes/{class_id}/grades.csv` | `from`/`to`；`assignment_id`；`status` | 导出按 session 逐行（C-06） |
 | `GET /scenarios` | `kind`：`web_attack\|log_analysis`；`status`（管理员）；`q` | 学生仅 published 且已布置 |
 | `GET /sessions` | `student_id`（教师必填/学生忽略）；`class_id`；`assignment_id`；`status`；`from`/`to` | 教师限本班；管理员全量 |
-| `GET /sessions/{id}/messages` | `after_seq`：int；`kind`：`normal\|hint\|refusal\|degraded` | 按时间升序；与分页组合 |
-| `GET /sessions/{id}/code-artifacts` | `status`：`draft\|checked\|rejected\|executed\|exec_failed` | 按创建时间倒序 |
+| `GET /sessions/{session_id}/messages` | `after_seq`：int；`kind`：`normal\|hint\|refusal\|degraded` | 按时间升序；与分页组合 |
+| `GET /sessions/{session_id}/code-artifacts` | `status`：`draft\|checked\|rejected\|executed\|exec_failed` | 按创建时间倒序 |
 | `GET /reports` | `class_id`；`student_id`；`status`；`session_id`；`from`/`to` | 教师限本班 |
 | `GET /admin/users` | `role`；`status`；`q`（用户名/学号/姓名） | 管理员 |
 | `GET /admin/sandboxes` | `state`；`student_id`；`session_id`；`kind`：`range\|code_exec` | 管理员 |
 | `GET /events` | `session_id`；`after_seq`（int，默认 0）；`event_type`；`visibility` | 可见性强制过滤；与学生 SSE 同源 |
-| `GET /sessions/{id}/log-analysis/dataset` | `cursor`；`limit`（日志条目分页，默认 200，最大 500） | 仅 log_analysis 会话 |
+| `GET /sessions/{session_id}/log-analysis/dataset` | `cursor`；`limit`（日志条目分页，默认 200，最大 500） | 仅 log_analysis 会话 |
 
 ### 3.4 核心 TypeScript 契约（前端唯一来源，含 A-09 补齐）
 
@@ -1383,7 +1383,8 @@ export type PolicyDecision = 'block' | 'mask' | 'allow';
 export type ReplyKind = 'answer' | 'guiding_question' | 'hint' | 'refusal' | 'degraded_template';
 export type RevisionKind = 'initial_review' | 'score_adjustment' | 're_review';
 export interface Page<T> { items: T[]; next_cursor: string | null; }
-export interface ApiError { error: { code: string; message: string; details: Record<string, unknown>; request_id: string; }; }
+export interface ApiErrorBody { code: string; message: string; details: Record<string, unknown>; request_id: string; }
+export interface ApiError { error: ApiErrorBody; }
 
 export interface UserView { user_id: string; username: string; student_no: string | null; display_name: string; role: Role; email: string | null; status: UserStatus; auth_provider: 'local' | 'oidc'; must_change_password: boolean; created_at: string; last_login_at: string | null; }
 export interface LoginRequest { username: string; password: string; }
@@ -1399,7 +1400,7 @@ export interface MemberAddRequest { student_ids: string[]; }
 export interface MemberImportRowResult { row_no: number; student_no: string; username: string | null; status: 'created' | 'added' | 'skipped' | 'failed'; code: string | null; message: string | null; initial_password: string | null; }
 export interface MemberImportResponse { total_rows: number; created: number; added: number; skipped: number; failed: number; rows: MemberImportRowResult[]; }
 export interface AssignmentView { assignment_id: string; class_id: string; scenario_id: string; assigned_by: string; title: string | null; start_at: string | null; due_at: string | null; grading_deadline: string | null; max_attempts: number; weight_config_id: string | null; status: 'draft' | 'active' | 'closed'; created_at: string; }
-export interface AssignmentCreateRequest { scenario_id: string; title: string | null; start_at: string | null; due_at: string | null; grading_deadline: string | null; max_attempts: number; }
+export interface AssignmentCreateRequest { scenario_id: string; title: string | null; start_at: string | null; due_at: string | null; grading_deadline: string | null; max_attempts?: number; }
 export interface AssignmentPatchRequest { title?: string | null; start_at?: string | null; due_at?: string | null; grading_deadline?: string | null; max_attempts?: number; status?: 'draft' | 'active' | 'closed'; }
 export interface ScenarioView { scenario_id: string; code: string; name: string; kind: 'web_attack' | 'log_analysis'; version: number; status: 'draft' | 'published' | 'retired'; public_spec: Record<string, unknown>; target_skills: string[] | null; image_ref: string | null; created_at: string; updated_at: string | null; }
 export interface ScenarioCreateRequest { code: string; name: string; kind: 'web_attack' | 'log_analysis'; version: number; spec_json: Record<string, unknown>; image_ref: string | null; target_skills: string[] | null; }
@@ -1445,7 +1446,7 @@ export interface CounterfactualRequest { counterfactual_action_id: string; }
 export interface CounterfactualResult { if_action_id: string; outcome: 'success' | 'detected' | 'blocked'; score_delta: number; }
 export interface CounterfactualResponse { counterfactual: CounterfactualResult; narration_text: string; visible_to_student: boolean; degraded: boolean; }
 
-export interface ExecutionSpec { requested: boolean; stdin: string | null; timeout_seconds: number; }
+export interface ExecutionSpec { requested?: boolean; stdin: string | null; timeout_seconds?: number; }
 export interface CodeArtifactCreateRequest { purpose: 'log_parse' | 'detection_rule' | 'hardening_config' | 'sim_helper' | 'analysis_script'; instruction: string; language: 'python' | 'bash' | 'yaml'; parent_artifact_id: string | null; execution: ExecutionSpec; }
 export interface StaticFinding { rule_id: string; severity: 'low' | 'medium' | 'high'; line: number; }
 export interface StaticCheck { passed: boolean; findings: StaticFinding[]; }
@@ -1456,8 +1457,9 @@ export interface CodeArtifactTaskResponse { artifact_id: string; task: AgentTask
 export interface ScoreSet { practical: number | null; innovation: number | null; teamwork: number | null; literacy: number | null; }
 export interface WeightSet { practical: number; innovation: number; teamwork: number; literacy: number; }
 export interface EvaluationView { evaluation_id: string; session_id: string; student_id: string; evaluator_teacher_id: string | null; scores: ScoreSet; process_penalty: number; weighted_total: number | null; weights_snapshot: WeightSet; comment_text: string; evidence_refs: string[]; missing_evidence: string[]; status: EvaluationStatus; version: number; created_at: string; confirmed_at: string | null; degraded: boolean; }
-export interface TeacherReviewRequest { manual_scores: { innovation: number; teamwork: number; literacy: number; }; practical_score: number | null; comment_text: string; expected_version: number; }
-export interface ReReviewRequest { manual_scores: { innovation: number; teamwork: number; literacy: number; }; practical_score: number | null; comment_text: string; reason: string; expected_version: number; }
+export interface ManualScores { innovation: number; teamwork: number; literacy: number; }
+export interface TeacherReviewRequest { manual_scores: ManualScores; practical_score: number | null; comment_text: string; expected_version: number; }
+export interface ReReviewRequest { manual_scores: ManualScores; practical_score: number | null; comment_text: string; reason: string; expected_version: number; }
 
 export interface ReportSection { heading: string; source_refs: string[]; }
 export interface ReportView { report_id: string; session_id: string; evaluation_id: string; student_id: string; version: number; report_status: ReportStatus; markdown_text: string; sections: ReportSection[]; student_notes: string | null; teacher_comment: string | null; missing_evidence: string[]; degraded: boolean; archived_at: string | null; created_at: string; }
@@ -1521,7 +1523,12 @@ class SimActionRequest(ContractModel): action_id: str; client_seq: int = Field(g
 class CounterfactualRequest(ContractModel): counterfactual_action_id: str
 class ExecutionSpec(ContractModel): requested: bool = False; stdin: str | None = Field(default=None, max_length=65536); timeout_seconds: int = Field(default=10, ge=1, le=30)
 class CodeArtifactCreateRequest(ContractModel): purpose: Literal["log_parse","detection_rule","hardening_config","sim_helper","analysis_script"]; instruction: str = Field(min_length=1, max_length=4000); language: Literal["python","bash","yaml"]; parent_artifact_id: str | None = None; execution: ExecutionSpec
-class TeacherReviewRequest(ContractModel): manual_scores: dict[Literal["innovation","teamwork","literacy"], float]; practical_score: float | None = Field(default=None, ge=0, le=100); comment_text: str = Field(min_length=1, max_length=2000); expected_version: int = Field(ge=1)
+class ManualScores(ContractModel):
+    innovation: float = Field(ge=0, le=100)
+    teamwork: float = Field(ge=0, le=100)
+    literacy: float = Field(ge=0, le=100)
+
+class TeacherReviewRequest(ContractModel): manual_scores: ManualScores; practical_score: float | None = Field(default=None, ge=0, le=100); comment_text: str = Field(min_length=1, max_length=2000); expected_version: int = Field(ge=1)
 class ReReviewRequest(TeacherReviewRequest): reason: str = Field(min_length=1, max_length=500)
 class ReportGenerateRequest(ContractModel): student_notes: str | None = Field(default=None, max_length=10000)
 class ReportPatchRequest(ContractModel): student_notes: str = Field(max_length=10000)
@@ -2144,6 +2151,8 @@ sequenceDiagram
   D->>E: system.reconciled(含 orphan_networks_reclaimed)
 ```
 
+> 注：§4.6 的 `error_code=SANDBOX_NOT_FOUND` 是 `sandbox_sessions.error_code` 内部台账码（对账发现 DB 活跃但容器缺失时记录），**不映射 HTTP 404**；HTTP 侧 `404 SANDBOX_NOT_FOUND`（§3.2）指 API 查询不到沙箱资源，两者语义不同、不得混用（R-001 批次加注）。
+
 ### 4.7 日志分析提交与评估（A-07）
 
 ```mermaid
@@ -2765,4 +2774,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.3（S-01~S-18 已拍板固化 + DoR）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.3.2（S-01~S-18 与 R-001~R-006 已固化）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
