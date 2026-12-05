@@ -1,6 +1,6 @@
-"""CyberLab API 极简入口（本批仅提供 /health；模块名按 phase2 §1.5 契约）。
+"""CyberLab API 极简入口（本批仅提供 /healthz；模块名按 phase2 §1.5 契约）。
 
-本模块不连接数据库即可启动；/health 每次以 SELECT 1 探测 DB 状态。
+本模块不连接数据库即可启动；/healthz 每次以 SELECT 1 探测 DB 状态。
 """
 from __future__ import annotations
 
@@ -32,9 +32,9 @@ async def _probe_db() -> None:
         await connection.execute(text("SELECT 1"))
 
 
-@app.get("/health")
-async def health() -> dict[str, object]:
-    """存活探针：进程存活即 ok=true；db 字段独立反映数据库可达性。"""
+@app.get("/healthz")
+async def healthz() -> dict[str, object]:
+    """存活探针（phase2 §1.2 统一命名）：进程存活即 ok=true；db 字段独立反映数据库可达性。"""
     db_status = "down"
     try:
         await asyncio.wait_for(_probe_db(), timeout=2.0)

@@ -4,7 +4,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.3 · 2026-12-04 · 状态：契约固化版**（S-01~S-18 已拍板固化 + 阶段三 DoR 追加；`docs/contract-review-decision-log.md` 全部“待 v1.2”决议已落地） |
+| 文档版本 | **v1.3.1 · 2026-12-05 · 状态：契约固化版**（v1.3 基础上统一健康探针为 `/healthz` 并在 §3.3 登记） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
 | 需求收敛基线 | `docs/phase1-requirements.md` v1.0（D-03 修订后：头部基线已指向 brief v0.2；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.3 为准） |
 | 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（2026-12-04 用户逐条拍板；S-01~S-18 于 2026-12-04 全部拍板并固化于本文 v1.3） |
@@ -1335,6 +1335,14 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 | GET | `/events/stream` | 登录；scope 校验 | `scope_type`、`scope_id`、`Last-Event-ID` → SSE | 400, 401, 403 | US-002, US-012, brief §2.2 |
 | GET | `/events` | 登录 | 查询 → `Page<EventView>` | 401, 403 | US-009, US-012, C-11 |
 | WS | `/ws/sandboxes/{sandbox_id}/terminal` | 一次性票据 | `ticket` 查询参数 → WS 帧 | 4401, 4403, 4409, 4410, 4411 | US-003, B-03 |
+
+#### platform
+
+| Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
+|---|---|---|---|---|---|
+| GET | `/healthz` | 公开 | 无 → `{"ok": true, "db": "up"\|"down"}` | — | §1.2 |
+
+> `/healthz` 为基础设施探针，位于 `/api/v1` 前缀之外（§1.2 健康检查约定；2026-12-05 统一命名并登记，审查发现 6 闭环）。
 
 ### 3.3.1 列表接口查询参数（C-11）
 
@@ -2687,6 +2695,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 8. `evaluations.evidence_refs` DB 对象结构与 API `evidence_refs[]` 不一致 → 明确 DB 存对象、API 展平 `event_ids`、`missing_evidence` 取 `missing_items`；不改列类型。
 9. `system_config.updated_by` 外键缺索引 → 补 `ix_system_config_updated_by`。
 10. `session.activated` 等 7 事件已存在，无需补；仅补 §3.8.1 核验表，避免"只在枚举不在 payload"的误判。
+11. 代码入口健康探针曾用 `/health`（与 §1.2 的 `/healthz` 不一致，审查发现 6）→ 2026-12-05 统一为 `/healthz` 并在 §3.3 登记 platform 路由组。
 
 ---
 
