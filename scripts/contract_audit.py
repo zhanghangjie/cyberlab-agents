@@ -69,7 +69,7 @@ REQUIRED_SEED_KEYS = [
 ALLOWED_DEPS = {
     "fastapi", "uvicorn", "websockets", "pydantic", "sqlalchemy", "asyncpg", "alembic",
     "docker", "httpx", "pyjwt", "argon2-cffi", "python-multipart",
-    "pytest", "pytest-asyncio", "ruff", "mypy",
+    "pytest", "pytest-asyncio", "pytest-cov", "ruff", "mypy",
 }
 FORBIDDEN_DEPS = {"redis", "celery", "langchain", "langgraph"}
 
@@ -82,6 +82,10 @@ TRANSITIVE_ALLOW = {
     "typing-inspection", "typing-extensions", "urllib3",
     "pygments", "ast-serialize", "iniconfig", "librt", "mypy-extensions", "packaging",
     "pathspec", "pluggy",
+    # D-01（2026-12-05 用户批准）：pytest-cov 的传递依赖
+    "coverage",
+    # DEP-001（2026-12-05 用户批准方案 A）：SQLAlchemy asyncio 必需的运行时传递依赖
+    "greenlet",
 }
 
 
