@@ -1,0 +1,176 @@
+name: governance-gates
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  path-guard:
+    name: path-guard
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Path guard by source branch prefix (governance §1.4)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="origin/$GITHUB_BASE_REF"
+          BRANCH="${GITHUB_HEAD_REF:-}"
+          git fetch origin "$GITHUB_BASE_REF" --depth=1 >/dev/null 2>&1 || true
+          CHANGED=$(git diff --name-only "$BASE"...HEAD)
+          echo "branch=$BRANCH"
+          echo "$CHANGED"
+          for f in $CHANGED; do
+            case "$f" in
+              backend/*|frontend/*|tests/unit/*|tests/integration/*|tests/e2e/*)
+                ;;  # 业务代码：任何功能分支可改（builder 范围）
+              docs/*)
+                if ! [[ "$BRANCH" =~ ^(architect|docs)/ ]]; then
+                  echo "::error file=$f::docs/ 仅允许 architect|docs 前缀分支修改"
+                  exit 1
+                fi
+                ;;
+              scripts/*|tests/contract/*|tests/fixtures/golden/*)
+                if ! [[ "$BRANCH" =~ ^(audit)/ ]]; then
+                  echo "::error file=$f::审计脚本与金样仅允许 audit/ 前缀分支修改（§1.6.2）"
+                  exit 1
+                fi
+                ;;
+              .github/*|.claude/*|docker/*|config/*|tests/acceptance/*)
+                if ! [[ "$BRANCH" =~ ^(ops)/ ]]; then
+                  echo "::error file=$f::受控资产仅允许 ops/ 前缀分支修改（§1.6.3）"
+                  exit 1
+                fi
+                ;;
+              *)
+                ;;
+            esac
+          done
+
+  audit-self-test:
+    name: audit-self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Use base-branch script on PR (governance §6.4)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git show "origin/$GITHUB_BASE_REF:scripts/contract_audit.py" > /tmp/contract_audit_base.py
+          sha256sum /tmp/contract_audit_base.py
+          python /tmp/contract_audit_base.py --self-test
+      - name: Self-test HEAD script (audit PR 自身验证)
+        if: github.event_name == 'pull_request'
+        run: python scripts/contract_audit.py --self-test
+      - name: Self-test on main
+        if: github.event_name != 'pull_request'
+        run: python scripts/contract_audit.py --self-test
+
+  contract-audit:
+    name: contract-audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Audit with base-branch script (PR, dev mode)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git show "origin/$GITHUB_BASE_REF:scripts/contract_audit.py" > /tmp/contract_audit_base.py
+          mkdir -p artifacts
+          sha256sum /tmp/contract_audit_base.py | tee artifacts/audit-script.sha256
+          python /tmp/contract_audit_base.py --root "$GITHUB_WORKSPACE" --mode dev
+      - name: Audit on main push (dev mode, R-006)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python scripts/contract_audit.py --root "$GITHUB_WORKSPACE" --mode dev
+      - name: Audit on tag (release mode, R-006)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        run: python scripts/contract_audit.py --root "$GITHUB_WORKSPACE" --mode release
+
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Scan with base-branch script (PR)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git show "origin/$GITHUB_BASE_REF:scripts/contract_audit.py" > /tmp/contract_audit_base.py
+          python /tmp/contract_audit_base.py --root "$GITHUB_WORKSPACE" --mode dev --check C-25
+      - name: Scan on main
+        if: github.event_name != 'pull_request'
+        run: python scripts/contract_audit.py --root "$GITHUB_WORKSPACE" --mode dev --check C-25
+
+  backend-tests:
+    name: backend-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Run backend tests (governance §6.2；骨架期无测试时输出 NOTICE 不视为通过，计为待补)
+        shell: bash
+        run: |
+          if [ -d backend/tests ] && find backend/tests \( -name 'test_*.py' -o -name '*_test.py' \) | grep -q .; then
+            pip install -q -r backend/requirements-dev.txt
+            python -m pytest backend/tests -q
+          else
+            echo "::warning::backend/tests 尚无测试文件（治理 §6.2 门槛未达成，骨架期允许，集成前必须闭合）"
+          fi
+
+  frontend-tests:
+    name: frontend-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Run frontend tests/build (governance §6.2；骨架期无前端时输出 NOTICE)
+        shell: bash
+        run: |
+          if [ -f frontend/package.json ]; then
+            cd frontend && npm ci && npm run lint --if-present && npm test -- --run && npm run build
+          else
+            echo "::warning::frontend/ 尚未创建（治理 §6.2 门槛未达成，骨架期允许，集成前必须闭合）"
+          fi
+
+  import-boundary:
+    name: import-boundary
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: AST import boundary with base-branch script (PR)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git show "origin/$GITHUB_BASE_REF:scripts/contract_audit.py" > /tmp/contract_audit_base.py
+          python /tmp/contract_audit_base.py --root "$GITHUB_WORKSPACE" --mode dev --check C-26
+      - name: AST import boundary check (C-26)
+        if: github.event_name != 'pull_request'
+        run: python scripts/contract_audit.py --root "$GITHUB_WORKSPACE" --mode dev --check C-26

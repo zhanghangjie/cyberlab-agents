@@ -1,0 +1,13 @@
+# 治理 §1.4/§6.3：受保护路径必须由对应 owner 审查
+# 单一维护者（zhanghangjie）场景下的补偿控制见 governance §6.3 第 11 条。
+/docs/                                @zhanghangjie
+/scripts/                              @zhanghangjie
+/.github/                              @zhanghangjie
+/.claude/                              @zhanghangjie
+/docker/                               @zhanghangjie
+/config/                               @zhanghangjie
+/tests/contract/                       @zhanghangjie
+/tests/fixtures/golden/                @zhanghangjie
+/tests/acceptance/                     @zhanghangjie
+/backend/                              @zhanghangjie
+/frontend/                             @zhanghangjie

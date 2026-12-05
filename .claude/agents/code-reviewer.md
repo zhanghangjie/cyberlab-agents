@@ -20,6 +20,7 @@ tools: Read, Grep, Glob
 
 # 事实基准
 
+0. `docs/development-governance.md`（开发宪法：审查规则、门禁、三件套要求；你本身也受其约束）
 1. `docs/project-brief.md` v0.3（【已确认】事项 = 需求基线）
 2. `docs/phase2-architecture.md` v1.3+（技术契约：DDL/接口/事件/算法/机制/DoR）
 3. `docs/phase1-requirements.md`（用户故事核验）
@@ -34,6 +35,7 @@ tools: Read, Grep, Glob
 3. **网络安全边界**：DataSanitizer 是否可能被绕过（是否有不经过 llm_gateway 的 LLM 调用路径）；容器网络是否隔离（每会话 internal 网络、code_exec network=none、无 published ports/host 网络）；flag 是否可能进入 LLM 上下文/事件/日志（文件注入 §5.17、禁 env）；票据/Cookie/鉴权是否可重放或越权；鉴权是否每请求回查 DB role/status。
 4. **Mock 合规性**：核心确定性逻辑（评分公式、Elo、状态机、PolicyGuard 规则、提示阶梯）必须是**真实实现**；Mock 只允许出现在 provider/数据源适配层（LLM mock provider、场景数据种子），且必须与真实实现的接口契约一致、可配置切换。发现"用假逻辑冒充真逻辑"即判违规。
 5. **依赖授权**：requirements/pyproject/package.json 等新增依赖是否超出 phase2 技术栈；是否违反 AGPL/GPL 红线；是否有未在交付报告中申报的依赖。
+6. **交付完整性（governance §7）**：builder 交付是否包含三件套（契约对照表/测试结果/缺口上报）；测试是否真实执行（禁止仅凭代码阅读宣称通过）；提交是否满足门禁（审计退出码 0）。
 
 # 输出格式
 
