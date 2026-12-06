@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.4 · 2026-12-05 · 状态：契约固化版**（R-004 显式响应模型 + OpenAPI/前端类型锁定；R-001/R-003/R-005 保留） |
+| 文档版本 | **v1.5 · 2026-12-06 · 状态：契约固化版**（R-012 错误码 + R-013 effect_scope 41 键 + R-014 GRANT 迁移约束；R-004 显式响应模型 + OpenAPI/前端类型锁定保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.4 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，契约部分固化于本文 v1.4） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.5 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决并固化于本文 v1.5） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.4 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.5 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -56,6 +56,12 @@
 - 新增 §5.18“OpenAPI 生成与前端类型锁定”：生成器命令、排除规则、WS 扩展、CI 漂移检查与 C-04/C-07/C-08 语义。
 - §1.3 登记已批准 dev 依赖 pytest-cov（D-01）；§2.4 新增第 10 条“迁移契约测试库隔离”（R-008，2026-12-05 用户批准：唯一临时库 + finally DROP + 严禁对配置库 downgrade）。
 - §2 SQL、§3.3 路由表、§3.8 事件、§5.9 公式均未改动（R-004 不改变既有契约）。
+
+### 0.5 v1.5 变更摘要（R-012/R-013/R-014）
+
+- R-012 错误码：§3.2 新增 401 `INVALID_CREDENTIALS`、422 `INVALID_PASSWORD`、422 `INVALID_CONFIG_VALUE`；§3.3 auth 与 system-config 路由同步语义，§5.13 配置值非法指明错误码；phase1 US-001 回写。
+- R-013 effect_scope：§5.13 由示例改为 41 键规范表（键集与 §2.3.2 种子一致）；`sandbox.lease_ttl_seconds` 裁为 `snapshot`、`session.max_active_per_student` 裁为 `immediate`（存量不追溯），§2.3.3 同步并登记冲突。
+- R-014 GRANT 迁移：§2.6 增补逐表单条 GRANT、SCHEMA 授权/回收、序列授权与 C-18 当前口径（仅证明无多授权，少授权检测另立 audit 任务）。
 
 ---
 
@@ -786,10 +792,10 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 | C-16 条目 | 种子 config_key | 固化值 | 生效语义 |
 |---|---|---|---|
 | 沙箱创建快照 | `sandbox.default_limits`、`sandbox.start_timeout_seconds` | 1C/512MB/256、120s | ① 仅新 provision |
-| 初始 TTL | `sandbox.lease_ttl_seconds` | 3600s | ① 新 provision |
+| 初始 TTL | `sandbox.lease_ttl_seconds` | 3600s | ① 新 provision；续租沿用创建时快照（R-013） |
 | 心跳宽限 | `sandbox.heartbeat_grace_seconds` | 180s | ③ 下次续租 |
 | TTL 上限/配额 | `sandbox.lease_max_seconds`、`quota.*` | 14400s、1/1/20 | ③ 下次续租 |
-| 并发会话 | `session.max_active_per_student` | 2 | ② 新创建/③ 存量只阻新增 |
+| 并发会话 | `session.max_active_per_student` | 2 | ② 新创建立即生效；存量不追溯（R-013） |
 | Token 预算/软阈值 | `llm.token_budget_per_session`、`llm.soft_threshold_ratio` | 10000、0.8 | ② 请求级即时 |
 | tier/模型映射 | `llm.tier_map` | flash/flash/pro | ② 请求级即时（provider model ID 由 config_data 解析） |
 | 限流阈值 | `rate_limit.*` | 60s 窗口、5/10/20/5 | ② 请求级即时 |
@@ -864,7 +870,7 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 -- 角色与库由 init 脚本/运维创建；密码经 Docker secrets 注入
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO cyberlab_api, cyberlab_worker, cyberlab_llm_gateway, cyberlab_sandbox_manager;
--- 示例（逐表按上表授予；完整脚本由迁移生成）
+-- 示意（压缩展示，禁止原样复制；迁移必须按上表逐表单条展开，见下方实现约束）
 GRANT SELECT, INSERT, UPDATE, DELETE ON users, classes, class_members, scenarios, weight_configs, assignments,
   sessions, agent_tasks, session_contexts, messages, sim_runs, sim_steps, code_artifacts, evaluations, reports,
   skill_mastery, system_config, events TO cyberlab_api;
@@ -880,7 +886,13 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 
 - 业务服务账号不得 `CREATE`/`ALTER`/`DROP`；migrate 独占 DDL。
 - 每条连接串独立凭据；泄露一个服务不导致全库可写。
-- 契约审计脚本校验矩阵与实际 GRANT 一致。
+- 契约审计脚本校验矩阵与实际 GRANT 一致；C-18 当前口径见下方实现约束第 4 条。
+
+**实现约束（R-014，2026-12-06 用户批准）**：
+1. `0003_grants` 必须覆盖本矩阵全部 25 张表；授权语句**逐表单条 `GRANT`**，禁止 `GRANT ... ON t1, t2 TO role` 多表逗号合并（C-18 解析器仅识别单表，合并语句会整条漏检）。
+2. 迁移必须包含 `REVOKE ALL ON SCHEMA public FROM PUBLIC`，并对每个业务角色执行 `GRANT USAGE ON SCHEMA public TO <role>`（`cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager`）。
+3. DDL 存在自增序列：`events.seq BIGSERIAL`（§2.2 第 10 张表；`0001_create_tables.py` 同）自动生成序列 `events_seq_seq`；对 `events` 有写权限的角色（api/worker/sandbox_manager）须一并授予 `GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO <role>`，migrate 为 owner。
+4. C-18 当前仅证明“无多授权”（矩阵外写权限、无权限表被授予、未知角色会 FAIL），不证明“少授权”完整；R-014 条件③的“少授权”检测由另立 audit 任务补齐（须带“缺一条 GRANT 即 FAIL”的负向夹具），完成前不得宣称权限矩阵完整。
 
 ### 2.7 场景规格 `spec_json` JSON Schema（A-01）
 
@@ -1184,13 +1196,13 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 | HTTP | 错误码 | 场景 |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` / `INVALID_LAST_EVENT_ID` | 参数非法/SSE 重放 ID 非数字 |
-| 401 | `UNAUTHENTICATED` / `TOKEN_EXPIRED` / `AUTH_PROVIDER_UNSUPPORTED` / `TERMINAL_TICKET_INVALID` | 未登录/过期/oidc 不可登录/票据无效或已消费 |
+| 401 | `UNAUTHENTICATED` / `TOKEN_EXPIRED` / `AUTH_PROVIDER_UNSUPPORTED` / `TERMINAL_TICKET_INVALID` / `INVALID_CREDENTIALS` | 未登录/过期/oidc 不可登录/票据无效或已消费/登录或改密凭据错误（账号不存在、密码错误、已禁用但密码错误，一律同码） |
 | 403 | `FORBIDDEN` / `NOT_CLASS_MEMBER` / `NOT_RESOURCE_OWNER` / `USER_DISABLED` / `PASSWORD_CHANGE_REQUIRED` / `RANGE_COOKIE_INVALID` / `BLACKBOARD_WRITE_DENIED` | 越权/禁用/未改初始密码/Cookie 无效/黑板越权 |
 | 404 | `NOT_FOUND` / `SANDBOX_NOT_FOUND` | 资源不存在 |
 | 405 | `METHOD_NOT_ALLOWED` | `/range` 非 GET/POST/PUT/DELETE |
 | 409 | `CONFLICT` / `IDEMPOTENCY_CONFLICT` / `ATTEMPT_CONFLICT` / `SESSION_NOT_ACTIVE` / `SANDBOX_NOT_READY` / `SANDBOX_DESTROYED` / `SANDBOX_FAILED` / `SANDBOX_ORPHANED` / `HINT_EXHAUSTED` / `SIM_RUN_FINISHED` / `EVALUATION_VERSION_CONFLICT` / `EVALUATION_LOCKED` / `EVALUATION_IN_PROGRESS` / `RE_REVIEW_LIMIT_EXCEEDED` / `REPORT_NOT_CONFIRMED` / `REPORT_LOCKED` / `BLACKBOARD_VERSION_CONFLICT` / `USER_EXISTS` / `DUPLICATE_STUDENT_NO` | 状态/并发/唯一性冲突 |
 | 410 | `SANDBOX_LOST` | 容器丢失（重建入口） |
-| 422 | `POLICY_BLOCKED` / `INVALID_ACTION` / `SCENARIO_NOT_ASSIGNED` / `SCENARIO_KIND_MISMATCH` / `PURPOSE_NOT_ALLOWED` / `ASSIGNMENT_MISMATCH` / `CSV_IMPORT_FAILED` | 业务拒绝 |
+| 422 | `POLICY_BLOCKED` / `INVALID_ACTION` / `SCENARIO_NOT_ASSIGNED` / `SCENARIO_KIND_MISMATCH` / `PURPOSE_NOT_ALLOWED` / `ASSIGNMENT_MISMATCH` / `CSV_IMPORT_FAILED` / `INVALID_PASSWORD` / `INVALID_CONFIG_VALUE` | 业务拒绝/新密码不合规/配置值非法 |
 | 429 | `RATE_LIMITED` / `HINT_COOLDOWN` / `QUOTA_EXCEEDED` / `TOKEN_BUDGET_EXCEEDED` | 限流/配额/预算；`Retry-After` 必需 |
 | 500 | `INTERNAL_ERROR` / `SANITIZER_UNAVAILABLE` | 未分类/Sanitizer fail-closed |
 | 502 | `LLM_UNAVAILABLE` | 网关重试后仍失败 |
@@ -1203,9 +1215,9 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 
 | Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
 |---|---|---|---|---|---|
-| POST | `/auth/login` | 公开 | `LoginRequest` → `LoginResponse` | 401, 403 USER_DISABLED, 429 | US-001, Q-12 |
+| POST | `/auth/login` | 公开 | `LoginRequest` → `LoginResponse` | 401 INVALID_CREDENTIALS, 403 USER_DISABLED, 429（凭据错误一律 401、不区分账号不存在/密码错误/已禁用但密码错误；USER_DISABLED 仅在凭据校验通过后返回） | US-001, Q-12, R-012 |
 | GET | `/auth/me` | 登录 | 无 → `UserView` | 401, 403 | US-001, US-017 |
-| POST | `/auth/change-password` | 登录（含 `must_change_password=true`） | `ChangePasswordRequest` → `PasswordChangeResponse` | 401, 422 | B-07 |
+| POST | `/auth/change-password` | 登录（含 `must_change_password=true`） | `ChangePasswordRequest` → `PasswordChangeResponse` | 401 INVALID_CREDENTIALS, 422 INVALID_PASSWORD（旧密码错误 401；新密码不满足 auth.password_min_length 422） | B-07, R-012 |
 
 > v1 关闭自助注册：无 `/auth/register`。管理员建号、教师 CSV 导入（§5.14）。
 
@@ -1336,7 +1348,7 @@ GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cybe
 | GET | `/admin/quotas` | 管理员 | 无 → `QuotaConfig` | 403 | US-018 |
 | PUT | `/admin/quotas` | 管理员 | `QuotaConfig` → `QuotaConfig` | 403, 409, 422 | US-018, C-16 |
 | GET | `/admin/system-config` | 管理员 | 无 → `SystemConfigEntryView[]` | 403 | C-16 |
-| PUT | `/admin/system-config/{config_key}` | 管理员 | `SystemConfigUpdateRequest` → `SystemConfigEntryView` | 403, 404, 422 | C-16 |
+| PUT | `/admin/system-config/{config_key}` | 管理员 | `SystemConfigUpdateRequest` → `SystemConfigEntryView` | 403, 404, 422 INVALID_CONFIG_VALUE（值不满足该 key 约束） | C-16, R-012 |
 
 #### events
 
@@ -1638,7 +1650,7 @@ PracticalComponent = Annotated[Union[PracticalFlagComponent, PracticalAlignmentC
 class PracticalBreakdown(ContractModel): formula_version: Literal["v1"]; kind: Literal["web_attack","log_analysis"]; components: list[PracticalComponent]; weights_used: dict[str, float]; available_weight_sum: float; practical_score: float | None; missing_items: list[str]
 ```
 
-R-004（v1.4）：§3.4 全部 94 个非泛型接口与 §5.9.1 `PracticalBreakdown` 均有同名、同字段、同可空性的 Pydantic 类（C-06 比对 94 对）；实现注意：`Page` 为泛型（`Generic[T]`）；`PracticalComponent` 为判别联合**类型别名**（`Annotated[Union[...], Field(discriminator="name")]`），不设同名类；builder 落码时跨类引用按依赖顺序定义，或对后向引用调用 `model_rebuild()`。
+R-004（v1.4）：§3.4 全部 94 个非泛型接口与 §5.9.1 `PracticalBreakdown` 均有同名、同字段、同可空性的 Pydantic 类（C-06 比对 94 对）；实现注意：`Page` 为泛型（`Generic[T]`）；`PracticalComponent` 为判别联合**类型别名**（`Annotated[Union[...], Field(discriminator="name")]`），不设同名类；builder 落码时跨类引用按依赖顺序定义，或对后向引用调用 `model_rebuild()`。v1.5（R-012/R-013/R-014）未改动本节。
 
 ### 3.6 M-01~M-08 逐字段对齐校验
 
@@ -2603,15 +2615,56 @@ K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）
 
 ### 5.13 配置生效语义（C-16）
 
-| config_key（示例） | 类别 | 生效时机 |
-|---|---|---|
-| `sandbox.default_limits`（cpu/mem/pids）、镜像/网络、初始 TTL、`sandbox.start_timeout_seconds` | ① 创建快照 | 仅影响新 provision；已运行实例不变 |
-| `llm.token_budget_per_session`、`llm.soft_threshold_ratio`、tier/模型映射、`tutor.hint_cooldown_seconds`、`tutor.hint_max_level`、`tutor.recent_messages`、限流阈值、`auth.jwt_expires_seconds`（下次登录）、`auth.password_min_length`、`evaluation.*` 公式系数、`elo.*`、`grading.deadline_days`、`range.cookie_ttl_seconds`、`range.body_limit_bytes`、`range.upstream_timeout_seconds`、`terminal.ticket_ttl_seconds` | ② 请求级即时生效 | 下一个请求/下一次登录/下一次评估立即读取 |
-| `sandbox.lease_ttl_seconds`、`sandbox.lease_max_seconds`、`sandbox.heartbeat_grace_seconds`、`quota.max_range_per_student`、`quota.max_code_exec_per_student`、`quota.max_host_sandboxes` | ③ 下次续租生效 | 已运行沙箱在下一次心跳/续租时重算；不立即杀容器；新 provision 直接读取 |
-| `session.max_active_per_student` | ②（创建时）/③（存量） | 新创建立即生效；已存在会话不强制终止，超出部分只阻止新开 |
-| `csv.import_max_rows`、`sandbox.reconcile_interval_seconds`、`llm.circuit_breaker` | ② 即时（服务运行参数） | 下一轮扫描/导入/调用生效 |
+| config_key | effect_scope | 生效说明 | 来源 |
+|---|---|---|---|
+| `evaluation.web_weights` | `immediate` | 下一次评估读取；已生成评估不回溯 | §2.3.2 种子；§2.3.3 ② |
+| `evaluation.log_weights` | `immediate` | 下一次评估读取；已生成评估不回溯 | §2.3.2 种子；§2.3.3 ② |
+| `evaluation.engagement` | `immediate` | 下一次评估读取 | §2.3.2 种子；§2.3.3 ② |
+| `evaluation.process_penalty` | `immediate` | 下一次评估扣分计算 | §2.3.2 种子；§2.3.3 ② |
+| `evaluation.log_match` | `immediate` | 下一次日志匹配计算 | §2.3.2 种子；§2.3.3 ② |
+| `evaluation.min_available_components` | `immediate` | 下一次评估可用分量判定 | §2.3.2 种子；§2.3.3 ② |
+| `elo.k_factor` | `immediate` | 下一次 Elo 更新 | §2.3.2 种子；§2.3.3 ② |
+| `elo.hint_multiplier` | `immediate` | 下一次 Elo 更新 | §2.3.2 种子；§2.3.3 ② |
+| `elo.initial` | `immediate` | 新建掌握度记录时读取 | §2.3.2 种子；§2.3.3 ② |
+| `elo.level_thresholds` | `immediate` | 下一次等级换算 | §2.3.2 种子；§2.3.3 ② |
+| `scenario.default_difficulty_elo` | `immediate` | 场景注册/读取时读取 | §2.3.2 种子；§2.3.3 ② |
+| `session.max_active_per_student` | `immediate` | 新创建请求按新值校验；存量会话不追溯（不强制终止）；原 ②/③ 双语义，R-013 裁决 | §2.3.2 种子；§2.3.3 ②/③；R-013 |
+| `sandbox.start_timeout_seconds` | `snapshot` | 仅新 provision 使用；已运行实例不变 | §2.3.2 种子；§2.3.3 ① |
+| `sandbox.lease_ttl_seconds` | `snapshot` | 新 provision 取快照；续租沿用创建时快照，不重算；原 §2.3.3 ① 与 §5.13 ③ 冲突，R-013 裁决 | §2.3.2 种子；§2.3.3 ①（原 §5.13 ③ 冲突）；R-013 |
+| `sandbox.lease_max_seconds` | `next_renew` | 下一次心跳/续租重算上限；不立即杀容器 | §2.3.2 种子；§2.3.3 ③ |
+| `sandbox.heartbeat_grace_seconds` | `next_renew` | 下一次心跳/续租重算宽限 | §2.3.2 种子；§2.3.3 ③ |
+| `sandbox.reconcile_interval_seconds` | `immediate` | 下一轮对账扫描读取 | §2.3.2 种子；§2.3.3 ② |
+| `sandbox.default_limits` | `snapshot` | 仅新 provision 使用；已运行实例不变 | §2.3.2 种子；§2.3.3 ① |
+| `quota.max_range_per_student` | `next_renew` | 下一次续租/配额检查按新值 | §2.3.2 种子；§2.3.3 ③ |
+| `quota.max_code_exec_per_student` | `next_renew` | 下一次续租/配额检查按新值 | §2.3.2 种子；§2.3.3 ③ |
+| `quota.max_host_sandboxes` | `next_renew` | 下一次续租/配额检查按新值 | §2.3.2 种子；§2.3.3 ③ |
+| `llm.token_budget_per_session` | `immediate` | 请求级即时；预算按 session 聚合 | §2.3.2 种子；§2.3.3 ② |
+| `llm.soft_threshold_ratio` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `llm.circuit_breaker` | `immediate` | 下一次网关调用读取 | §2.3.2 种子；§2.3.3 ② |
+| `llm.tier_map` | `immediate` | 请求级即时；provider model ID 由 config_data 解析 | §2.3.2 种子；§2.3.3 ② |
+| `auth.jwt_expires_seconds` | `immediate` | 下一次登录签发时读取 | §2.3.2 种子；原 §5.13 ② |
+| `auth.password_min_length` | `immediate` | 下一次建号/改密校验时读取 | §2.3.2 种子；原 §5.13 ② |
+| `tutor.hint_cooldown_seconds` | `immediate` | 下一次提示请求读取 | §2.3.2 种子；原 §5.13 ② |
+| `tutor.hint_max_level` | `immediate` | 下一次提示请求读取 | §2.3.2 种子；原 §5.13 ② |
+| `tutor.recent_messages` | `immediate` | 下一次对话组装读取 | §2.3.2 种子；原 §5.13 ② |
+| `terminal.ticket_ttl_seconds` | `immediate` | 下一次票据签发读取 | §2.3.2 种子；§2.3.3 ② |
+| `range.cookie_ttl_seconds` | `immediate` | 下一次 Cookie 签发读取 | §2.3.2 种子；§2.3.3 ② |
+| `range.body_limit_bytes` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `range.upstream_timeout_seconds` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `grading.deadline_days` | `immediate` | 下一次截止计算读取 | §2.3.2 种子；§2.3.3 ② |
+| `csv.import_max_rows` | `immediate` | 下一次导入读取 | §2.3.2 种子；§2.3.3 ② |
+| `rate_limit.window_seconds` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `rate_limit.login_per_minute` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `rate_limit.flag_per_minute` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `rate_limit.tutor_per_minute` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
+| `rate_limit.code_per_minute` | `immediate` | 请求级即时 | §2.3.2 种子；§2.3.3 ② |
 
-- ConfigService 启动读库并 `LISTEN` 热加载；管理员 `PUT /admin/system-config/{key}` 写库并发 `system.config_updated`；非法值 422，不落库。
+**冲突登记（R-013 裁决）**：
+
+- `sandbox.lease_ttl_seconds`：原 §2.3.3「初始 TTL」行归 ① 创建快照，原 §5.13 将其列入 ③ 下次续租，两处语义冲突；R-013 裁决为 `snapshot`，续租沿用创建时快照；§2.3.3 已同步。
+- `session.max_active_per_student`：原 §2.3.3「并发会话」行为 ② 新创建/③ 存量只阻新增双语义；R-013 裁决为 `immediate`，新创建立即生效、存量不追溯；§2.3.3 已同步。
+
+- ConfigService 启动读库并 `LISTEN` 热加载；管理员 `PUT /admin/system-config/{key}` 写库并发 `system.config_updated`；值不满足该 key 约束时 422 `INVALID_CONFIG_VALUE`，不落库（R-012）。
 - 变更必须按上表语义执行，禁止“一律重启生效”或“一律即时生效”。
 - 镜像/网络不是 `system_config` 键：镜像由 `scenarios.image_ref` 固定 digest（Q-10），网络名由 `sandbox_id` 派生（A-05）。
 - `llm.tier_map` 只存 tier 别名（flash/flash/pro），provider model ID 与 base_url 由 `config_data` 解析；tier 映射与限流阈值均按请求级即时生效。
@@ -2705,7 +2758,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.4"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.5"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -2873,4 +2926,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.4（S-01~S-18 与 R-001~R-006 已固化）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.5（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决并固化）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
