@@ -7,7 +7,7 @@
 - 单机 Docker Compose；1 管理员 + 1 教师 + 1 学生、单班单场景。
 - 场景仅 `web_attack` 内置种子；`log_analysis` 不进演示。
 - LLM 允许 DeepSeek 或 mock；tutor/reporter 可降级，但不得泄题、不得绕过 DataSanitizer/PolicyGuard。
-- 演示路径只覆盖 P0 主链路；P1 功能按 §3 顺序砍除。
+- **演示范围默认只含 P0 主链路；P1 功能默认不做**；进度超前时由用户批准后再拉回，未批准不得自行纳入。
 
 ## 2. 演示主链路（逐步骤验收）
 
@@ -38,13 +38,24 @@
 
 ## 4. 演示前门槛
 
-1. `python scripts/contract_audit.py --mode release` exit 0（P0 NI 清零或按 governance §8.7 书面豁免，记录文件:行号+owner+到期日+用户批准）。
+1. `python scripts/contract_audit.py --mode release` exit 0（P0 NI 清零或按 §4.1 书面豁免）。
 2. 沙箱异常三件套有测试：启动超时、心跳回收、重启对账。
 3. mock LLM 离线路径实测；tutor/reporter 降级不泄题。
 4. 演示脚本彩排一次，记录每步截图/日志。
 
+### 4.1 release 豁免策略
+
+- 仅 **NOT_IMPLEMENTED（NI）** 项可豁免，且对应功能必须已列入 §3 砍除清单；**FAIL 不得豁免**。
+- 安全类检查**不得豁免**：C-25、C-26，以及 flag、DataSanitizer、网络隔离的负向测试。
+- 每项豁免按 governance §8.7 记录：编号、理由、签字人、到期日（= 演示日）；口头放行无效。
+
+### 4.2 可演示检查点
+
+- **W3 末**：检查十步主链路当前能走到第几步，记录到 PROGRESS.md。
+- **W5 末**：再次检查十步主链路，确认演示前缺口清单与豁免清单。
+- 两次检查均只如实记录，不以未达步骤宣称“可演示”。
+
 ## 5. 待用户决策
 
-1. 本闭环范围是否认可（仅 web_attack、P0 主链路）？
-2. 砍功能顺序是否认可？是否有必须保留的 P1 项？
-3. 演示前 release 豁免策略：零豁免 vs 允许哪些项书面豁免？
+1. 砍功能顺序是否认可？是否有必须保留的 P1 项？
+2. §4.1 豁免策略与 §4.2 检查点是否认可？
