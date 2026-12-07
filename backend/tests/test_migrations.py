@@ -290,7 +290,7 @@ def test_upgrade_head_replay_is_idempotent(  # noqa: ANN001
 ) -> None:
     """Q4 幂等口径：①upgrade head 终态；②再次 upgrade head 无变化；③stamp 0001 后重放终态同①。"""
     before = _snapshot(query)
-    assert before["version"] == "0002"
+    assert before["version"] == "0003"
     assert before["counts"] == {
         **{table: 0 for table in EXPECTED_TABLES - {"system_config", "weight_configs"}},
         "system_config": 41,
