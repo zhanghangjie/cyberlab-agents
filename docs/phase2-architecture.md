@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.5 · 2026-12-06 · 状态：契约固化版**（R-012 错误码 + R-013 effect_scope 41 键 + R-014 GRANT 迁移约束；R-004 显式响应模型 + OpenAPI/前端类型锁定保留） |
+| 文档版本 | **v1.6 · 2026-12-07 · 状态：契约固化版**（R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.5 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决并固化于本文 v1.5） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.6 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.5 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.6 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -62,6 +62,11 @@
 - R-012 错误码：§3.2 新增 401 `INVALID_CREDENTIALS`、422 `INVALID_PASSWORD`、422 `INVALID_CONFIG_VALUE`；§3.3 auth 与 system-config 路由同步语义，§5.13 配置值非法指明错误码；phase1 US-001 回写。
 - R-013 effect_scope：§5.13 由示例改为 41 键规范表（键集与 §2.3.2 种子一致）；`sandbox.lease_ttl_seconds` 裁为 `snapshot`、`session.max_active_per_student` 裁为 `immediate`（存量不追溯），§2.3.3 同步并登记冲突。
 - R-014 GRANT 迁移：§2.6 增补逐表单条 GRANT、SCHEMA 授权/回收、序列授权与 C-18 当前口径（仅证明无多授权，少授权检测另立 audit 任务）。
+
+### 0.6 v1.6 变更摘要（R-016/R-017）
+
+- R-016 后端版本：镜像/测试/审计/锁文件生成统一 Python 3.12（R-002、R-016）；3.14 不得用于这三类用途；§1.3 后端行状态由“倾向”改为“已确认”，Pydantic v2 仍为唯一 schema 源。
+- R-017 W/events：§2.6 明确 `W=INSERT`（仅追加，不授 UPDATE/DELETE）、`R+W=SELECT+INSERT` 与 `RW` 区分；`evaluation_revisions`×api 改 `R+W`；`events` 收窄为 api `R+W`、worker `W`、sandbox_manager `W`、llm_gateway `-`；同步 0003 计数（25 表 58 条表级 GRANT + 42 个 `-` 格显式 `REVOKE ALL`）与 W1-T07 任务包。
 
 ---
 
@@ -162,7 +167,7 @@ flowchart TB
 
 | 层 | 选型 | brief 状态 | 本文落地 |
 |---|---|---|---|
-| 后端 | Python 3.12（镜像）/ 3.14（开发机）· FastAPI · Pydantic v2 · asyncio | 倾向 | 容器固定 3.12；Pydantic v2 为唯一 schema 源 |
+| 后端 | Python 3.12（镜像/测试/审计/锁文件统一）· FastAPI · Pydantic v2 · asyncio | 已确认 | 容器与本地测试/审计/锁文件统一 3.12（R-002、R-016）；3.14 不得用于这三类用途；Pydantic v2 为唯一 schema 源 |
 | 数据库 | PostgreSQL 16 | **已确认 Q-01** | Compose 内置；SQLAlchemy 2.0 async + asyncpg；Repository 隔离；5 个服务级 DB 角色 |
 | 迁移 | Alembic | 工程手段 | 单一线性版本；种子迁移幂等；独立 DDL 账号执行 |
 | 调度 | 自研 Dispatcher（priority 队列 + worker） | **已确认 Q-08** | PostgreSQL `FOR UPDATE SKIP LOCKED`；不引入 Redis/Celery/LangGraph |
@@ -834,7 +839,7 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 
 ### 2.6 数据库角色与权限分层（B-05）
 
-角色：`cyberlab_migrate`（DDL owner）、`cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager`。`range_proxy` 不直连 DB，只经 SM 内部 API。矩阵中 R=SELECT，W=INSERT/UPDATE/DELETE，RW=读写，- 无权限。
+角色：`cyberlab_migrate`（DDL owner）、`cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager`。`range_proxy` 不直连 DB，只经 SM 内部 API。矩阵符号：R=SELECT；W=INSERT（仅追加，不授 UPDATE/DELETE）；R+W=SELECT+INSERT；RW=SELECT+INSERT+UPDATE+DELETE；-=无权限。
 
 | 表 | api | worker | llm_gateway | sandbox_manager | migrate |
 |---|---|---|---|---|---|
@@ -847,7 +852,7 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 | assignments | RW | R | - | - | DDL |
 | sessions | RW | RW | - | R | DDL |
 | sandbox_sessions | R | R | - | RW | DDL |
-| events | RW | RW | - | RW | DDL |
+| events | R+W | W | - | W | DDL |
 | agent_tasks | RW | RW | - | - | DDL |
 | llm_calls | R | - | RW | - | DDL |
 | session_contexts | RW | RW | - | - | DDL |
@@ -858,11 +863,22 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 | code_artifacts | RW | RW | - | - | DDL |
 | learning_signals | W | RW | - | - | DDL |
 | evaluations | RW | RW | - | - | DDL |
-| evaluation_revisions | W | - | - | - | DDL |
+| evaluation_revisions | R+W | - | - | - | DDL |
 | reports | RW | RW | - | - | DDL |
 | skill_mastery | R | RW | - | - | DDL |
 | system_config | RW | R | R | R | DDL |
 | terminal_tickets | W | - | - | RW | DDL |
+
+**events 权限收窄说明（R-017）**：
+
+| 角色 | 当前（v1.5） | 拟改（v1.6） | 理由 |
+|---|---|---|---|
+| api | RW | R+W | 产生事件需 INSERT；SSE 按 `seq` 重放（Last-Event-ID）需 SELECT；无 UPDATE/DELETE 写入路径 |
+| worker | RW | W | 仅 INSERT 事件；未发现读取路径 |
+| sandbox_manager | RW | W | 仅 INSERT 事件；未发现读取路径 |
+| llm_gateway | - | - | 网关不写事件 |
+
+如 worker/SM 后续确认存在读取路径，可改为 `R+W`，但不得授 UPDATE/DELETE；无清理任务与负责角色前不授 DELETE（R-017）。
 
 授予原则（迁移脚本执行）：
 
@@ -870,29 +886,36 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 -- 角色与库由 init 脚本/运维创建；密码经 Docker secrets 注入
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO cyberlab_api, cyberlab_worker, cyberlab_llm_gateway, cyberlab_sandbox_manager;
--- 示意（压缩展示，禁止原样复制；迁移必须按上表逐表单条展开，见下方实现约束）
-GRANT SELECT, INSERT, UPDATE, DELETE ON users, classes, class_members, scenarios, weight_configs, assignments,
-  sessions, agent_tasks, session_contexts, messages, sim_runs, sim_steps, code_artifacts, evaluations, reports,
-  skill_mastery, system_config, events TO cyberlab_api;
-GRANT SELECT, INSERT, UPDATE, DELETE ON agent_tasks, sessions, sandbox_sessions, events, session_contexts,
-  policy_events, messages, sim_runs, sim_steps, code_artifacts, learning_signals, evaluations, reports, skill_mastery
-  TO cyberlab_worker;
-GRANT SELECT, INSERT, UPDATE ON llm_calls TO cyberlab_llm_gateway;
-GRANT SELECT ON system_config TO cyberlab_llm_gateway;
-GRANT SELECT, INSERT, UPDATE ON sandbox_sessions, terminal_tickets, events TO cyberlab_sandbox_manager;
-GRANT SELECT ON users, class_members, scenarios, sessions, system_config TO cyberlab_sandbox_manager;
--- 其余表按矩阵明确 REVOKE；migrate 为表 owner
+-- 仅为格式示意（关键权限形态）；完整授权以 0003 按 §2.6 矩阵逐表单条展开为准，
+-- 禁止多表逗号合并；每个 `-` 格须显式 REVOKE ALL ON TABLE <table> FROM <role>。
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api;                 -- api RW
+GRANT SELECT, INSERT ON TABLE events TO cyberlab_api;                                -- api R+W（SSE 重放需 SELECT）
+GRANT INSERT ON TABLE learning_signals TO cyberlab_api;                              -- api W（INSERT-only）
+GRANT SELECT, INSERT ON TABLE evaluation_revisions TO cyberlab_api;                  -- api R+W（复评计数需 SELECT）
+GRANT INSERT ON TABLE terminal_tickets TO cyberlab_api;                              -- api W（INSERT-only）
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE learning_signals TO cyberlab_worker;   -- worker RW（processed 更新）
+GRANT INSERT ON TABLE events TO cyberlab_worker;                                     -- worker W（INSERT-only）
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE llm_calls TO cyberlab_llm_gateway;     -- gateway RW
+GRANT INSERT ON TABLE policy_events TO cyberlab_llm_gateway;                         -- gateway W（INSERT-only）
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE terminal_tickets TO cyberlab_sandbox_manager; -- SM RW（消费需 UPDATE consumed_at）
+GRANT INSERT ON TABLE events TO cyberlab_sandbox_manager;                            -- SM W（INSERT-only）
+GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO cyberlab_api;
+GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO cyberlab_worker;
+GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO cyberlab_sandbox_manager;
+REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                                -- `-` 格显式撤销示例
+-- migrate 为表 owner
 ```
 
 - 业务服务账号不得 `CREATE`/`ALTER`/`DROP`；migrate 独占 DDL。
 - 每条连接串独立凭据；泄露一个服务不导致全库可写。
-- 契约审计脚本校验矩阵与实际 GRANT 一致；C-18 当前口径见下方实现约束第 4 条。
+- 契约审计脚本校验矩阵与实际 GRANT 一致；C-18 当前口径见下方实现约束第 5 条。
 
-**实现约束（R-014，2026-12-06 用户批准）**：
-1. `0003_grants` 必须覆盖本矩阵全部 25 张表；授权语句**逐表单条 `GRANT`**，禁止 `GRANT ... ON t1, t2 TO role` 多表逗号合并（C-18 解析器仅识别单表，合并语句会整条漏检）。
-2. 迁移必须包含 `REVOKE ALL ON SCHEMA public FROM PUBLIC`，并对每个业务角色执行 `GRANT USAGE ON SCHEMA public TO <role>`（`cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager`）。
-3. DDL 存在自增序列：`events.seq BIGSERIAL`（§2.2 第 10 张表；`0001_create_tables.py` 同）自动生成序列 `events_seq_seq`；对 `events` 有写权限的角色（api/worker/sandbox_manager）须一并授予 `GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO <role>`，migrate 为 owner。
-4. C-18 当前仅证明“无多授权”（矩阵外写权限、无权限表被授予、未知角色会 FAIL），不证明“少授权”完整；R-014 条件③的“少授权”检测由另立 audit 任务补齐（须带“缺一条 GRANT 即 FAIL”的负向夹具），完成前不得宣称权限矩阵完整。
+**实现约束（R-014，2026-12-06 用户批准；R-017，2026-12-07 修订）**：
+1. `0003_grants` 必须覆盖本矩阵全部 25 张表；授权语句**逐表单条 `GRANT`**，禁止 `GRANT ... ON t1, t2 TO role` 多表逗号合并（C-18 解析器仅识别单表，合并语句会整条漏检）。按 v1.6 矩阵重算：表级 GRANT 合计 **58 条**——api 25、worker 22、llm_gateway 3、sandbox_manager 8。
+2. 迁移必须包含 `REVOKE ALL ON SCHEMA public FROM PUBLIC`，并对 `cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager` 四个业务角色逐一执行 `GRANT USAGE ON SCHEMA public TO <role>`。
+3. 矩阵 25×4=100 格：58 格授权、**42 个 `-` 格必须逐格显式 `REVOKE ALL ON TABLE <table> FROM <role>`**（58 授 + 42 撤）；C-18 不解析 REVOKE 语句，42 格的负向验证由 W1-T07 的 `test_matrix_permissions_against_information_schema` 与 `test_negative_denied_operations` 覆盖。
+4. 序列：`events.seq BIGSERIAL`（§2.2 第 10 张表；`0001_create_tables.py` 同）自动生成序列 `events_seq_seq`；对 `events` 有 INSERT 权限的 `cyberlab_api`、`cyberlab_worker`、`cyberlab_sandbox_manager` 三个角色分别授予 `GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO <role>`；migrate 为 owner。
+5. C-18 在 W1-A02 完成前只能表述“仅证明无多授权”（矩阵外写权限、无权限表被授予、未知角色会 FAIL），不证明“少授权”完整；R-014 条件③的“少授权”检测由 W1-A02 补齐（须带“缺一条 GRANT 即 FAIL”的负向夹具），完成前不得宣称权限矩阵完整。
 
 ### 2.7 场景规格 `spec_json` JSON Schema（A-01）
 
@@ -2758,7 +2781,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.5"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.6"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -2926,4 +2949,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.5（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决并固化）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.6（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
