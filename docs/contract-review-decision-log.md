@@ -523,7 +523,7 @@
 | R-004 | G-03 响应视图展开 | 提升为 W1 开工前必决。倾向：后端以显式 Pydantic 响应模型为准（extra=forbid），OpenAPI 产物由代码生成并提交，前端类型由其生成并锁定（生成工具按依赖申请流程单独报批）；architect 出方案草案并说明对 C-04/C-07/C-08 影响 | **已执行**：phase2 v1.4 已落盘（§3.5 补齐 59 个显式模型至 101 类 + §5.18 OpenAPI/前端类型锁定）；C-06 实测 PASS（94 对）；G-03 闭环 |
 | R-005 | G-04/G-07 | 并入 phase2 v1.3.2 补丁批次 | 待 architect |
 | R-006 | 流程-1 release 常红 | PR 与 main 使用 dev 模式；release 仅 tag 触发；governance 写明"演示前 release 门槛：所有 P0 项的 NI 清零" | CI 已改（tag 触发 release + SHA 固定）；governance 文本待 architect |
-| R-007 | 流程-2 提交拆分 | bootstrap 顺序 audit/ → docs/ → ops/；因分支保护未启用，由用户本地分三次提交推送，每次只含一类路径；主 Claude 提供提交清单与自检命令；分支保护配置完成后主 Claude 设计"负向验证"（错误前缀分支越界 PR 应被 path-guard 拦截） | 提交清单见主对话；负向验证设计已出（见主对话 2026-12-05），待执行 |
+| R-007 | 流程-2 提交拆分 | bootstrap 顺序 audit/ → docs/ → ops/；因分支保护未启用，由用户本地分三次提交推送，每次只含一类路径；主 Claude 提供提交清单与自检命令；分支保护配置完成后主 Claude 设计"负向验证"（错误前缀分支越界 PR 应被 path-guard 拦截） | **已完成（2026-12-07）**：3 个负向临时 PR（builder→docs #4、docs→scripts #5、feat→docker #6）path-guard 均 FAIL；正向对照（docs→docs #7）PASS；临时 PR 已关闭、分支已删除；结果见 PROGRESS T-005 |
 | 流程-3 | 分支保护手动配置 | 由用户手动完成（governance §6.3 11 步），完成后回报 | **已完成（2026-12-05 用户回报配置通过）** |
 | R-008 | T-001 Q2 迁移测试库隔离（会商缺口升级） | 方案 A：采纳 builder 方案立即执行（唯一临时库、随机后缀、`TEMPLATE template0`、finally DROP、只 DROP 本进程创建、凭据不进日志；`cyberlab_migrate` 不得授 CREATEDB），并已在 phase2 §2.4 增补第 10 条固化 | **已执行**：§2.4.10 已落盘（v1.4）；T-001 任务包已含该机制 |
 | R-009 | T-001 Q1 附随：90% 分域覆盖率门禁启用时点（W0 无 security/agents/domain 包） | 方案 A：W0 仅启用后端整体 line ≥80%；分域 90% 自 W1 对应包落地起按 governance §6.2 默认生效，不再单独审批 | **已执行**：governance §6.2 已写入启用时点条文 |
