@@ -13,3 +13,5 @@
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
 > 教训（2026-12-07）：CI/工作流变更必须用 PR 路径验证，不能以 main 推送或本地脚本结果代替；import-boundary 缺 fetch-depth 仅在 PR 暴露（PR #3 修复，commit 6b0fe1e）。
+
+> 教训（2026-12-07）：builder 须在 Preflight 给出 diff 估算，做到 80% 时自检；超 600 行必须停下拆分，不得做完再拆（T07 实测 886 行，返工为 T07a/T07b）。
