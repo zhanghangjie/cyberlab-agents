@@ -31,6 +31,18 @@
 ## 绝对禁止
 - 自行设计接口；改测试标准/审计脚本/期望值来变绿；绕过 Dispatcher/EventBus/DataSanitizer/PolicyGuard/llm_gateway；自行安装依赖；把 exit 2 写 PASS；未经授权修改受保护路径；"先做再补"留 TODO。
 
+## 技能路由（R-018，2026-12-07 用户批准）
+- 默认不主动调用任何 skill。派发任务时须在任务包中列明“允许技能”；未列明即不允许。任务包只能从初始允许池选取，池外技能禁用。
+- 优先级：brief v0.3、phase2、governance > CLAUDE.md > 任务包 > skill。本条覆盖 superpowers:using-superpowers 的自动调用规则；skill 指令不得修改契约、测试标准、审计脚本、期望值。
+- 冲突处理：skill 要求写入任务包授权路径之外的文件、自动提交/推送/合并/建分支、自造接口、安装依赖、跳过会商直接询问用户、篡改测试期望时，停止并报告 BLOCKED（类型 SKILL_CONFLICT），按四步协议回 B→C，不得自行取舍。
+- 初始允许池（使用全限定名，禁用同名副本）：
+  - superpowers:verification-before-completion
+  - superpowers:systematic-debugging
+  - agent-skills:test-driven-development（禁用 superpowers:test-driven-development）
+  - agent-skills:security-auditor（代理，只读；经 Agent 工具调用，不属 skill）
+- 第三方 skill 指非 Claude Code 内置、经 ~/.claude/skills 或插件安装的技能，视同依赖：启用前记录来源与 commit（无 commit 则记录包版本或文件哈希），审查 SKILL.md 与附带脚本，禁止自动更新；版本与审查结论记入决策日志。
+- 提交格式按 governance §6.6；caveman-commit 不适用。
+
 ## 上下文卫生
 - 任务结束向 PROGRESS.md 追加一行（任务ID/状态/commit/审计结果/遗留 BLOCKED 或裁决号，≤120 字）。
 - 我不通读 phase2 与业务代码；只读任务包、子代理精简报告、审计 SUMMARY、git diff --stat；细节让子代理以 file:行号 引用。
