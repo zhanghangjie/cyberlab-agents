@@ -151,7 +151,7 @@
 - **决策**：Preflight 若确认 T01/T02/T06 无事件发射需求，则本任务推迟 W2；不得写无人调用代码。
 - **diff 预算**：≤400。
 
-### W1-T09 bootstrap 管理员工具
+### W1-T09 bootstrap 管理员工具（已批准，附验收条件）
 
 - **depends_on**：W1-T01、W1-T05。
 - **允许修改**：`backend/src/cyberlab/tools/create_admin.py`、`backend/tests/unit/test_create_admin_tool.py`。
@@ -159,7 +159,18 @@
 - **新增测试名**：
   - `test_create_admin_tool.py::test_hashes_password`
   - `::test_requires_env_credentials`
-- **内容**：一次性 CLI（`python -m cyberlab.tools.create_admin`），从 env 读用户名/初始密码，Argon2 哈希后经 migrate DSN 插入；不新增 `/auth/register` 或管理 API；ops 部署时执行一次。
+  - `::test_refuses_existing_admin`
+  - `::test_forces_password_change`
+  - `::test_no_password_in_output`
+- **内容**：一次性 CLI（`python -m cyberlab.tools.create_admin`），不新增 `/auth/register` 或管理 API；ops 部署时执行一次。
+- **验收条件（用户 2026-12-07 批准）**：
+  - a. 密码不得经命令行参数传入；只允许交互输入、stdin 或环境变量。
+  - b. 创建的管理员 `must_change_password=true`，首次登录强制 `PASSWORD_CHANGE_REQUIRED`。
+  - c. 仓库（含 `.env.example`）不得出现默认管理员密码。
+  - d. 幂等：管理员已存在时拒绝执行，不得静默覆盖。
+  - e. 哈希复用应用内同一 Argon2 函数与参数（不得另写一套）。
+  - f. Preflight 必须说明 CLI 使用哪个 DB 角色；除非 §2.6 明确允许，不得使用 `cyberlab_migrate`。
+  - g. 日志与控制台输出不得包含密码。
 - **diff 预算**：≤150。
 
 ### W1-T08 OpenAPI 导出与提交校验（W3，不在 W1）
@@ -231,6 +242,13 @@
 | OpenAPI 导出/校验 | W1-T08（W3） | 见任务明细 |
 
 **OPS-W1-01 当前为 GAP**：`docker-compose.yml` 引用 `docker/api.Dockerfile` 等文件不存在，且 api/migrate 未设置 `CYBERLAB_DATABASE_URL`。该项不阻塞本地单测/集成测试（测试用环境变量），但阻塞 Compose 演示链路；须由 ops 单独 PR 补齐。
+
+**OPS-W1-01 验收条件（用户 2026-12-07 批准）**：
+- a. Dockerfile 基础镜像固定版本（`python:3.12-slim`，能固定 digest 则固定）；容器以非 root 用户运行。
+- b. 密钥不得明文写入 compose；仓库只放 `.env.example`。
+- c. api 容器不得挂载 Docker socket；sandbox_manager 的 Docker 访问方式留到沙箱波次单独审查，W1 不处理。
+- d. 三个 Dockerfile 不含任何真实凭据。
+- **排期**：仓库只有一个工作目录，ops 分支不得与 builder 执行同时进行；排在 T07 试点四项检查之后、W2 开始之前。
 
 ## 7. 审计预期（以实测为准）
 
