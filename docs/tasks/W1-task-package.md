@@ -1,0 +1,258 @@
+# W1 任务包（修订版，待用户审阅）
+
+> 基线：phase2 v1.5 · governance v1.4 · R-012/R-013/R-014 · R-015（前端依赖，W6）· R-016（测试/审计/锁文件统一 3.12）。状态：**修订草案，未进入 Preflight**（2026-12-07）。
+
+## 0. 范围与非范围
+
+**W1 交付**：0003_grants（试点）、repositories（users/system_config/events）、auth 三路由（login/me/change-password，含登录限流）、ConfigService 读 + LISTEN、可选 events 模块、bootstrap 管理员工具。
+
+**非范围（W2+）**：`/admin/system-config` GET/PUT、ConfigService update/emit、SSE/WS、沙箱、智能体、前端、`/admin/users` 管理路由。
+
+## 1. 全局约束
+
+- **diff 预算定义**：单任务 `git diff --stat` 的增删行数（含生产代码与测试），**不含 lockfile**（W1 预期无 lockfile 变更；若需变更，单独依赖 PR，不计入任务预算）与生成物；上限 600 行。
+- 测试、审计、锁文件生成一律 **Python 3.12**（`.venv` 已建，`py -3.12` = 3.12.10）；3.14 不得用于这三类用途。
+- 依赖不新增：`argon2-cffi`、`PyJWT` 已在锁文件。
+- 覆盖率：`domain/auth` ≥90%，后端整体 ≥80%（R-009）。
+- 迁移测试库隔离按 R-008；GRANT 测试按 R-014。
+- 应用连接串：`CYBERLAB_DATABASE_URL` 指向 **cyberlab_api**；迁移连接串指向 **cyberlab_migrate**。当前 compose/Dockerfile 未接线，见 §6 OPS-W1-01。
+- 41 个配置键种子位于 `backend/alembic/versions/0002_seed_system_config.py`（C-19 PASS 41/41）；T04 必须与 §5.13 41 行规范表逐键核对。
+
+## 2. 任务顺序（用户指定）
+
+| 顺序 | 任务 | 说明 |
+|---|---|---|
+| 1 | **W1-T07**（试点） | 0003_grants + 角色夹具 + 负向权限测试 |
+| 2 | W1-T05 | repositories：users/system_config/events |
+| 3 | W1-T01 | login → `/auth/me` 最小链路 |
+| 4 | W1-T04 | ConfigService 读 + LISTEN |
+| 5 | W1-T06 | 登录限流 |
+| 6 | W1-T02 | change-password + 密码策略 |
+| 7 | W1-T03（条件） | events types/store/bus；Preflight 依据 phase2 是否要求 T01/T02/T06 发事件决定 |
+| 8 | W1-T09 | bootstrap 管理员工具（不新增 API） |
+| — | W1-A01/A02 | audit 任务，T07 之后串行；不得与 builder 同时写盘 |
+| — | W1-T08 | OpenAPI 导出与提交校验；**W3 任务，不在 W1** |
+
+**T03 规则**：若 phase2 §3.8 无 T01/T02/T06 所需事件（当前检索无 auth/login 事件），则 T03 推迟到 W2；**不得写 W1 内无人调用的代码**。若 Preflight 发现必须发事件，则 T03 提前到 T01 之后并在任务包中补充发射点。
+
+## 3. 任务明细
+
+### W1-T07（试点）0003_grants + 角色夹具 + 负向权限测试
+
+- **depends_on**：无（试点）。
+- **允许修改**：`backend/alembic/versions/0003_grants.py`、`backend/tests/conftest.py`、`backend/tests/test_grants.py`、`backend/tests/test_migrations.py`（仅迁移夹具所需改动）。
+- **禁止修改**：`backend/src/cyberlab/**`（本任务不写应用代码）、其他迁移、`docs/**`、`scripts/**`、`.github/**`、`.claude/**`、`docker/**`、`config/**`。
+- **新增测试名**：
+  - `backend/tests/test_grants.py::test_all_25_tables_granted`
+  - `::test_schema_usage_and_revoke_public`
+  - `::test_events_sequence_granted`
+  - `::test_api_cannot_ddl`
+  - `::test_out_of_matrix_write_denied`
+  - `::test_migrate_role_can_run_alembic`
+  - `::test_downgrade_revokes_grants`
+- **内容**：§2.6 全 25 表逐表单条 GRANT；`GRANT USAGE ON SCHEMA public`；`REVOKE ALL ON SCHEMA public FROM PUBLIC`；`events_seq_seq` 给 api/worker/sandbox_manager；migrate 为 owner；W-only 表（learning_signals/evaluation_revisions/terminal_tickets）仅 INSERT，events 按 §2.6 授 RW；downgrade 反向撤销。
+- **预期审计**：C-18 NI→PASS（仅“无多授权”）；PASS 13→14，NI 15→14。
+- **安全验收**：见 §5 T07。
+- **diff 预算**：≤400。
+
+### W1-T05 repositories：users/system_config/events
+
+- **depends_on**：W1-T07（真实服务角色可连）。
+- **允许修改**：`backend/src/cyberlab/common/db/repositories/**`、`backend/tests/unit/test_repository_contracts.py`、`backend/tests/integration/test_repositories_pg.py`。
+- **禁止修改**：`domain/**`、`api/**`、`events/**`、`common/config/**`、迁移、其余受保护路径。
+- **新增测试名**：
+  - `test_repository_contracts.py::test_users_repository_interface`
+  - `::test_system_config_repository_interface`
+  - `::test_events_repository_interface`
+  - `test_repositories_pg.py::test_users_crud_no_implicit_commit`
+  - `::test_system_config_read`
+  - `::test_events_insert_visibility`
+- **内容**：async SQLAlchemy + asyncpg；仓储接收调用方注入 `AsyncSession`，不自行 commit；users/system_config/events 最小 CRUD；接口用 Protocol；应用测试用 `cyberlab_api` DSN。
+- **预期审计**：无变化。
+- **diff 预算**：≤400。
+
+### W1-T01 login → `/auth/me` 最小链路
+
+- **depends_on**：W1-T05、W1-T07。
+- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
+- **禁止修改**：`/admin/**`、events/config 服务（T03/T04）、其他 domain、迁移、受保护路径。
+- **新增测试名**：
+  - `test_auth_password.py::test_argon2_verify`
+  - `::test_dummy_hash_for_unknown_user`
+  - `test_auth_jwt.py::test_hs256_claims`
+  - `::test_reject_none_alg`
+  - `::test_expired_token`
+  - `test_auth_models.py::test_login_models_match_phase2`
+  - `test_auth_api.py::test_login_success`
+  - `::test_login_wrong_password_401_uniform`
+  - `::test_login_disabled_403_after_password`
+  - `::test_me_uses_db_role`
+  - `::test_password_change_required_blocks_others`
+  - `::test_logs_do_not_contain_password_or_token`
+- **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
+- **超限拆分**：若预计 >600 行，先做 **W1-T00a**：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
+- **预期审计**：C-07/C-13 NI→PASS；若 T00a 已做，C-15 在 T00a 转 PASS；C-01 仍 NI。
+- **安全验收**：见 §5 T01。
+- **diff 预算**：≤600（不含 T00a）。
+
+### W1-T04 ConfigService 读 + LISTEN
+
+- **depends_on**：W1-T05、W1-T01（T01 可先直读配置，本任务集中化）。
+- **允许修改**：`backend/src/cyberlab/common/config/**`、`backend/tests/unit/test_config_service.py`、`backend/tests/integration/test_config_listen.py`。
+- **禁止修改**：admin 路由、ConfigService update/emit（W2）、其他模块、受保护路径。
+- **新增测试名**：
+  - `test_config_service.py::test_load_41_keys`
+  - `::test_missing_key_fail_fast`
+  - `::test_type_mismatch_fail_fast`
+  - `::test_41_keys_match_phase2_table`
+  - `test_config_listen.py::test_listen_reload`
+  - `::test_polling_fallback`
+- **内容**：启动读 0002 种子的 41 键；类型化 getter；LISTEN `cyberlab_events` + seq 查 `system.config_updated` 后刷新 + 1s 轮询兜底；不实现 update/emit；与 §5.13 41 行表逐键核对。
+- **预期审计**：C-19 保持 PASS（更强核对在 T04 测试中）。
+- **diff 预算**：≤350。
+
+### W1-T06 登录限流
+
+- **depends_on**：W1-T01、W1-T04。
+- **允许修改**：`backend/src/cyberlab/api/middleware/rate_limit.py`（或 `domain/auth/rate_limit.py`）、`backend/tests/unit/test_rate_limit.py`、`backend/tests/contract/test_login_rate_limit.py`、`backend/tests/integration/test_login_rate_limit.py`。
+- **禁止修改**：其他路由、ConfigService update、受保护路径。
+- **新增测试名**：
+  - `test_rate_limit.py::test_sliding_window`
+  - `test_login_rate_limit.py::test_429_retry_after`
+  - `::test_rate_limit_before_db_and_argon2`
+  - `::test_429_does_not_leak_account_existence`
+  - `::test_trusted_proxy_ip_only`
+- **内容**：5/min/用户名+IP；进程内滑动窗口；429 `RATE_LIMITED` + `Retry-After`；在 DB 查询/Argon2 之前判定；IP 只信任反向代理注入的客户端地址。
+- **安全验收**：见 §5 T06。
+- **diff 预算**：≤250。
+
+### W1-T02 change-password + 密码策略
+
+- **depends_on**：W1-T01、W1-T04。
+- **允许修改**：`domain/auth/**`、`api/v1/auth.py`、`api/deps.py`、`backend/tests/unit/test_change_password.py`、`backend/tests/integration/test_change_password_api.py`。
+- **禁止修改**：admin 路由、其他 domain、迁移、受保护路径。
+- **新增测试名**：
+  - `test_change_password.py::test_old_password_wrong_401`
+  - `::test_new_password_policy_422`
+  - `test_change_password_api.py::test_change_password_clears_flag`
+- **内容**：旧密码错误 401 `INVALID_CREDENTIALS`；新密码不满足策略 422 `INVALID_PASSWORD`；有效下限 = max(8, `auth.password_min_length`)（P2 假设）；成功后 `must_change_password=false`。
+- **diff 预算**：≤300。
+
+### W1-T03（条件）events types/store/bus
+
+- **depends_on**：W1-T01（若确认需要发事件）。
+- **允许修改**：`backend/src/cyberlab/events/**`、`backend/tests/unit/test_event_types.py`、`backend/tests/integration/test_event_store_bus.py`。
+- **禁止修改**：业务模块、ConfigService、受保护路径。
+- **新增测试名**：
+  - `test_event_types.py::test_49_event_types`
+  - `::test_payload_no_flag_hidden`
+  - `test_event_store_bus.py::test_store_then_notify_after_commit`
+- **内容**：49 EventType 与 payload；先落库后 `pg_notify('cyberlab_events', seq)`；不得含 flag/hidden/原文。
+- **决策**：Preflight 若确认 T01/T02/T06 无事件发射需求，则本任务推迟 W2；不得写无人调用代码。
+- **diff 预算**：≤400。
+
+### W1-T09 bootstrap 管理员工具
+
+- **depends_on**：W1-T01、W1-T05。
+- **允许修改**：`backend/src/cyberlab/tools/create_admin.py`、`backend/tests/unit/test_create_admin_tool.py`。
+- **禁止修改**：API 路由、其他模块、受保护路径。
+- **新增测试名**：
+  - `test_create_admin_tool.py::test_hashes_password`
+  - `::test_requires_env_credentials`
+- **内容**：一次性 CLI（`python -m cyberlab.tools.create_admin`），从 env 读用户名/初始密码，Argon2 哈希后经 migrate DSN 插入；不新增 `/auth/register` 或管理 API；ops 部署时执行一次。
+- **diff 预算**：≤150。
+
+### W1-T08 OpenAPI 导出与提交校验（W3，不在 W1）
+
+- **depends_on**：全部 §3.3 路由实现（W3+）。
+- **允许修改**：`backend/src/cyberlab/tools/export_openapi.py`、`backend/tests/test_openapi_export.py`、`artifacts/openapi.json`（生成物，提交需用户授权）、CI 漂移检查（ops PR）。
+- **禁止修改**：业务路由之外、受保护路径（CI 变更走 ops）。
+- **新增测试名**：
+  - `test_openapi_export.py::test_export_matches_routes`
+  - `::test_excludes_internal_and_docs`
+- **内容**：按 phase2 §5.18 生成 `artifacts/openapi.json`（sort_keys/indent/ensure_ascii=False + 换行），`info.version=PHASE2_VERSION`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range` 四方法展开；WS 放入 `x-cyberlab-websocket-paths`。
+- **预期审计**：C-04 在产物完整后转 PASS；C-08 待前端 schema。
+- **diff 预算**：≤300（不含生成物）。
+
+### W1-A01 / A02（audit/*，T07 之后串行）
+
+- **depends_on**：W1-T07（A02 还需 0003 已合入）。
+- **允许修改**：`scripts/contract_audit.py`、`tests/contract/**`。
+- **禁止修改**：业务代码、docs、CI、其他受保护路径。
+- **A01 测试名**：`--self-test` 新增 `c19_section513_key_mismatch`（§5.13 键集与 §2.3.2 不一致须 FAIL）、`c19_section513_key_match`。
+- **A02 测试名**：`--self-test` 新增 `c18_missing_grant_negative`（缺一条 GRANT 须 FAIL）、`c18_overgrant_negative`（多授权仍 FAIL）。
+- **要求**：与 builder 不并发写盘；diff 经用户批准后合入；C-18 完成前只能表述“无多授权”。
+
+## 4. 试点（T07）与四项检查
+
+试点任务 = **W1-T07**。试点完成后，用户按四项检查：
+1. Preflight 质量；
+2. 会商耗时与额度；
+3. reviewer 发现；
+4. 审计差分（C-18 NI→PASS，PASS 13→14，NI 15→14）。
+试点通过前，不对其他任务做 Preflight。
+
+## 5. 安全验收（reviewer 逐条核对）
+
+### W1-T01
+
+- JWT 固定 HS256；拒绝 `alg=none`；校验 `exp`。
+- 密钥来自环境变量 `CYBERLAB_JWT_KEY`（或 `/run/secrets/jwt_key`），有最小长度校验；无默认值。
+- 不存在的账号执行 dummy Argon2 校验。
+- 每请求回查 DB `users.status` 与 `users.role`；授权只用 DB 值，不信令牌内 role。
+- `PASSWORD_CHANGE_REQUIRED` 状态下除 change-password/logout/me 外一律拒绝。
+- 日志不含密码、令牌、Authorization 头。
+
+### W1-T06
+
+- 说明客户端 IP 取法：只信任反向代理注入的地址；不得盲信客户端 `X-Forwarded-For`。
+- 限流存储位置与进程数一致（v1 单实例进程内；多实例声明不满足）。
+- 429 不泄露账号是否存在（不存在/存在同状态、同 `Retry-After`）。
+
+### W1-T07
+
+- W-only 表仅授 INSERT（learning_signals/evaluation_revisions/terminal_tickets）；events 按 §2.6 RW，不得擅自收紧/放宽。
+- `REVOKE ALL ON SCHEMA public FROM PUBLIC` 后 migrate 角色仍能运行 `alembic upgrade head`，须有测试。
+- 序列权限覆盖 `events_seq_seq`（api/worker/sandbox_manager）。
+- downgrade 路径测试（撤销授权、可重新 upgrade）。
+
+### Preflight 附加核对
+
+- 后端实际数据库驱动：当前 `db/session.py` 与 `alembic/env.py` 使用 **asyncpg**；若后续改为 psycopg 异步，Preflight 必须说明 Windows 本地事件循环处理（如 SelectorEventLoop 策略）并给出验证。
+
+## 6. 缺项与责任分配
+
+| 项 | 责任任务/角色 | 说明 |
+|---|---|---|
+| 应用 DSN = cyberlab_api | OPS-W1-01（ops） | compose/Dockerfile 当前未接线且缺 Dockerfile；api 容器注入 `cyberlab_api` DSN；builder 不可写 docker/ |
+| 迁移 DSN = cyberlab_migrate | OPS-W1-01（ops） | migrate 容器注入 `cyberlab_migrate` DSN；或新增独立 `CYBERLAB_MIGRATE_DATABASE_URL` |
+| 41 键种子 | 已存在（0002） | T04 与 §5.13 41 行表逐键核对；C-19 41/41 PASS |
+| 首个管理员 | W1-T09 | `cyberlab.tools.create_admin` CLI，ops 执行；不新增 API |
+| OpenAPI 导出/校验 | W1-T08（W3） | 见任务明细 |
+
+**OPS-W1-01 当前为 GAP**：`docker-compose.yml` 引用 `docker/api.Dockerfile` 等文件不存在，且 api/migrate 未设置 `CYBERLAB_DATABASE_URL`。该项不阻塞本地单测/集成测试（测试用环境变量），但阻塞 Compose 演示链路；须由 ops 单独 PR 补齐。
+
+## 7. 审计预期（以实测为准）
+
+| 阶段 | PASS | NI | 说明 |
+|---|---|---|---|
+| 当前 | 13 | 15 | W0 基线 |
+| T07 后 | 14 | 14 | C-18 NI→PASS（仅无多授权） |
+| T01 后 | 17 | 11 | C-07/C-13/C-15 NI→PASS（C-15 若拆 T00a 则随 T00a） |
+| W1 结束 | 17 | 11 | C-01/C-21/C-25/C-26 仍 NI；不得宣称 PASS |
+
+## 8. 待确认/假设
+
+1. JWT 密钥路径：`CYBERLAB_JWT_KEY` env → `/run/secrets/jwt_key`；ops 在 `.env.example`/compose 登记。
+2. 密码有效下限 = max(8, `auth.password_min_length`)。
+3. ConfigService LISTEN 通道/兜底：`cyberlab_events` + seq 查询 + 1s 轮询。
+4. events payload 形态：TypedDict/dataclass（不新增 Pydantic 契约类）。
+5. 分域 90% 覆盖率：conftest 用 coverage API 断言 `domain/auth` ≥90%，不改 pytest.ini 门禁值。
+6. 首个管理员由 ops 运行 T09 CLI 创建；W2 后由 `/admin/users` 管理。
+7. T03 是否在 W1：由 Preflight 依据 §3.8 事件需求决定；无调用则不写。
+
+## 9. 流程
+
+- 本任务包经用户批准后，仅对 **T07** 做 Preflight；Preflight 结果先给用户看会商记录，再进入 Execute。
+- T07 试点通过前的四项检查后，才排下一任务 Preflight。
+- A01/A02 与 builder 串行，不并发写盘。
