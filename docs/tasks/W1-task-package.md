@@ -1,6 +1,6 @@
 # W1 任务包（修订版，待用户审阅）
 
-> 基线：phase2 v1.5 · governance v1.4 · R-012/R-013/R-014 · R-015（前端依赖，W6）· R-016（测试/审计/锁文件统一 3.12）。状态：**修订草案，未进入 Preflight**（2026-12-07）。
+> 基线：phase2 v1.6 · governance v1.4 · R-012/R-013/R-014 · R-015（前端依赖，W6）· R-016（测试/审计/锁文件统一 3.12）· R-017（W/events 权限收窄）。状态：**修订草案，未进入 Preflight**（2026-12-07）。
 
 ## 0. 范围与非范围
 
@@ -50,10 +50,16 @@
   - `::test_out_of_matrix_write_denied`
   - `::test_migrate_role_can_run_alembic`
   - `::test_downgrade_revokes_grants`
-- **内容**：§2.6 全 25 表逐表单条 GRANT；`GRANT USAGE ON SCHEMA public`；`REVOKE ALL ON SCHEMA public FROM PUBLIC`；`events_seq_seq` 给 api/worker/sandbox_manager；migrate 为 owner；W-only 表（learning_signals/evaluation_revisions/terminal_tickets）仅 INSERT，events 按 §2.6 授 RW；downgrade 反向撤销。
+  - `::test_matrix_permissions_against_information_schema`
+  - `::test_positive_allowed_operations`
+  - `::test_negative_denied_operations`
+  - `::test_downgrade_revokes_and_reupgrade`
+  - 说明：`test_matrix_permissions_against_information_schema` 解析 v1.6 §2.6 期望权限集并与 information_schema/角色实际权限逐格比对（多授/少授均 FAIL；覆盖 schema USAGE、表与序列权限）；`test_positive_allowed_operations` 验证允许读写且 `cyberlab_migrate` 可跑 Alembic；`test_negative_denied_operations` 验证矩阵外 UPDATE/DELETE/DDL 被拒；`test_downgrade_revokes_and_reupgrade` 验证撤销后可重新 upgrade。
+- **内容**：按 phase2 v1.6 §2.6 逐格；`W=INSERT`（learning_signals/terminal_tickets 的 api 写权限仅 INSERT）、`evaluation_revisions`×api=`R+W`、`events`=api `R+W`/worker `W`/SM `W`；全 25 表逐表单条 GRANT（合计 58 条：api 25/worker 22/llm_gateway 3/SM 8）；`GRANT USAGE ON SCHEMA public`；`REVOKE ALL ON SCHEMA public FROM PUBLIC`；`events_seq_seq` 给 api/worker/sandbox_manager（`USAGE, SELECT`）；migrate 为 owner；42 个 `-` 格逐格显式 `REVOKE ALL ON TABLE ... FROM ...`；downgrade 反向撤销。
+- **测试夹具（R-017）**：管理连接建 5 角色（属性同 `docker/postgres/init.sql`：LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS）→ 建临时库并 `ALTER SCHEMA public OWNER TO cyberlab_migrate` → 用 **migrate DSN** 跑 Alembic（至 0003）→ 各业务角色用**真实服务 DSN** 验证；不得用超管/migrate 连接验证业务权限；临时库用管理连接清理（R-008）；`test_migrations.py` 版本断言 0002→0003。
 - **预期审计**：C-18 NI→PASS（仅“无多授权”）；PASS 13→14，NI 15→14。
 - **安全验收**：见 §5 T07。
-- **diff 预算**：≤400。
+- **diff 预算**：≤600（v1.6 增补数据驱动矩阵、正/负向与降级重建测试及夹具后重估）；若预计超 600 行，按 W1-T01「超限拆分」规则拆分（T07a=0003_grants+夹具 / T07b=矩阵与正负向测试），不得硬塞。
 
 ### W1-T05 repositories：users/system_config/events
 
@@ -222,7 +228,7 @@
 
 ### W1-T07
 
-- W-only 表仅授 INSERT（learning_signals/evaluation_revisions/terminal_tickets）；events 按 §2.6 RW，不得擅自收紧/放宽。
+- 按 phase2 v1.6 §2.6 逐格授权：`W=INSERT`（learning_signals/terminal_tickets×api、policy_events×llm_gateway 仅 INSERT；evaluation_revisions×api=`R+W`；均无 UPDATE/DELETE）；events=api `R+W`/worker `W`/SM `W`，不得擅自收紧/放宽；42 个 `-` 格均有显式 `REVOKE ALL`。
 - `REVOKE ALL ON SCHEMA public FROM PUBLIC` 后 migrate 角色仍能运行 `alembic upgrade head`，须有测试。
 - 序列权限覆盖 `events_seq_seq`（api/worker/sandbox_manager）。
 - downgrade 路径测试（撤销授权、可重新 upgrade）。

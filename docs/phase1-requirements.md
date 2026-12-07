@@ -1,7 +1,7 @@
 # 需求收敛输出（阶段一）
 
 > 版本 v1.1 · 2026-12-04 · 基线：`D:\buddy\cyberlab-agents\docs\project-brief.md`（v0.2 已定稿，已完整通读）
-> 增补：2026-12-04 契约审查决议（`docs/contract-review-decision-log.md`，54 项已由用户逐条拍板）对本文件的若干条目作出更新（M-07 评分公式、权重作用域收窄、evaluations 状态与可空字段、事件 payload 完整契约等）。**冲突处以 brief v0.3 与 phase2 v1.5 为准**；本文件保留为阶段一历史产物，不再逐条回改（US-001 按 R-012 用户批准回写）。
+> 增补：2026-12-04 契约审查决议（`docs/contract-review-decision-log.md`，54 项已由用户逐条拍板）对本文件的若干条目作出更新（M-07 评分公式、权重作用域收窄、evaluations 状态与可空字段、事件 payload 完整契约等）。**冲突处以 brief v0.3 与 phase2 v1.6 为准**；本文件保留为阶段一历史产物，不再逐条回改（US-001 按 R-012 用户批准回写）。
 > 输入补充：主对话任务描述中的用户需求（本地账号+JWT+预留 SSO、班级、2 个靶场场景、四维评价与报告/CSV、React 前端、Linux Docker Compose、6 个智能体入口）。
 > 说明：仓库内 Demo 版架构文档的契约已被 project-brief §2.5 判定作废，本输出仅复用其 ID 前缀命名，不作为需求依据；所有冲突与待定项见第 6 部分。
 
@@ -37,7 +37,7 @@
 
 | 编号 | 角色 | 用户故事 | 优先级 | 验收标准（Given/When/Then） | 关联模块/智能体 |
 |---|---|---|---|---|---|
-| US-001 | 学生 | 作为学生，我希望用本地账号登录并只看到本班已布置的场景，以便在授权范围内开始实验。 | P0 | Given 已入班且场景未截止，When 登录打开工作台，Then 仅返回本班场景，越权场景 403；Given 密码错误或账号不存在，Then 401 INVALID_CREDENTIALS 且不签发 JWT；Given 账号禁用且密码正确，Then 403 USER_DISABLED；Given JWT 过期，Then 401。错误码语义以 phase2 v1.5 §3.2/§3.3 为准。 | 认证、班级、场景服务、学生工作台 |
+| US-001 | 学生 | 作为学生，我希望用本地账号登录并只看到本班已布置的场景，以便在授权范围内开始实验。 | P0 | Given 已入班且场景未截止，When 登录打开工作台，Then 仅返回本班场景，越权场景 403；Given 密码错误或账号不存在，Then 401 INVALID_CREDENTIALS 且不签发 JWT；Given 账号禁用且密码正确，Then 403 USER_DISABLED；Given JWT 过期，Then 401。错误码语义以 phase2 v1.6 §3.2/§3.3 为准。 | 认证、班级、场景服务、学生工作台 |
 | US-002 | 学生 | 作为学生，我希望点击开始场景后自动拉起隔离靶场，以便立即进入真实攻防环境。 | P0 | Given 配额充足，When 点击开始，Then 返回 202 且 session=provisioning，SSE 收到 sandbox.ready 后终端可用；Given 启动失败或 120s 超时，Then sandbox.failed、容器被强制清理、提供重试；Given 配额已满，Then 429 且不创建容器。 | Dispatcher、Sandbox Manager、Docker、SSE |
 | US-003 | 学生 | 作为学生，我希望在网页终端里操作靶场并提交 flag，以便完成真实攻击验证。 | P0 | Given sandbox=ready，When 打开终端，Then WebSocket 建立、命令回显、刷新可重连同一实例；Given 提交正确 flag，Then HMAC 摘要校验通过并记录 flag.captured；Given 错误或高频提交，Then 拒绝并限流，不泄露答案。 | 终端代理、flag 服务、评估证据 |
 | US-004 | 学生 | 作为学生，我希望向对话伴学提问并获得分级提示，以便在不过度泄题的前提下突破卡点。 | P0 | Given 普通提问，Then 回复不含 hidden、参考路径、flag；Given 冷却已过且请求提示，Then 只发放下一级预设提示并 hint_level+1；Given 冷却中或提示耗尽，Then 429/409 且不调用 LLM。 | tutor、PolicyGuard、LLM 网关 |
