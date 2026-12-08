@@ -106,6 +106,38 @@
 - **安全验收**：见 §5 T01。
 - **diff 预算**：≤600（不含 T00a）。
 
+#### T01 执行约束（R-029，2026-12-08 用户批准；新会话按此执行）
+
+**预算与纪律**
+- Preflight + 会商 ≤150k tokens、工具约 ≤30；达到 80% 停下报告，超出须用户批准。
+- 主 Agent 在调用提示中提供必读章节原文摘录（≤200 行，带 file:line）；builder 不自行大范围搜索 phase2；摘录不足时列章节请求，由主 Agent 补入。
+- 疑问先自查（贴证据）→ 会商：只召 architect + security-code-reviewer；requirements-analyst 仅在 US 歧义时加入。只读、只找证据，不产生新决策；任一方“沉默/冲突/不确定”或引用不一致即升级用户，不得以多数意见补缺口。
+- 新会话只读 CLAUDE.md、PROGRESS.md、本任务包与本 T01 小节，不依赖对话记忆。
+
+**T01 已定约束（不得重新讨论，只核对落实）**
+1. 范围：POST /auth/login、GET /auth/me、统一 ApiError、JWT、Argon2 校验、每请求回查、请求级会话生命周期（T01 负责 commit/rollback，仓储只 flush）。依赖 T05（users 仓储）与 T04a/T04c（ConfigService 读路径）；auth.* 一律经 ConfigService，不直接读 SystemConfigRepository。
+2. 登录：任何不符合用户名的输入、账号不存在、密码错误，一律 dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`；403 `USER_DISABLED` 仅在用户名与密码均正确后返回。
+3. JWT：仅 HS256，解码显式 `algorithms`，拒绝 none，校验 exp；密钥来自环境变量、≥32 字节，启动校验，缺失/过短/示例占位值拒绝启动；claims 按 phase2 §0.1（sub/role/exp/jti）；无刷新、无撤销，登出=客户端丢弃；TTL 用 `auth.jwt_expires_seconds`（默认 28800，§2.3.2）；改密后旧令牌至 exp 前仍有效，属已接受残余风险。
+4. Argon2：argon2-cffi 默认参数写成模块常量，不进 system_config；dummy 哈希用同一参数启动时生成；时序测试不断言墙钟，改为结构性测试（未知用户必然调用一次 verify）。
+5. 每请求回查 DB `users.status` 与 `users.role`，不信令牌内字段；禁用立即失效。
+6. `PASSWORD_CHANGE_REQUIRED`：除 `/auth/me`、`/auth/change-password` 外一律 403（phase2 §5.14 L2722）；T01 不实现 logout。
+7. 响应一律显式 Pydantic 模型（R-004）；ORM 不进路由层；`password_hash` 不进响应/日志；日志不含密码/令牌；失败登录用户名脱敏按 governance §5.3，无明确规定则 P1 上报。
+8. 测试：`test_logs_do_not_contain_password_or_token`（覆盖 `DuplicateUsernameError` 异常链）、请求级会话含 update 后 rollback 数据库无变化、统一 401 各输入、禁用账号、none 算法、过期令牌、PASSWORD_CHANGE_REQUIRED 拦截；使用真实服务角色；夹具用户名一律数字字符串（如 `0000000001`）。
+9. main_api lifespan 在现有结构上追加，不重写；`test_lifespan_injection` 必须保持通过。
+10. 依赖 PyJWT、argon2-cffi 已锁定，不得新增；核对并记录许可证。
+
+**Preflight 输出（≤40 行）**
+1. 任务理解与已确认事实（带 file:line）；读取清单（file:line + 估算行数）。
+2. 疑问表（编号/问题/自查证据/为何仍不确定/级别/建议），至少核查：auth.* 配置键清单与取值来源；令牌声明；PASSWORD_CHANGE_REQUIRED 精确范围；请求级会话与 commit/rollback 落点；ApiError 形态与中间件边界；/auth/me 响应字段；失败日志用户名处理；是否先拆 T00a。
+3. 按文件行数估算与分阶段方案：每阶段行数上限与验收，总预算 ≤600；超限先提出拆分，不得先写后拆。
+4. 建议 Execute token 预算：用 T04a/T04c 每 diff 行 1,526/1,765 tokens 作校准并说明依据；不得用机械合并 62% 外推到 T01。
+5. 本轮 Preflight/会商实际用量：各代理模型、tokens、工具调用、耗时。
+6. 预期审计变化：C-07/C-13/C-15 等 NI→PASS 预测，及 C-01/C-24 是否受影响。
+
+**完成与停点**
+- 会商记录必须完整自包含（疑问原文、各方答复与逐字引用、机械判定过程），供用户转外部专家评审。
+- 完成 Preflight + 会商后停止，等用户批准后才进入 Execute。
+
 ### W1-T04 ConfigService 读 + LISTEN
 
 > R-025 已拆分：本节保留历史范围，执行以 T04a/T04b 为准；T04a 合并后、T04b 合并前不得宣称 ConfigService 完成。
