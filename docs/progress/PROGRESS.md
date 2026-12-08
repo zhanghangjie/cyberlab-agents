@@ -8,10 +8,14 @@
 | T-003 | done（PR #2 已合并） | 46192b2（squash） | phase2 v1.5+US-001 回写；self-test exit 0；dev 13/0/15 exit 0；C-12 PASS(30 码)/C-14 PASS(58 码) | R-012~R-014 已固化；C-19/C-18 两 audit 任务待立 |
 | T-004 | done（PR #3 已合并） | 6b0fe1e（squash） | import-boundary 补 fetch-depth: 0；PR #3 七门全绿 | 无 |
 | T-005 | done（临时 PR 已关闭） | PR #4/#5/#6/#7 | path-guard 负向：builder→docs、docs→scripts、feat→docker 均 FAIL；正向 docs→docs PASS | 无；临时分支已删除 |
-| W1 底座 | 契约已闭合，待任务包 | - | - | 代码未开工（auth/ConfigService 读/repositories/events/0003_grants）；admin system-config 与 ConfigService update 后置 W2 |
+| T-006 | done（T07a #16 + T07b #18） | 0171833 + 6777f1d（squash） | T07a 457 行/T07b 573 行；21 passed/98.74%；C-18 PASS 58；dev 14/0/14；reviewer major 3→0 | R-019；tests/contract 另立 T-007 |
+| T-007 | done（audit #19 + ops #20） | 74ce02c（squash） | tests/contract 12 passed；静态审计未改 exit 0；600 行；contract-db-tests job 八门绿 | ops #20 合并后把 job 加入 required checks |
+| W1 底座 | T07 试点闭环，下一步 T05 Preflight | - | - | T07a/T07b/tests-contract 已完成；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
 > 教训（2026-12-07）：CI/工作流变更必须用 PR 路径验证，不能以 main 推送或本地脚本结果代替；import-boundary 缺 fetch-depth 仅在 PR 暴露（PR #3 修复，commit 6b0fe1e）。
 
 > 教训（2026-12-07）：builder 须在 Preflight 给出 diff 估算，做到 80% 时自检；超 600 行必须停下拆分，不得做完再拆（T07 实测 886 行，返工为 T07a/T07b）。
+
+> 试点 T07 四项检查（2026-12-07）：Preflight 1 次/422s；会商 3 次/累计 16m51s；reviewer major 3→0；审计 13→14 PASS / 15→14 NI；C-18 PASS 58 条。
