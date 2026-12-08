@@ -14,8 +14,9 @@
 | R-021 docs | done（PR #25 已合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
 | W1-T04a | done（PR #29 已合并） | 6ac3b2b（squash） | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2 |
 | W1-T04c | done（PR #31 已合并） | c166f5f（squash） | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修 |
-| W1-A03a | done（PR #35 待合并） | bf1a91d | 271 行；44 self-test PASS；dev 14/0/14；C-24 PASS；reviewer 通过（4 minor） | A03b 推迟至首个跨模块 include/agents/WS 前；full 备份 bf7b250 |
-| W1 底座 | T04a/T04c 已合并；A03a 待合并；A03b/T04b 推迟 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；A03a 271 行/44 self-test；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03b 在首个跨模块 include/agents/WS 前；C-18 仅无多授权 |
+| W1-A03a | done（PR #35 已合并） | e1cad0c（squash） | 271 行；44 self-test PASS；dev 14/0/14；C-24 PASS；reviewer 通过（4 minor） | A03b 推迟至首个跨模块 include/agents/WS 前；full 备份 bf7b250 |
+| W1-T01 | pending（旧会话 BLOCKED-PREREQ 已解除；待新会话 Preflight） | - | 基线审计 14/0/14；37 passed/98.60% | R-029；新会话先核对 security-code-reviewer 已加载；Preflight ≤150k/≤30 tools |
+| W1 底座 | T04a/T04c/A03a 已合并；T01 Preflight 待新会话；A03b/T04b 推迟 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；A03a 271 行/44 self-test；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03b 在首个跨模块 include/agents/WS 前；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -37,7 +38,7 @@
 
 > A03a 实际成本（R-028）：A03 full 141,045 + Stage A 185,668 + Stage B 209,130 + reviewer 133,631 = **669,474 tokens**；去除 full 后增量 **528,429**，高于 120–160k 估算，原因是同一审计代理线程恢复时重复携带上下文。按已用 4.09–4.26M + 剩余 1.85–2.54M，W1 总计预测约 **5.94–6.80M** tokens。
 
-> 模型确认（2026-12-08）：主 Agent 当前 deepseek-flash[1m]；builder 与 code-reviewer 均 deepseek-flash[1m]（agent frontmatter 无 `model:`，继承 `CLAUDE_CODE_SUBAGENT_MODEL`）。按任务指定更强 reviewer 的 ops 提案待审。
+> 模型确认（2026-12-08）：主 Agent 当前 deepseek-flash[1m]；builder 与普通 code-reviewer 均 deepseek-flash[1m]（frontmatter 无 `model:`，继承 `CLAUDE_CODE_SUBAGENT_MODEL`）；security-code-reviewer 已在 main（`model: opus` → deepseek-v4-pro[1m]），但当前会话未加载，新会话必须先核对。
 
 > T04c 实际用量（R-026，机械任务合并 Preflight/Execute）：Execute 82,436 tokens / 67 tools / 252.5s；reviewer 85,218 / 24 / 163.3s；合计 **167,654 / 91 / 415.8s**。对照 T04a 分开模式（99,717 + 213,386 + 129,518 = 442,621 / 112 / 607.7s）：tokens −62.1%、tools −18.8%、时间 −31.6%；任务复杂度不同，仅作流程参考。
 
@@ -51,7 +52,7 @@
 
 ## docs 待修清单（攒批，下一次 docs PR）
 - [ ] C-02 语义：现有 C-02 是“前端调用 vs §3.3 文档路径”，与代码路由无关；不在 A03 修改，另立裁决
-- [ ] A03b：跨模块 import（C-26）与 WS 路由检测，必须在第一个 agents 代码或第一个 WS 路由合并之前完成
+- [ ] A03b：跨模块 import（C-26）与 WS 路由检测，必须在第一个跨模块 `include_router`、第一个 agents 代码或第一个 WS 路由合并之前完成（最早者）
 - [ ] A03a：C-24 重接线必须在 T01 合并前完成；若阶段 A 超 220，C-24 优先，C-01 次要夹具移 A03b
 - [ ] T04b 必修 GAP-T04c-02：`_connect` 在 `set_type_codec` 失败时关闭连接并抛出，补负向测试，修正 `start()` docstring 过宽表述
 - [ ] T04b 推迟 W2：必须排在 W2 admin PUT / `system.config_updated` 发射任务之前；W1 内配置变更需重启，不得宣称 ConfigService 完成
