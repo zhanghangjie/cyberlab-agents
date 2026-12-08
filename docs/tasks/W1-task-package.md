@@ -106,8 +106,8 @@
 ### W1-T04 ConfigService 读 + LISTEN
 
 - **depends_on**：W1-T05、W1-T01（T01 可先直读配置，本任务集中化）。
-- **允许修改**：`backend/src/cyberlab/common/config/**`、`backend/tests/unit/test_config_service.py`、`backend/tests/integration/test_config_listen.py`。
-- **禁止修改**：admin 路由、ConfigService update/emit（W2）、其他模块、受保护路径。
+- **允许修改**：`backend/src/cyberlab/common/config/**`、`backend/tests/unit/test_config_service.py`、`backend/tests/integration/test_config_listen.py`、`backend/src/cyberlab/main_api.py`（仅 R-024 最小 lifespan 接线，≤30 行）。
+- **禁止修改**：admin 路由、ConfigService update/emit（W2）、`main_api.py` 中 lifespan 之外的改动、其他模块、受保护路径。
 - **新增测试名**：
   - `test_config_service.py::test_load_41_keys`
   - `::test_missing_key_fail_fast`
@@ -115,9 +115,12 @@
   - `::test_41_keys_match_phase2_table`
   - `test_config_listen.py::test_listen_reload`
   - `::test_polling_fallback`
-- **内容**：启动读 0002 种子的 41 键；类型化 getter；LISTEN `cyberlab_events` + seq 查 `system.config_updated` 后刷新 + 1s 轮询兜底；不实现 update/emit；与 §5.13 41 行表逐键核对。
+  - `::test_reload_invalid_keeps_last_good`
+  - `::test_stop_cancels_listener`
+  - `::test_lifespan_injection`
+- **内容**：启动读 0002 种子的 41 键；类型化 getter；LISTEN `cyberlab_events` + seq 查 `system.config_updated` 后刷新 + 1s 轮询兜底；不实现 update/emit；与 §5.13 41 行表逐键核对；接口/失败语义/`CONFIG_SPEC`/LISTEN 细节按 R-024 执行。
 - **预期审计**：C-19 保持 PASS（更强核对在 T04 测试中）。
-- **diff 预算**：≤350。
+- **diff 预算**：≤350；80%（280 行）自检，超出立即停下拆分。
 
 ### W1-T06 登录限流
 
