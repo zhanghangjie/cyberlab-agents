@@ -13,7 +13,8 @@
 | W1-T05 | done（PR #23 已合并） | 1e71848（squash） | 27 passed；line 98.87%；dev 14/0/14 exit 0；C-18 PASS 58；reviewer 无 blocker/major | T01/T09 日志脱敏后续；username 规则见 R-021 |
 | R-021 docs | done（PR #25 已合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
 | W1-T04a | done（PR #29 待合并） | 64acec4 | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2；#26/#27 待合并 |
-| W1 底座 | T04a 待合并；T04c 执行中；T04b 推迟 W2 | - | T04a 290 行；32 passed/97.46%；审计 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03 未做；C-18 仅无多授权；T03 条件待 Preflight |
+| W1-T04c | done（PR #31 待合并） | 9a46d3d | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修；#30/#31 待合并 |
+| W1 底座 | T04a/T04c 完成，待合并；T04b 推迟 W2 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03 未做；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -35,9 +36,12 @@
 
 > 模型确认（2026-12-08）：builder 与 code-reviewer 均 deepseek-flash[1m]（agent frontmatter 无 `model:`，继承 `CLAUDE_CODE_SUBAGENT_MODEL`）。
 
+> T04c 实际用量（R-026，机械任务合并 Preflight/Execute）：Execute 82,436 tokens / 67 tools / 252.5s；reviewer 85,218 / 24 / 163.3s；合计 **167,654 / 91 / 415.8s**。对照 T04a 分开模式（99,717 + 213,386 + 129,518 = 442,621 / 112 / 607.7s）：tokens −62.1%、tools −18.8%、时间 −31.6%；任务复杂度不同，仅作流程参考。
+
 > 教训（2026-12-08）：T07 886/600、T04 577/350，两次均在完成后才发现超预算；R-025 改为每完成一个文件运行 `git diff --stat`，累计 80% 立即停下报告。
 
 ## docs 待修清单（攒批，下一次 docs PR）
+- [ ] T04b 必修 GAP-T04c-02：`_connect` 在 `set_type_codec` 失败时关闭连接并抛出，补负向测试，修正 `start()` docstring 过宽表述
 - [ ] T04b 推迟 W2：必须排在 W2 admin PUT / `system.config_updated` 发射任务之前；W1 内配置变更需重启，不得宣称 ConfigService 完成
 - [ ] phase2 下一升版批次：R-024 Q1/Q2/Q4/Q5/Q6 契约语义（ConfigService 接口/失败语义/CONFIG_SPEC/LISTEN）
 - [ ] 任务包 L28/L108：T01/T04 顺序与 depends_on 陈旧（按 R-023⑧/R-024 Q3）

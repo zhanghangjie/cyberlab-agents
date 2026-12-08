@@ -144,6 +144,7 @@
 - **禁止修改**：`main_api.py`、admin 路由、ConfigService update/emit（W2）、其他模块、受保护路径。
 - **新增测试名**：`test_config_listen.py::test_listen_reload`、`::test_polling_fallback`、`::test_stop_cancels_listener`、`::test_reconnect_reloads`，以及 `test_config_service.py::test_reload_invalid_keeps_last_good`。
 - **内容**：独立 asyncpg `LISTEN cyberlab_events`；LISTEN→max(seq) 游标→加载；通知或 1s 轮询查 `seq > 游标` 且 `type='system.config_updated'` 后全量重载；断线退避重连且重连后全量重载；stop 取消任务并关连接；热加载失败保留上一份有效快照，仅记键名。
+- **必修 GAP-T04c-02**：`_connect` 在 `set_type_codec` 失败时关闭连接并抛出；补负向测试；修正 `start()` docstring 过宽表述（“异常路径仍关闭连接”）。
 - **预期审计**：C-19 保持 PASS；C-24 保持 PASS（不动 main_api）。
 - **diff 预算**：≤350；按 R-025 过程控制，80%（280 行）自检，超出立即停下拆分。
 
