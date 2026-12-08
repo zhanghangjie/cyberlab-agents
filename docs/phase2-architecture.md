@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.6 · 2026-12-07 · 状态：契约固化版**（R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.7 · 2026-12-08 · 状态：契约固化版**（R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.6 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.7 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.6 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.7 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -67,6 +67,13 @@
 
 - R-016 后端版本：镜像/测试/审计/锁文件生成统一 Python 3.12（R-002、R-016）；3.14 不得用于这三类用途；§1.3 后端行状态由“倾向”改为“已确认”，Pydantic v2 仍为唯一 schema 源。
 - R-017 W/events：§2.6 明确 `W=INSERT`（仅追加，不授 UPDATE/DELETE）、`R+W=SELECT+INSERT` 与 `RW` 区分；`evaluation_revisions`×api 改 `R+W`；`events` 收窄为 api `R+W`、worker `W`、sandbox_manager `W`、llm_gateway `-`；同步 0003 计数（25 表 58 条表级 GRANT + 42 个 `-` 格显式 `REVOKE ALL`）与 W1-T07 任务包。
+
+### 0.7 v1.7 变更摘要（R-021 用户名纯数字规则）
+
+- R-021 取代 R-020 的 username 变体部分：用户名一律为纯数字字符串，长度 1–15、非空，正则 `^[0-9]{1,15}$`；学生学号、教师工号、管理员账号同一规则；全链路按字符串处理，保留前导零，禁止转整数/数值归一化、trim 或 Unicode 归一化。
+- 删除 A/B 变体、advisory lock、应用层 `lower()` 查重与“DB 本身不保证该点”的注记；纯数字无大小写问题，`ux_users_username` 唯一索引足以防重。不改 DDL/迁移（`VARCHAR(64)` 保持），DB CHECK/函数索引列为 P3 备选（§6.6）。
+- 新增 §5.19 用户名规则；同步 §2.2 users 说明、§3.2 400/401/409 语义、§3.3 auth/login 与 `POST /admin/users`、§3.4/§3.5 `LoginRequest`/`UserCreateRequest`（`UserCreateRequest` 1–15 + `^[0-9]{1,15}$`）、§5.14 CSV（BOM/前导零/空白行/`E+` 拒绝）与 §5.18 `PHASE2_VERSION`。
+- 不新增错误码：格式非法 400 `VALIDATION_ERROR`（创建入口）；重名 409 `USER_EXISTS`；登录格式不符一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`）；403 `USER_DISABLED` 仅在用户名与密码均正确后。
 
 ---
 
@@ -720,6 +727,8 @@ COMMENT ON COLUMN terminal_tickets.consumed_by_ip IS '消费方 IP，仅审计�
 COMMIT;
 ```
 
+> **用户名规则（R-021）**：`users.username` 为纯数字字符串 1–15 位（`^[0-9]{1,15}$`），按字符串处理并保留前导零；`VARCHAR(64)` 与 `ux_users_username` 唯一索引不变，不新增 DB CHECK/函数索引（P3 备选见 §6.6）；应用层校验见 §5.19。
+
 ### 2.3 默认权重与系统参数种子
 
 #### 2.3.1 默认权重行（brief Q-02 默认 50/20/15/15）
@@ -1218,12 +1227,12 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 
 | HTTP | 错误码 | 场景 |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` / `INVALID_LAST_EVENT_ID` | 参数非法/SSE 重放 ID 非数字 |
-| 401 | `UNAUTHENTICATED` / `TOKEN_EXPIRED` / `AUTH_PROVIDER_UNSUPPORTED` / `TERMINAL_TICKET_INVALID` / `INVALID_CREDENTIALS` | 未登录/过期/oidc 不可登录/票据无效或已消费/登录或改密凭据错误（账号不存在、密码错误、已禁用但密码错误，一律同码） |
+| 400 | `VALIDATION_ERROR` / `INVALID_LAST_EVENT_ID` | 参数非法/SSE 重放 ID 非数字/用户名格式非法（创建入口，§5.19） |
+| 401 | `UNAUTHENTICATED` / `TOKEN_EXPIRED` / `AUTH_PROVIDER_UNSUPPORTED` / `TERMINAL_TICKET_INVALID` / `INVALID_CREDENTIALS` | 未登录/过期/oidc 不可登录/票据无效或已消费/登录或改密凭据错误（账号不存在、密码错误、已禁用但密码错误，一律同码）；登录用户名不符合 §5.19 格式（字母、空、超 15 位）一律按账号不存在处理，统一本码 |
 | 403 | `FORBIDDEN` / `NOT_CLASS_MEMBER` / `NOT_RESOURCE_OWNER` / `USER_DISABLED` / `PASSWORD_CHANGE_REQUIRED` / `RANGE_COOKIE_INVALID` / `BLACKBOARD_WRITE_DENIED` | 越权/禁用/未改初始密码/Cookie 无效/黑板越权 |
 | 404 | `NOT_FOUND` / `SANDBOX_NOT_FOUND` | 资源不存在 |
 | 405 | `METHOD_NOT_ALLOWED` | `/range` 非 GET/POST/PUT/DELETE |
-| 409 | `CONFLICT` / `IDEMPOTENCY_CONFLICT` / `ATTEMPT_CONFLICT` / `SESSION_NOT_ACTIVE` / `SANDBOX_NOT_READY` / `SANDBOX_DESTROYED` / `SANDBOX_FAILED` / `SANDBOX_ORPHANED` / `HINT_EXHAUSTED` / `SIM_RUN_FINISHED` / `EVALUATION_VERSION_CONFLICT` / `EVALUATION_LOCKED` / `EVALUATION_IN_PROGRESS` / `RE_REVIEW_LIMIT_EXCEEDED` / `REPORT_NOT_CONFIRMED` / `REPORT_LOCKED` / `BLACKBOARD_VERSION_CONFLICT` / `USER_EXISTS` / `DUPLICATE_STUDENT_NO` | 状态/并发/唯一性冲突 |
+| 409 | `CONFLICT` / `IDEMPOTENCY_CONFLICT` / `ATTEMPT_CONFLICT` / `SESSION_NOT_ACTIVE` / `SANDBOX_NOT_READY` / `SANDBOX_DESTROYED` / `SANDBOX_FAILED` / `SANDBOX_ORPHANED` / `HINT_EXHAUSTED` / `SIM_RUN_FINISHED` / `EVALUATION_VERSION_CONFLICT` / `EVALUATION_LOCKED` / `EVALUATION_IN_PROGRESS` / `RE_REVIEW_LIMIT_EXCEEDED` / `REPORT_NOT_CONFIRMED` / `REPORT_LOCKED` / `BLACKBOARD_VERSION_CONFLICT` / `USER_EXISTS` / `DUPLICATE_STUDENT_NO` | 状态/并发/唯一性冲突；`USER_EXISTS` 表示用户名重名，纯数字无大小写问题，唯一索引防重（§5.19） |
 | 410 | `SANDBOX_LOST` | 容器丢失（重建入口） |
 | 422 | `POLICY_BLOCKED` / `INVALID_ACTION` / `SCENARIO_NOT_ASSIGNED` / `SCENARIO_KIND_MISMATCH` / `PURPOSE_NOT_ALLOWED` / `ASSIGNMENT_MISMATCH` / `CSV_IMPORT_FAILED` / `INVALID_PASSWORD` / `INVALID_CONFIG_VALUE` | 业务拒绝/新密码不合规/配置值非法 |
 | 429 | `RATE_LIMITED` / `HINT_COOLDOWN` / `QUOTA_EXCEEDED` / `TOKEN_BUDGET_EXCEEDED` | 限流/配额/预算；`Retry-After` 必需 |
@@ -1243,6 +1252,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | POST | `/auth/change-password` | 登录（含 `must_change_password=true`） | `ChangePasswordRequest` → `PasswordChangeResponse` | 401 INVALID_CREDENTIALS, 422 INVALID_PASSWORD（旧密码错误 401；新密码不满足 auth.password_min_length 422） | B-07, R-012 |
 
 > v1 关闭自助注册：无 `/auth/register`。管理员建号、教师 CSV 导入（§5.14）。
+> 用户名规则（R-021）：登录名必须为纯数字字符串 1–15 位（§5.19）；任何不符合格式的输入（字母、空、超 15 位）一律按账号不存在处理——dummy Argon2 + 统一 401 INVALID_CREDENTIALS；403 USER_DISABLED 仅在用户名与密码均正确后返回。
 
 #### class
 
@@ -1364,7 +1374,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | Method | Path | 鉴权 | 请求 → 响应 | 主要错误 | 回溯 |
 |---|---|---|---|---|---|
 | GET | `/admin/users` | 管理员 | 查询 → `Page<UserView>` | 403 | US-017, C-11 |
-| POST | `/admin/users` | 管理员 | `UserCreateRequest` → 201 `UserCreatedResponse`（含一次性初始凭据） | 403, 409 USER_EXISTS, 422 | US-017, B-07 |
+| POST | `/admin/users` | 管理员 | `UserCreateRequest` → 201 `UserCreatedResponse`（含一次性初始凭据） | 400 VALIDATION_ERROR（用户名格式，§5.19）, 403, 409 USER_EXISTS（用户名重名；唯一索引防重）, 422 | US-017, B-07, R-021, §5.19 |
 | PATCH | `/admin/users/{user_id}` | 管理员 | `UserPatchRequest` → `UserView` | 403, 404, 409, 422 | US-017 |
 | GET | `/admin/weights/global` | 管理员 | 无 → `WeightConfigView` | 403, 404 | Q-02 |
 | PUT | `/admin/weights/global` | 管理员 | `WeightConfigUpsert` → `WeightConfigView` | 403, 409, 422 | Q-02 |
@@ -1372,6 +1382,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | PUT | `/admin/quotas` | 管理员 | `QuotaConfig` → `QuotaConfig` | 403, 409, 422 | US-018, C-16 |
 | GET | `/admin/system-config` | 管理员 | 无 → `SystemConfigEntryView[]` | 403 | C-16 |
 | PUT | `/admin/system-config/{config_key}` | 管理员 | `SystemConfigUpdateRequest` → `SystemConfigEntryView` | 403, 404, 422 INVALID_CONFIG_VALUE（值不满足该 key 约束） | C-16, R-012 |
+> 用户名规则（R-021）：`POST /admin/users` 的 `username` 必须为纯数字字符串 1–15 位（`^[0-9]{1,15}$`，§5.19）；格式非法 400 VALIDATION_ERROR；重名 409 USER_EXISTS（`ux_users_username` 唯一索引防重，纯数字无大小写问题）。
 
 #### events
 
@@ -1432,6 +1443,7 @@ export interface ApiErrorBody { code: string; message: string; details: Record<s
 export interface ApiError { error: ApiErrorBody; }
 
 export interface UserView { user_id: string; username: string; student_no: string | null; display_name: string; role: Role; email: string | null; status: UserStatus; auth_provider: 'local' | 'oidc'; must_change_password: boolean; created_at: string; last_login_at: string | null; }
+/** 登录用户名应为纯数字字符串 1–15 位（^[0-9]{1,15}$）；格式不符按账号不存在处理并统一 401（§5.19）。 */
 export interface LoginRequest { username: string; password: string; }
 export interface LoginResponse { access_token: string; token_type: 'bearer'; expires_in: number; must_change_password: boolean; user: UserView; }
 export interface ChangePasswordRequest { current_password: string; new_password: string; }
@@ -1528,6 +1540,7 @@ export interface PolicyEventView { policy_event_id: string; session_id: string |
 export interface MasteryCell { student_id: string; skill_id: string; elo: number; level: string; }
 export interface MasteryHeatmapView { class_id: string; cells: MasteryCell[]; }
 export interface ClassDashboardView { class_id: string; student_count: number; active_sessions: number; provisioning_sessions: number; completed_sessions: number; sandbox_ready: number; sandbox_running: number; average_score: number | null; mastery_heatmap: MasteryCell[]; policy_block_count: number; updated_at: string; }
+/** 创建用户的 username 必须为纯数字字符串 1–15 位（^[0-9]{1,15}$），按字符串处理并保留前导零（§5.19）。 */
 export interface UserCreateRequest { username: string; display_name: string; role: Role; student_no: string | null; email: string | null; initial_password: string | null; }
 export interface UserCreatedResponse { user: UserView; initial_password: string | null; }
 export interface UserPatchRequest { display_name?: string; email?: string | null; role?: Role; status?: UserStatus; student_no?: string | null; }
@@ -1545,7 +1558,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-class LoginRequest(ContractModel): username: str = Field(min_length=1, max_length=64); password: str = Field(min_length=1, max_length=128)
+# 登录用户名不做请求层长度/pattern 校验：格式不符（字母/空/超 15 位）按账号不存在处理，统一 401（§5.19）。
+class LoginRequest(ContractModel): username: str; password: str = Field(min_length=1, max_length=128)
 class ChangePasswordRequest(ContractModel): current_password: str = Field(min_length=1, max_length=128); new_password: str = Field(min_length=8, max_length=128)
 class PasswordChangeResponse(ContractModel): changed: bool; must_change_password: bool
 class ClassCreateRequest(ContractModel): name: str = Field(min_length=1, max_length=128); term: str | None = None
@@ -1581,7 +1595,8 @@ class ReportPatchRequest(ContractModel): student_notes: str = Field(max_length=1
 class ReportReviewRequest(ContractModel): decision: Literal["approve","return"]; teacher_comment: str = Field(min_length=1, max_length=2000)
 class WeightSet(ContractModel): practical: float = Field(ge=0, le=1); innovation: float = Field(ge=0, le=1); teamwork: float = Field(ge=0, le=1); literacy: float = Field(ge=0, le=1)
 class WeightConfigUpsert(ContractModel): config_json: WeightSet; effective_from: datetime | None = None
-class UserCreateRequest(ContractModel): username: str; display_name: str; role: Literal["student","teacher","admin"]; student_no: str | None = None; email: str | None = None; initial_password: str | None = Field(default=None, min_length=8, max_length=128)
+# 用户名规则（R-021）：纯数字 1–15 位；pattern 为前端校验唯一源（§5.19）。
+class UserCreateRequest(ContractModel): username: str = Field(min_length=1, max_length=15, pattern=r"^[0-9]{1,15}$"); display_name: str; role: Literal["student","teacher","admin"]; student_no: str | None = None; email: str | None = None; initial_password: str | None = Field(default=None, min_length=8, max_length=128)
 class UserPatchRequest(ContractModel): display_name: str | None = None; email: str | None = None; role: Literal["student","teacher","admin"] | None = None; status: Literal["active","disabled"] | None = None; student_no: str | None = None
 class SystemConfigUpdateRequest(ContractModel): config_json: Any
 class LogAnalysisSubmissionRequest(ContractModel): client_seq: int = Field(ge=1); suspicious_sources: list[SuspiciousSource] = Field(max_length=100); timeline: list[TimelineEntry] = Field(max_length=200); remediation: list[RemediationItem] = Field(max_length=100); notes: str | None = Field(default=None, max_length=5000)
@@ -2694,15 +2709,19 @@ K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）
 
 ### 5.14 账号创建与 CSV 导入（B-07/C-10）
 
-- v1 关闭自助注册。账号来源：管理员创建；教师在本班 CSV 批量导入自动建号。
-- CSV：UTF-8、首行表头 `student_no,display_name,username,email`；`student_no`、`display_name` 必填；`username` 缺省取 `student_no`；最多 `csv.import_max_rows=500` 行；教师仅本班。
+- v1 关闭自助注册。账号来源：管理员创建；教师在本班 CSV 批量导入自动建号。所有新建用户名必须满足 §5.19（R-021：纯数字字符串 1–15 位）。
+- CSV：UTF-8（允许 BOM）、首行表头 `student_no,display_name,username,email`；`student_no`、`display_name` 必填；`username` 缺省取 `student_no`；`username`、`student_no` 一律按字符串读取——不转整数、不 trim、不做 Unicode 归一化，保留前导零；最多 `csv.import_max_rows=500` 行；教师仅本班。
 - 处理规则：
   - 文件内重复学号：首行处理，后续行 `failed/DUPLICATE_STUDENT_NO`。
-  - 已存在用户（按 `student_no` 或 `username`）：若为 `student` 且未禁用 → 加入本班（`added`）；已是成员 → `skipped/ALREADY_MEMBER`；`teacher/admin` 或禁用 → `failed/USER_EXISTS|USER_DISABLED`。
+  - 已存在用户（按 `student_no` 或 `username` 精确字符串匹配）：若为 `student` 且未禁用 → 加入本班（`added`）；已是成员 → `skipped/ALREADY_MEMBER`；`teacher/admin` 或禁用 → `failed/USER_EXISTS|USER_DISABLED`。
+  - `username` 缺省值或显式值不满足 §5.19：该行 `failed/VALIDATION_ERROR`，不得静默截断、补零、转整数或改写；`0231001` 导入后必须原样保留前导零。
+  - CSV 首尾空白行：按 `failed/VALIDATION_ERROR` 记录，不静默忽略。
+  - `username` 列含 `E+` 的值（疑似 Excel 科学计数法）：该行 `failed/VALIDATION_ERROR`，提示“疑似 Excel 科学计数法，请将该列设为文本后重新导出”；不得按浮点数解析。
   - 不存在 → 创建 `student` 用户，随机一次性初始密码（≥12 位），只存 Argon2id 哈希，`must_change_password=true`。
 - 响应逐行 `MemberImportRowResult{row_no,student_no,username,status,code,message,initial_password}`；成功创建行的 `initial_password` **仅在本次响应返回一次**，不落库/日志；教师负责当面或安全渠道分发。整体失败（表头错误/超行数）422 `CSV_IMPORT_FAILED`。
 - 首次登录：`LoginResponse.must_change_password=true`；除 `/auth/me`、`/auth/change-password` 外一律 403 `PASSWORD_CHANGE_REQUIRED`；改密成功后置 false。
-- 管理员建号同样返回一次性 `initial_password`（或管理员显式提供），规则一致。
+- 管理员建号同样返回一次性 `initial_password`（或管理员显式提供），规则一致（用户名须满足 §5.19；管理员用户名由 T09 CLI 命令行参数传入，不得写死 `admin`）。
+- 测试要求（随 CSV 导入实现，W2+）：UTF-8 BOM 可解析、`0231001` 前导零原样保留、首尾空白行 `VALIDATION_ERROR`、`E+` 拒绝并返回指定提示；均须自动化测试覆盖。
 
 ### 5.15 flag 生成与注入（B-04 + 遗漏-01）
 
@@ -2781,10 +2800,70 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.6"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.7"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
+
+### 5.19 用户名规则（R-021，纯数字字符串）
+
+适用对象：学生学号、教师工号、管理员账号共用 `users.username` 规则。适用入口：`W1-T09` bootstrap CLI、`POST /admin/users`（W2）、教师 CSV 导入（§5.14）；登录按本节“登录语义”处理，不套用创建入口的 400。
+
+**格式规则**
+
+| 项 | 规则 |
+|---|---|
+| 类型 | 字符串（非整数）；全链路不得转整数或做数值归一化 |
+| 长度 | 1–15 个字符，非空 |
+| 正则 | `^[0-9]{1,15}$`（OpenAPI/Pydantic 同一 pattern） |
+| 字符集 | 仅 ASCII 数字 `0-9`；不允许字母、空白、符号、中文等 |
+| 前导零 | 保留；`0231001` 与 `231001` 是不同用户名，按原字符串存储、比较、展示 |
+| 归一化 | 不 trim、不做 Unicode 归一化、不补零/截断、不转大小写（纯数字无大小写） |
+| 存量 | 不回溯校验、不批量改写；发现非数字存量账号仅登记，迁移/清理另立任务；新增夹具/种子/测试账号一律数字字符串（如 `0000000001`），不得使用 `admin`/`student01`/`alice` 等字母名 |
+
+**唯一性与创建**
+
+- `ux_users_username` 唯一索引（精确字符串）即防重充分条件：纯数字无大小写问题，不需要应用层大小写归一化查重或数据库函数索引。
+- 创建入口（CLI/API/CSV）写入前校验 `^[0-9]{1,15}$`；非法：API 400 `VALIDATION_ERROR`，CLI 非零退出，CSV 行 `failed/VALIDATION_ERROR`；不新增错误码。
+- 重名：API 409 `USER_EXISTS`；CLI 非零退出并输出 `USER_EXISTS`；CSV 行 `failed/USER_EXISTS`；不得静默覆盖。
+- DB 保持 `VARCHAR(64)` 与现有唯一索引，不新增 CHECK/函数索引；DB CHECK 为 P3 备选（§6.6）。
+
+**登录语义**
+
+- 登录用户名按精确字符串匹配。
+- 任何不符合上述格式的输入（字母、空、超 15 位、空白等）一律按账号不存在处理：执行 dummy Argon2 校验并返回统一 401 `INVALID_CREDENTIALS`；不得因格式不符返回 400/422 或不同错误码。
+- 403 `USER_DISABLED` 仅在用户名与密码均正确后返回。
+- 为保证该语义，`LoginRequest.username` 不做请求层 `min_length`/`pattern` 校验（接受任意字符串），由认证用例统一按“账号不存在”处理；不得在路由层提前 422。
+
+**PII 与日志**
+
+- 学号/工号属个人信息。日志、事件、错误响应不得记录完整用户名或原始输入；失败登录日志中的用户名按 governance §5.3.5 脱敏/哈希（T01/T06 验收与测试）。
+- CLI/CSV/导入响应中的一次性凭据不落日志；用户名展示按角色权限裁剪。
+
+**前端**
+
+- 用户名使用文本输入框，可设 `inputMode="numeric"`；禁止 `type="number"`（避免前导零丢失与数值归一化）。
+- 校验规则以后端 OpenAPI `pattern` 为唯一源（`^[0-9]{1,15}$`），前端不得另写一套。
+
+**CSV**
+
+- 见 §5.14：username 列按字符串读取，保留前导零（`0231001` 导入后原样）；处理 UTF-8 BOM；不 trim；首尾空白行 `VALIDATION_ERROR`；含 `E+` 的值 `VALIDATION_ERROR` 并提示“疑似 Excel 科学计数法，请将该列设为文本后重新导出”。
+
+**T09 CLI**
+
+- 首个管理员用户名由命令行参数传入（纯数字字符串）；代码、文档、`.env.example` 不得写死 `admin`。
+- 密码仍不得经命令行参数传入（只允许交互输入、stdin 或环境变量）。
+
+**落点（审计用）**
+
+| 位置 | 内容 |
+|---|---|
+| §2.2 | `users.username` 保持 `VARCHAR(64)`；不新增 DB CHECK/函数索引 |
+| §3.2 | 400 创建入口格式非法；401 登录格式不符统一按账号不存在；409 重名 |
+| §3.3 | auth/login 语义；`POST /admin/users` 400/409 |
+| §3.4/§3.5 | `LoginRequest` 不校验格式；`UserCreateRequest` 1–15 + `^[0-9]{1,15}$` |
+| §5.14 | CSV 字符串读取、前导零、BOM、空白行、`E+` |
+| 任务包 | T01 统一 401 + 日志脱敏；T09 CLI 参数与纯数字校验 |
 
 ---
 
@@ -2881,6 +2960,14 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 10. `session.activated` 等 7 事件已存在，无需补；仅补 §3.8.1 核验表，避免"只在枚举不在 payload"的误判。
 11. 代码入口健康探针曾用 `/health`（与 §1.2 的 `/healthz` 不一致，审查发现 6）→ 2026-12-05 统一为 `/healthz` 并在 §3.3 登记 platform 路由组。
 
+### 6.6 R-021 用户名规则：备选与已知风险（2026-12-08）
+
+| 编号 | 类型 | 内容 | 影响 | 建议 |
+|---|---|---|---|---|
+| U-21-1 | 备选（P3，未采纳） | DB 级 CHECK（`username ~ '^[0-9]{1,15}$'`）或函数唯一索引 | 需新增迁移、存量校验/回填与 IntegrityError→HTTP 映射；本轮不改 DDL/迁移 | 保持应用层校验更严（`VARCHAR(64)`）；如后续要 DB 兜底，另立 R 裁决与迁移任务 |
+| U-21-2 | 并发风险（已评估） | 创建重名并发由 `ux_users_username` 唯一索引原子保证；纯数字无大小写问题，无 `lower()` 竞态 | 并发创建同名时数据库返回唯一冲突，API 映射 409 `USER_EXISTS`；不需要 advisory lock | v1 不加应用层锁；捕获唯一冲突并返回 409 |
+| U-21-3 | 存量数据 | 存量非数字用户名不回溯校验/不改写 | 登录仍按原字符串精确匹配；新建入口按新规则 | 仅登记清单；迁移/清理另立任务（本轮不修改） |
+
 ---
 
 ## 7. 阶段三开工前置检查表 (Definition of Ready)
@@ -2949,4 +3036,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.6（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.7（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则））。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
