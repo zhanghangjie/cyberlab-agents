@@ -12,7 +12,7 @@
 | T-007 | done（audit #19 + ops #20） | 74ce02c（squash） | tests/contract 12 passed；静态审计未改 exit 0；600 行；contract-db-tests job 八门绿 | ops #20 合并后把 job 加入 required checks |
 | W1-T05 | done（PR #23 已合并） | 1e71848（squash） | 27 passed；line 98.87%；dev 14/0/14 exit 0；C-18 PASS 58；reviewer 无 blocker/major | T01/T09 日志脱敏后续；username 规则见 R-021 |
 | R-021 docs | done（PR #25 已合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
-| W1 底座 | T04 Preflight 完成；R-024 批准，进入 Execute | - | T04 Preflight 99,717 tokens / 41 tools / 175.2s；读取约 2,250 行 | R-021/#25、#24 已合并；C-18 仅无多授权；T03 条件待 Preflight |
+| W1 底座 | T04a 执行中（R-025 拆分） | - | T04 Preflight 99,717；Execute 185,427；T04a 未提交 | T04a 合并后、T04b 前注明“ConfigService 尚无热加载”；A03 未做；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -27,6 +27,12 @@
 > 许可证复核（2026-12-08）：PyJWT 2.15.1、argon2-cffi 25.1.0、argon2-cffi-bindings 26.2.0 的 License-Expression 均为 MIT（.venv dist-info）。
 
 > T04 Preflight 读取清单（2026-12-08，约 2,250 行）：任务包 292；phase2 495（§2.2/§2.6/§3.8/§5.4/§5.13/§2.3.2 等）；governance 336；决策日志 ≈20；仓储/模型/session/main_api/0002/conftest/T05 测试 ≈1,007；grep 片段 ≈90。用量 99,717 tokens / 41 tools / 175.2s。
+
+> T04 实际用量（2026-12-08）：Preflight 99,717 tokens / 41 tools / 175.2s；Execute 185,427 / 94 / 770.6s；reviewer 待补。T04 实做 577 行超 350，已 BLOCKED 并按 R-025 拆分；C-24 回归在 T04a 修复。
+
+> W1 剩余估算（R-025 后，子代理 tokens，含 Preflight/Execute/reviewer，不含主 Agent）：T04a 增量 150–200k；T04b 170–220k；T01 500–650k；T06 250–300k；T02 280–350k；T09 150–200k；A01–A03 300–400k；合计约 1.8–2.3M；含主 Agent 约 2.3–2.9M。T04b 可后置 W2，T01/T06/T02 仅依赖 T04a。
+
+> 教训（2026-12-08）：T07 886/600、T04 577/350，两次均在完成后才发现超预算；R-025 改为每完成一个文件运行 `git diff --stat`，累计 80% 立即停下报告。
 
 ## docs 待修清单（攒批，下一次 docs PR）
 - [ ] phase2 下一升版批次：R-024 Q1/Q2/Q4/Q5/Q6 契约语义（ConfigService 接口/失败语义/CONFIG_SPEC/LISTEN）
