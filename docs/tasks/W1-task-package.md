@@ -171,7 +171,7 @@
 
 ### A03b 跨模块/WS 路由解析（audit/，R-028，推迟）
 
-- **depends_on**：A03a；必须在第一个 agents 代码或第一个 WS 路由合并之前完成。
+- **depends_on**：A03a；必须在第一个跨模块 `include_router`、第一个 agents 代码或第一个 WS 路由合并之前完成（以最早者为准）。
 - **内容**：跨模块 import 路由解析（C-26）与 WS 路由检测；从 `audit/r027-route-parser-full` 取剩余 hunk；不得回退 A03a。
 - **预算/验收**：Preflight 后定预算；80% 过程控制；audit-maintainer 执行、code-reviewer 复审、用户手动合并。
 
