@@ -1,6 +1,7 @@
 """CyberLab API 极简入口（本批仅提供 /healthz；模块名按 phase2 §1.5 契约）。
 
-本模块不连接数据库即可启动；/healthz 每次以 SELECT 1 探测 DB 状态。
+导入本模块不连接数据库；但应用启动（lifespan）要求 DB 可达且 41 键
+system_config 校验通过，否则启动失败。/healthz 每次以 SELECT 1 探测 DB 状态。
 """
 from __future__ import annotations
 
