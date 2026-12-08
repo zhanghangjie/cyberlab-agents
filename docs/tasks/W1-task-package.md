@@ -97,6 +97,7 @@
   - `::test_me_uses_db_role`
   - `::test_password_change_required_blocks_others`
   - `::test_logs_do_not_contain_password_or_token`
+  - `::test_lifespan_injection`（承接 T04a GAP-01：`create_app` 注入 fake ConfigService，进入 lifespan 断言 start/stop 与启动失败路径；若 T04b 在 W1 执行，可移至 T04b）
 - **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；用户名纯数字规则（R-021）：登录输入字母/空/超 15 位一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），`LoginRequest.username` 不在请求层做长度/pattern 校验；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
 - **超限拆分**：若预计 >600 行，先做 **W1-T00a**：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
 - **预期审计**：C-07/C-13 NI→PASS；若 T00a 已做，C-15 在 T00a 转 PASS；C-01 仍 NI。
@@ -129,7 +130,7 @@
 - **depends_on**：W1-T05。
 - **允许修改**：`backend/src/cyberlab/common/config/**`、`backend/src/cyberlab/main_api.py`（仅 R-024 最小 lifespan 接线，≤30 行）、`backend/tests/unit/test_config_service.py`。
 - **禁止修改**：LISTEN/游标/轮询/重连代码、`test_config_listen.py`、admin 路由、ConfigService update/emit（W2）、其他模块、受保护路径。
-- **新增测试名**：`test_config_service.py` 5 个单元测试（原 4 个 + `::test_typed_getters_and_snapshot`）。
+- **新增测试名**：`test_config_service.py` 5 个单元测试（原 4 个 + `::test_getters_and_snapshot`）。
 - **内容**：`CONFIG_SPEC`（按 0002 字面量）、启动整表校验、同步 getter/`snapshot`、`start/stop` 单次加载、main_api 最小 lifespan 接线；`C-24` 修复为先 `app = create_app()` 再 `@app.get("/healthz")` 恢复装饰器注册。
 - **预期审计**：**14 PASS / 0 FAIL / 14 NI，exit 0，C-24 PASS**；C-19 保持 PASS。
 - **diff 预算**：目标 ≤300，硬上限 350；按 R-025 过程控制，每完成一个文件 `git diff --stat`，累计 80%（240 行）立即停下报告。

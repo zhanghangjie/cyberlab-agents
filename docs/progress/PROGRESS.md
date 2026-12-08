@@ -12,7 +12,8 @@
 | T-007 | done（audit #19 + ops #20） | 74ce02c（squash） | tests/contract 12 passed；静态审计未改 exit 0；600 行；contract-db-tests job 八门绿 | ops #20 合并后把 job 加入 required checks |
 | W1-T05 | done（PR #23 已合并） | 1e71848（squash） | 27 passed；line 98.87%；dev 14/0/14 exit 0；C-18 PASS 58；reviewer 无 blocker/major | T01/T09 日志脱敏后续；username 规则见 R-021 |
 | R-021 docs | done（PR #25 已合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
-| W1 底座 | T04a 执行中（R-025 拆分） | - | T04 Preflight 99,717；Execute 185,427；T04a 未提交 | T04a 合并后、T04b 前注明“ConfigService 尚无热加载”；A03 未做；C-18 仅无多授权；T03 条件待 Preflight |
+| W1-T04a | done（PR #29 待合并） | 64acec4 | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 lifespan 测试转入 T01/T04b；T04b 待定；#26/#27 待合并 |
+| W1 底座 | T04a 完成，待合并；T04b 待用户决定 | - | T04a 290 行；32 passed/97.46%；审计 14/0/14 | T04a 合并后、T04b 前注明“ConfigService 尚无热加载”；A03 未做；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -28,7 +29,7 @@
 
 > T04 Preflight 读取清单（2026-12-08，约 2,250 行）：任务包 292；phase2 495（§2.2/§2.6/§3.8/§5.4/§5.13/§2.3.2 等）；governance 336；决策日志 ≈20；仓储/模型/session/main_api/0002/conftest/T05 测试 ≈1,007；grep 片段 ≈90。用量 99,717 tokens / 41 tools / 175.2s。
 
-> T04 实际用量（2026-12-08）：Preflight 99,717 tokens / 41 tools / 175.2s；Execute 185,427 / 94 / 770.6s；reviewer 待补。T04 实做 577 行超 350，已 BLOCKED 并按 R-025 拆分；C-24 回归在 T04a 修复。
+> T04 实际用量（2026-12-08）：Preflight 99,717 tokens / 41 tools / 175.2s；首次 Execute（577 行，BLOCKED 后拆分）185,427 / 94 / 770.6s；T04a Execute 213,386 / 19 / 188.1s；reviewer 129,518 / 47 / 254.3s；合计 628,048 / 201 / 1,388.2s（不含主 Agent 与 T04b）。T04a PR #29 待合并；GAP-01 为 lifespan 注入测试，转入 T01/T04b。
 
 > W1 剩余估算（R-025 后，子代理 tokens，含 Preflight/Execute/reviewer，不含主 Agent）：T04a 增量 150–200k；T04b 170–220k；T01 500–650k；T06 250–300k；T02 280–350k；T09 150–200k；A01–A03 300–400k；合计约 1.8–2.3M；含主 Agent 约 2.3–2.9M。T04b 可后置 W2，T01/T06/T02 仅依赖 T04a。
 
