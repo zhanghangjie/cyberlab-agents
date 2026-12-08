@@ -33,6 +33,8 @@
 | — | W1-A01/A02 | audit 任务，T07 之后串行；不得与 builder 同时写盘 |
 | — | W1-T08 | OpenAPI 导出与提交校验；**W3 任务，不在 W1** |
 
+> R-025/R-026 顺序覆盖：T04 拆为 T04a（W1）→ T04c（W1 加固）→ A03 → T01 Preflight（含会商）→ T01 → T06 → T02 → T09；T04b 推迟 W2，且必须排在 W2 admin PUT / `system.config_updated` 发射任务之前；A01/A02 另排。均串行，不并发写盘。
+
 **T03 规则**：若 phase2 §3.8 无 T01/T02/T06 所需事件（当前检索无 auth/login 事件），则 T03 推迟到 W2；**不得写 W1 内无人调用的代码**。若 Preflight 发现必须发事件，则 T03 提前到 T01 之后并在任务包中补充发射点。
 
 ## 3. 任务明细
@@ -97,7 +99,7 @@
   - `::test_me_uses_db_role`
   - `::test_password_change_required_blocks_others`
   - `::test_logs_do_not_contain_password_or_token`
-  - `::test_lifespan_injection`（承接 T04a GAP-01：`create_app` 注入 fake ConfigService，进入 lifespan 断言 start/stop 与启动失败路径；若 T04b 在 W1 执行，可移至 T04b）
+  - 注：GAP-01 `test_lifespan_injection` 已按 R-026 提前到 T04c，不在 T01 重复。
 - **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；用户名纯数字规则（R-021）：登录输入字母/空/超 15 位一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），`LoginRequest.username` 不在请求层做长度/pattern 校验；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
 - **超限拆分**：若预计 >600 行，先做 **W1-T00a**：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
 - **预期审计**：C-07/C-13 NI→PASS；若 T00a 已做，C-15 在 T00a 转 PASS；C-01 仍 NI。
@@ -135,9 +137,9 @@
 - **预期审计**：**14 PASS / 0 FAIL / 14 NI，exit 0，C-24 PASS**；C-19 保持 PASS。
 - **diff 预算**：目标 ≤300，硬上限 350；按 R-025 过程控制，每完成一个文件 `git diff --stat`，累计 80%（240 行）立即停下报告。
 
-### W1-T04b ConfigService LISTEN（R-025）
+### W1-T04b ConfigService LISTEN（R-025；W2 执行，R-026）
 
-- **depends_on**：W1-T04a。
+- **depends_on**：W1-T04a；W2 执行，必须排在 W2 admin PUT / `system.config_updated` 发射任务之前；W1 不执行。
 - **允许修改**：`backend/src/cyberlab/common/config/**`、`backend/tests/unit/test_config_service.py`、`backend/tests/integration/test_config_listen.py`。
 - **禁止修改**：`main_api.py`、admin 路由、ConfigService update/emit（W2）、其他模块、受保护路径。
 - **新增测试名**：`test_config_listen.py::test_listen_reload`、`::test_polling_fallback`、`::test_stop_cancels_listener`、`::test_reconnect_reloads`，以及 `test_config_service.py::test_reload_invalid_keeps_last_good`。
@@ -145,9 +147,19 @@
 - **预期审计**：C-19 保持 PASS；C-24 保持 PASS（不动 main_api）。
 - **diff 预算**：≤350；按 R-025 过程控制，80%（280 行）自检，超出立即停下拆分。
 
+### W1-T04c ConfigService 加固（R-026）
+
+- **depends_on**：W1-T04a；串行，排在 A03 之前。
+- **允许修改**：`backend/src/cyberlab/common/config/**`、`backend/src/cyberlab/main_api.py`（净增 ≤15 行）、`backend/tests/unit/test_config_service.py`。
+- **禁止修改**：LISTEN/轮询/重连（T04b）、admin 路由、ConfigService update/emit（W2）、其他模块、受保护路径。
+- **测试**：启动期额外键报 ConfigError；`start()` 部分失败清理连接；`test_lifespan_injection`（create_app 注入 fake，进入 lifespan 断言 start/stop 与启动失败路径）；私有化 `config_value_matches` 后同步测试。
+- **内容**：a 启动期 DB 出现 `CONFIG_SPEC` 之外的键→抛 `ConfigError`（漂移检测，信息仅含键名）；运行期行为留 T04b（忽略并记日志）；b `start()` 部分失败清理连接/后台任务（try/finally）；c `config_value_matches` 私有化；d main_api 文档与实现一致；e GAP-01 从 T01 提前到本任务。
+- **预期审计**：14 PASS / 0 FAIL / 14 NI，C-24 PASS，C-19 PASS。
+- **diff 预算**：≤120；80%（96 行）过程自检，超出立即停下拆分；适用机械任务合并 Preflight/Execute。
+
 ### A03 路由解析器扩展（audit/，R-025）
 
-- **顺序**：T04b 完成后、T01 Preflight 之前；audit/ 分支，不得与 builder 同时写盘。
+- **顺序**：T04c 完成后、T01 Preflight 之前；audit/ 分支，不得与 builder 同时写盘。
 - **内容**：路由解析器支持 `add_api_route`、`APIRouter`（含 `prefix`）、`include_router`；必须带正反自测夹具，包括“未登记路由必须报出”；不得改变 C-18 等既有检查语义。
 - **验收**：self-test 与 `--mode dev` exit 0；C-01/C-02/C-24 可可靠判定；A03 完成前不得宣称这三项可靠。
 - **diff 预算**：Preflight 后确定；先估算再写，超预算先拆分。
