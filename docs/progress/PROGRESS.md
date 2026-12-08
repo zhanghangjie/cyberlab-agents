@@ -24,7 +24,7 @@
 
 > 试点 T07 四项检查（2026-12-07）：Preflight 1 次/422s；会商 3 次/累计 16m51s；reviewer major 3→0；审计 13→14 PASS / 15→14 NI；C-18 PASS 58 条。
 
-> 波次成本（W1 至今，子代理实测）：T05+T07 合计 1,505,527 tokens / 668 tools / 78.6 min；username diff architect 304,268 / 92 / 11.3 min；合计 1,809,795 tokens。主 Agent 开销未计入，按子代理合计 25% 粗估约 0.45M，总计约 2.26M tokens。W1 剩余（T04/T01/T06/T02/T09 等）按同类任务估算约 2.5–3.5M tokens（含主 Agent），仅供排期，不构成承诺。
+> 波次成本（W1 至今，子代理实测）：T05+T07 1,505,527 / 668 tools / 78.6 min；username architect 304,268 / 92 / 11.3 min；T04 Preflight 99,717 / 41 / 2.9 min；T04 首次 Execute 185,427 / 94 / 12.8 min；T04a Execute 213,386 / 19 / 3.1 min；T04a reviewer 129,518 / 47 / 4.2 min；T04c Execute 82,436 / 67 / 4.2 min；T04c reviewer 85,218 / 24 / 2.7 min。合计 **2,605,497 tokens / 1,052 tools / 119.9 min**。主 Agent 开销按 25–30% 估算约 0.65–0.78M，总计约 **3.26–3.39M** tokens。
 
 > 许可证复核（2026-12-08）：PyJWT 2.15.1、argon2-cffi 25.1.0、argon2-cffi-bindings 26.2.0 的 License-Expression 均为 MIT（.venv dist-info）。
 
