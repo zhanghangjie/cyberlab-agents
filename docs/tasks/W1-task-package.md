@@ -82,7 +82,7 @@
 ### W1-T01 login → `/auth/me` 最小链路
 
 - **depends_on**：W1-T05、W1-T07。
-- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
+- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/src/cyberlab/main_api.py`（仅 auth router 挂载、R-029 约束 9 的 lifespan 追加、T00a `add_exception_handler` 注册，净增 ≤5 行；其他不得改）、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
 - **禁止修改**：`/admin/**`、events/config 服务（T03/T04）、其他 domain、迁移、受保护路径。
 - **新增测试名**：
   - `test_auth_password.py::test_argon2_verify`
@@ -101,7 +101,7 @@
   - `::test_logs_do_not_contain_password_or_token`
   - 注：GAP-01 `test_lifespan_injection` 已按 R-026 提前到 T04c，不在 T01 重复。
 - **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；用户名纯数字规则（R-021）：登录输入字母/空/超 15 位一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），`LoginRequest.username` 不在请求层做长度/pattern 校验；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
-- **超限拆分**：若预计 >600 行，先做 **W1-T00a**：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
+- **超限拆分**：若预计 >600 行，先做 **W1-T00a**（独立于 T01 先做；R-030）：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、`backend/src/cyberlab/main_api.py` 仅 `add_exception_handler` 注册且净增 ≤5 行、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
 - **预期审计**：C-07/C-13 NI→PASS；若 T00a 已做，C-15 在 T00a 转 PASS；C-01 仍 NI。
 - **安全验收**：见 §5 T01。
 - **diff 预算**：≤600（不含 T00a）。
@@ -120,11 +120,12 @@
 3. JWT：仅 HS256，解码显式 `algorithms`，拒绝 none，校验 exp；密钥来自环境变量、≥32 字节，启动校验，缺失/过短/示例占位值拒绝启动；claims 按 phase2 §0.1（sub/role/exp/jti）；无刷新、无撤销，登出=客户端丢弃；TTL 用 `auth.jwt_expires_seconds`（默认 28800，§2.3.2）；改密后旧令牌至 exp 前仍有效，属已接受残余风险。
 4. Argon2：argon2-cffi 默认参数写成模块常量，不进 system_config；dummy 哈希用同一参数启动时生成；时序测试不断言墙钟，改为结构性测试（未知用户必然调用一次 verify）。
 5. 每请求回查 DB `users.status` 与 `users.role`，不信令牌内字段；禁用立即失效。
-6. `PASSWORD_CHANGE_REQUIRED`：除 `/auth/me`、`/auth/change-password` 外一律 403（phase2 §5.14 L2722）；T01 不实现 logout。
+6. `PASSWORD_CHANGE_REQUIRED`：除 `/auth/me`、`/auth/change-password` 外一律 403（phase2 §5.14 L2722）；T01 不实现 logout。T01 测试只测 `/auth/me` 放行、其他现有路由 403；守卫 allow-list 单测含 `/auth/change-password`；change-password 完整路由测试留 T02（R-030）。
 7. 响应一律显式 Pydantic 模型（R-004）；ORM 不进路由层；`password_hash` 不进响应/日志；日志不含密码/令牌；失败登录用户名脱敏按 governance §5.3，无明确规定则 P1 上报。
 8. 测试：`test_logs_do_not_contain_password_or_token`（覆盖 `DuplicateUsernameError` 异常链）、请求级会话含 update 后 rollback 数据库无变化、统一 401 各输入、禁用账号、none 算法、过期令牌、PASSWORD_CHANGE_REQUIRED 拦截；使用真实服务角色；夹具用户名一律数字字符串（如 `0000000001`）。
 9. main_api lifespan 在现有结构上追加，不重写；`test_lifespan_injection` 必须保持通过。
 10. 依赖 PyJWT、argon2-cffi 已锁定，不得新增；核对并记录许可证。
+11. `last_login_at` 与提交：仅在密码校验通过且 `status=active` 后更新，与登录事务同事务提交；密码错误、403 `USER_DISABLED`、`/auth/me` 均不更新。请求级 commit/rollback 落点 `api/deps.py`；异常 rollback，成功 commit，失败路径不得提交半写状态（R-030）。
 
 **Preflight 输出（≤40 行）**
 1. 任务理解与已确认事实（带 file:line）；读取清单（file:line + 估算行数）。
@@ -199,11 +200,11 @@
 - **总预算**：硬上限 350，目标 ≤335；若阶段 A 超 220，C-24 优先，C-01 次要夹具移 A03b。每阶段结束由主 Agent 运行 `git diff --stat` 校验后才能进入下一阶段。
 - **内容**：从 `audit/r027-route-parser-full`（bf7b250）取 hunk 拆出；拆完重跑 `--self-test`/`--mode dev`，确认 A03a 单独成立；不得放宽既有判定、不得改期望值、不新增依赖。
 - **验收**：self-test 全 PASS、`--mode dev` exit 0、审计前后对比（预期 14 PASS / 0 FAIL / 14 NI，C-24 PASS）；PR 附输出与 C-01/C-02/C-24 预测。
-- **A03b 依赖**：跨模块 import（C-26）与 WS 路由检测推迟到“第一个 agents 代码或第一个 WS 路由合并之前”；A03b 完成前不得删除 full 备份分支。
+- **A03b 依赖**：跨模块 import（C-26）与 WS 路由检测推迟到“第二个 router、第一个 agents 代码或第一个 WS 路由合并之前”；A03b 完成前不得删除 full 备份分支。R-030 仅豁免 T01 本次 auth router 挂载，T01 新增 import 方向由 security-code-reviewer 人工核对。
 
 ### A03b 跨模块/WS 路由解析（audit/，R-028，推迟）
 
-- **depends_on**：A03a；必须在第一个跨模块 `include_router`、第一个 agents 代码或第一个 WS 路由合并之前完成（以最早者为准）。
+- **depends_on**：A03a；必须在第二个 router、第一个 agents 代码或第一个 WS 路由合并之前完成（以最早者为准）；R-030 仅豁免 T01 本次 auth router 挂载，T01 新增 import 方向由 security-code-reviewer 人工核对。
 - **内容**：跨模块 import 路由解析（C-26）与 WS 路由检测；从 `audit/r027-route-parser-full` 取剩余 hunk；不得回退 A03a。
 - **预算/验收**：Preflight 后定预算；80% 过程控制；audit-maintainer 执行、code-reviewer 复审、用户手动合并。
 
@@ -313,8 +314,8 @@
 - 不存在的账号执行 dummy Argon2 校验。
 - 用户名纯数字规则（R-021）：登录输入字母、空、超 15 位等不符合 `^[0-9]{1,15}$` 的值，一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），不得返回 422/400 或不同错误码；403 `USER_DISABLED` 仅在用户名与密码均正确后返回。
 - 每请求回查 DB `users.status` 与 `users.role`；授权只用 DB 值，不信令牌内 role。
-- `PASSWORD_CHANGE_REQUIRED` 状态下除 change-password/logout/me 外一律拒绝。
-- 日志不含密码、令牌、Authorization 头；失败登录日志中的用户名（学号/工号）按 governance §5.3.5 脱敏/哈希，不记完整原始输入。
+- `PASSWORD_CHANGE_REQUIRED` 状态下除 `/auth/me`、`/auth/change-password` 外一律 403；logout 豁免留给后续任务，T01 不实现（R-030）。
+- 日志不含密码、令牌、Authorization 头；失败登录日志中的用户名（学号/工号）只记 `<redacted>`，不记完整原始输入；不得用无盐哈希（1–15 位纯数字熵低），不新增 HMAC 设计（R-030）。可记 request id、来源 IP、失败原因码。
 
 ### W1-T06
 
