@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -214,16 +215,329 @@ class Docs:
 
 # ---------------------------------------------------------------- 代码扫描
 
-def code_routes(root: Path) -> list[tuple[str, int, str, str]]:
-    out = []
+ROUTE_METHODS = {"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH",
+                 "delete": "DELETE", "websocket": "WS"}
+UNSUPPORTED_ROUTE_CALLS = {"mount", "add_route", "route", "websocket_route"}
+REST_PREFIX = "/api/v1"
+PREFIX_EXEMPT_PATHS = ("/healthz", "/range/", "/ws/")
+
+
+@dataclass
+class CodeRoute:
+    file: str
+    line: int
+    method: str
+    path: str        # §3.3/§3.3.1 口径：剥离 /api/v1（phase2 §1.2 REST 前缀）
+    raw_path: str    # 代码实际拼接路径
+    has_query: bool = False
+
+
+@dataclass
+class RouteIssue:
+    file: str
+    line: int
+    kind: str
+    detail: str
+
+
+@dataclass
+class RouteScan:
+    routes: list[CodeRoute]
+    issues: list[RouteIssue]
+
+
+def _dotted(expr: ast.expr | None) -> str:
+    if isinstance(expr, ast.Name):
+        return expr.id
+    if isinstance(expr, ast.Attribute):
+        base = _dotted(expr.value)
+        return f"{base}.{expr.attr}" if base else expr.attr
+    return ""
+
+
+def _string(expr: ast.expr | None, consts: dict[str, str]) -> str | None:
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return expr.value
+    if isinstance(expr, ast.Name):
+        return consts.get(expr.id)
+    if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+        left, right = _string(expr.left, consts), _string(expr.right, consts)
+        return left + right if left is not None and right is not None else None
+    return None
+
+
+def _kw(call: ast.Call, name: str) -> ast.expr | None:
+    return next((k.value for k in call.keywords if k.arg == name), None)
+
+
+def _method_list(call: ast.Call) -> list[str] | None:
+    expr = _kw(call, "methods")
+    if expr is None:
+        return ["GET"]
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        return [expr.value.upper()]
+    if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
+        vals = [e.value for e in expr.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+        if vals and len(vals) == len(expr.elts):
+            return [v.upper() for v in vals]
+    return None
+
+
+def _has_query(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    a = fn.args
+    anns = [ast.unparse(x.annotation) for x in (*a.posonlyargs, *a.args, *a.kwonlyargs) if x.annotation]
+    defaults = [ast.unparse(x) for x in (*a.defaults, *(d for d in a.kw_defaults if d is not None))]
+    return any("Query" in s for s in anns + defaults)
+
+
+def _join_route(*parts: str) -> str:
+    out = ""
+    for part in parts:
+        if not part:
+            continue
+        if not out:
+            out = part
+        elif out.endswith("/") and part.startswith("/"):
+            out += part[1:]
+        elif not out.endswith("/") and not part.startswith("/"):
+            out += "/" + part
+        else:
+            out += part
+    return out or "/"
+
+
+def _contract_path(path: str) -> str:
+    if path.startswith(REST_PREFIX + "/"):
+        rest = path[len(REST_PREFIX):]
+        if not any(rest == p or rest.startswith(p) for p in PREFIX_EXEMPT_PATHS):
+            return rest
+    return path
+
+
+def _module_of(root: Path, py: Path) -> tuple[str, bool]:
+    rel = py.relative_to(root / "backend" / "src").with_suffix("")
+    parts = list(rel.parts)
+    package = bool(parts and parts[-1] == "__init__")
+    if package:
+        parts.pop()
+    return ".".join(parts), package
+
+
+def _relative_module(module: str, node: ast.ImportFrom, packages: set[str]) -> str:
+    if not node.level:
+        return node.module or ""
+    parts = module.split(".")
+    if module not in packages:
+        parts = parts[:-1]
+    for _ in range(node.level - 1):
+        parts = parts[:-1]
+    if node.module:
+        parts += node.module.split(".")
+    return ".".join(parts)
+
+
+def _is_router_ctor(expr: ast.expr | None) -> bool:
+    return isinstance(expr, ast.Call) and _dotted(expr.func).split(".")[-1] in ("FastAPI", "APIRouter")
+
+
+def _resolve_ref(expr: ast.expr | None, module: str, imports: dict, table) -> tuple[str, str] | None:
+    dotted = _dotted(expr)
+    if not dotted:
+        return None
+    if "." not in dotted:
+        if (module, dotted) in table:
+            return (module, dotted)
+        target = imports.get(module, {}).get("symbols", {}).get(dotted)
+        return target if target in table else None
+    parts = dotted.split(".")
+    base = imports.get(module, {}).get("modules", {}).get(parts[0])
+    if base:
+        key = (base + ("" if len(parts) == 2 else "." + ".".join(parts[1:-1])), parts[-1])
+        if key in table:
+            return key
+    key = (".".join(parts[:-1]), parts[-1])
+    return key if key in table else None
+
+
+def code_routes(root: Path) -> RouteScan:
+    """AST 解析路由注册：装饰器、add_api_route、APIRouter(prefix)、include_router、多层前缀。
+
+    无法静态解析的注册方式（mount/add_route 等）记入 issues，由 C-01 显式 FAIL，禁止静默忽略。
+    """
     src = root / "backend" / "src"
+    routes: list[CodeRoute] = []
+    issues: list[RouteIssue] = []
     if not src.exists():
-        return out
-    for py in src.rglob("*.py"):
-        text = py.read_text(encoding="utf-8")
-        for m in re.finditer(r"@(?:app|router|api)\.(get|post|put|patch|delete)\(\s*[\"']([^\"']+)[\"']", text):
-            out.append((str(py), text.count("\n", 0, m.start()) + 1, m.group(1).upper(), m.group(2)))
-    return out
+        return RouteScan(routes, issues)
+    nodes: dict[tuple[str, str], dict] = {}
+    funcs: dict[tuple[str, str], ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    factories: set[tuple[str, str]] = set()
+    imports: dict[str, dict] = {}
+    packages: set[str] = set()
+    module_data: list[dict] = []
+    for py in sorted(src.rglob("*.py")):
+        module, is_pkg = _module_of(root, py)
+        if is_pkg:
+            packages.add(module)
+        try:
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+        except SyntaxError as exc:
+            issues.append(RouteIssue(str(py), exc.lineno or 1, "SYNTAX_ERROR", exc.msg))
+            continue
+        imp = {"symbols": {}, "modules": {}}
+        imports[module] = imp
+        consts: dict[str, str] = {}
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.asname:
+                        imp["modules"][a.asname] = a.name
+            elif isinstance(node, ast.ImportFrom):
+                base = _relative_module(module, node, packages)
+                for a in node.names:
+                    if base:
+                        imp["symbols"][a.asname or a.name] = (base, a.name)
+                        imp["modules"][a.asname or a.name] = f"{base}.{a.name}"
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                value = _string(node.value, consts)
+                for t in targets:
+                    if isinstance(t, ast.Name) and value is not None:
+                        consts[t.id] = value
+        for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+            funcs[(module, fn.name)] = fn
+            made = {t.id for n in ast.walk(fn)
+                    for t in (n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else [])
+                    if isinstance(t, ast.Name) and _is_router_ctor(getattr(n, "value", None))}
+            if any(isinstance(n, ast.Return) and n.value is not None and
+                   (_is_router_ctor(n.value) or _dotted(n.value) in made) for n in ast.walk(fn)):
+                factories.add((module, fn.name))
+        module_data.append({"module": module, "file": str(py), "tree": tree, "consts": consts})
+
+    raw_routes: list[dict] = []
+    raw_includes: list[dict] = []
+    for md in module_data:
+        module, py, tree, consts = md["module"], md["file"], md["tree"], md["consts"]
+        # 路由容器：X = FastAPI()/APIRouter(prefix=...)/本地或导入的应用工厂
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            value = node.value
+            prefix = ""
+            if _is_router_ctor(value):
+                prefix_expr = _kw(value, "prefix")
+                if prefix_expr is not None:
+                    prefix = _string(prefix_expr, consts)
+                    if prefix is None:
+                        issues.append(RouteIssue(py, node.lineno, "UNRESOLVED_PREFIX", "APIRouter prefix 非静态字符串"))
+                        prefix = ""
+            elif not (isinstance(value, ast.Call) and _resolve_ref(value.func, module, imports, factories)):
+                continue
+            for t in targets:
+                if isinstance(t, ast.Name):
+                    prev = nodes.get((module, t.id))
+                    nodes[(module, t.id)] = {"prefix": prefix, "file": py, "line": node.lineno}
+                    if prev is not None and prev["prefix"] != prefix:
+                        issues.append(RouteIssue(py, node.lineno, "AMBIGUOUS_ROUTER", f"{t.id} 多次定义且前缀不同"))
+                else:
+                    issues.append(RouteIssue(py, node.lineno, "UNRESOLVED_ROUTER_TARGET", "路由容器不是简单变量名"))
+        # 装饰器路由
+        decorator_ids: set[int] = set()
+        for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+            for dec in fn.decorator_list:
+                if not isinstance(dec, ast.Call):
+                    continue
+                decorator_ids.add(id(dec))
+                name = _dotted(dec.func).split(".")[-1]
+                if name not in ROUTE_METHODS and name != "api_route":
+                    continue
+                owner = dec.func.value if isinstance(dec.func, ast.Attribute) else None
+                path = _string(dec.args[0] if dec.args else _kw(dec, "path"), consts)
+                methods = [ROUTE_METHODS[name]] if name in ROUTE_METHODS else _method_list(dec)
+                raw_routes.append({"module": module, "file": py, "line": dec.lineno, "owner": owner,
+                                   "path": path, "methods": methods, "query": _has_query(fn)})
+                if path is None or methods is None:
+                    kind = "UNRESOLVED_PATH" if path is None else "UNRESOLVED_METHODS"
+                    issues.append(RouteIssue(py, dec.lineno, kind, "装饰器路由无法静态解析"))
+        # 调用式注册（include_router/add_api_route/不支持的 mount/add_route）
+        for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call) and id(n) not in decorator_ids):
+            if not isinstance(call.func, ast.Attribute):
+                continue
+            name = call.func.attr
+            if name == "include_router":
+                prefix_expr = _kw(call, "prefix")
+                prefix = "" if prefix_expr is None else _string(prefix_expr, consts)
+                child = call.args[0] if call.args else _kw(call, "router")
+                if prefix is None:
+                    issues.append(RouteIssue(py, call.lineno, "UNRESOLVED_PREFIX", "include_router prefix 非静态字符串"))
+                elif child is not None:
+                    raw_includes.append({"module": module, "file": py, "line": call.lineno,
+                                         "owner": call.func.value, "child": child, "prefix": prefix})
+            elif name in ("add_api_route", "add_api_websocket_route"):
+                path = _string(call.args[0] if call.args else _kw(call, "path"), consts)
+                endpoint = call.args[1] if len(call.args) > 1 else _kw(call, "endpoint")
+                methods = ["WS"] if name.endswith("websocket_route") else _method_list(call)
+                if path is None or methods is None:
+                    issues.append(RouteIssue(py, call.lineno, "UNRESOLVED_ROUTE_ARGS", f"{name} 参数无法静态解析"))
+                raw_routes.append({"module": module, "file": py, "line": call.lineno, "owner": call.func.value,
+                                   "path": path, "methods": methods, "endpoint": endpoint})
+            elif name in UNSUPPORTED_ROUTE_CALLS:
+                issues.append(RouteIssue(py, call.lineno, "UNSUPPORTED_REGISTRATION",
+                                         f"{name} 注册方式无法静态解析（需扩展路由解析器）"))
+
+    rev: dict[tuple[str, str], list[tuple[tuple[str, str], str]]] = {}
+    for inc in raw_includes:
+        parent = _resolve_ref(inc["owner"], inc["module"], imports, nodes)
+        child = _resolve_ref(inc["child"], inc["module"], imports, nodes)
+        if parent is None or child is None:
+            issues.append(RouteIssue(inc["file"], inc["line"], "UNRESOLVED_ROUTER",
+                                     f"include_router 无法解析：{_dotted(inc['owner'])} -> {_dotted(inc['child'])}"))
+            continue
+        rev.setdefault(child, []).append((parent, inc["prefix"]))
+    cycle_keys: set[tuple[str, str]] = set()
+
+    def _contexts(key: tuple[str, str], stack: frozenset) -> list[str]:
+        if key in stack:
+            if key not in cycle_keys:
+                cycle_keys.add(key)
+                issues.append(RouteIssue(nodes[key]["file"], nodes[key]["line"], "INCLUDE_CYCLE", "include_router 存在环"))
+            return [nodes[key]["prefix"]]
+        parents = rev.get(key, [])
+        if not parents:
+            return [nodes[key]["prefix"]]
+        out: list[str] = []
+        for pkey, pfx in parents:
+            for pctx in _contexts(pkey, stack | {key}):
+                out.append(_join_route(pctx, pfx, nodes[key]["prefix"]))
+        return list(dict.fromkeys(out))
+
+    seen: set[tuple[str, int, str, str]] = set()
+    for raw in raw_routes:
+        if raw["path"] is None or raw["methods"] is None:
+            continue  # 已在解析阶段记录 issue
+        owner = _resolve_ref(raw["owner"], raw["module"], imports, nodes)
+        if owner is None:
+            issues.append(RouteIssue(raw["file"], raw["line"], "UNRESOLVED_ROUTE_OWNER",
+                                     f"无法解析路由容器 {_dotted(raw['owner'])}"))
+            continue
+        query = raw.get("query")
+        if query is None:
+            endpoint = _resolve_ref(raw.get("endpoint"), raw["module"], imports, funcs)
+            if endpoint is None:
+                issues.append(RouteIssue(raw["file"], raw["line"], "UNRESOLVED_ENDPOINT",
+                                         "add_api_route endpoint 无法解析，无法判定查询参数"))
+                query = False
+            else:
+                query = _has_query(funcs[endpoint])
+        for prefix in _contexts(owner, frozenset()):
+            full = _join_route(prefix, raw["path"])
+            for method in raw["methods"]:
+                sig = (raw["file"], raw["line"], method, full)
+                if sig not in seen:
+                    seen.add(sig)
+                    routes.append(CodeRoute(raw["file"], raw["line"], method, _contract_path(full), full, bool(query)))
+    return RouteScan(routes, issues)
 
 
 def code_py_models(root: Path) -> dict[str, dict]:
@@ -374,7 +688,8 @@ def run_checks(root: Path, mode: str) -> list[dict]:
     reg_http: dict[str, str] = {}
     for http, c, _ in d.err_rows:
         reg_http.setdefault(c, http)
-    code_r = code_routes(root)
+    scan = code_routes(root)
+    code_r = scan.routes
     code_m = code_py_models(root)
     code_errc = code_error_codes(root)
     secrets = secret_scan(root)
@@ -398,16 +713,19 @@ def run_checks(root: Path, mode: str) -> list[dict]:
         results.append({"id": cid, "status": "PASS", "reason": reason, "details": []})
 
     # C-01
-    if not code_r:
+    issue_details = [{"file": i.file, "line": i.line, "expected": "可解析的路由注册",
+                      "actual": f"{i.kind}: {i.detail}", "contract_ref": "§3.3"} for i in scan.issues]
+    if not code_r and not scan.issues:
         ni("C-01", "NO_API_ROUTES", "backend/src")
     else:
         doc_keys = {(r["method"], r["path"]) for r in d.routes}
-        code_keys = {(m, p) for _, _, m, p in code_r}
-        extra = [(f, ln, m, p) for f, ln, m, p in code_r if (m, p) not in doc_keys]
+        code_keys = {(r.method, r.path) for r in code_r}
+        extra = [(r.file, r.line, r.method, r.raw_path) for r in code_r if (r.method, r.path) not in doc_keys]
         missing = sorted(doc_keys - code_keys)
-        details = [{"file": f, "line": ln, "expected": "路由存在于 §3.3", "actual": f"{m} {p} 未登记", "contract_ref": "§3.3"} for f, ln, m, p in extra]
-        if extra:
-            fail("C-01", "P0", details, "EXTRA_ROUTES")
+        details = issue_details + [{"file": f, "line": ln, "expected": "路由存在于 §3.3",
+                                    "actual": f"{m} {p} 未登记", "contract_ref": "§3.3"} for f, ln, m, p in extra]
+        if extra or scan.issues:
+            fail("C-01", "P0", details, "UNPARSEABLE_ROUTE_REGISTRATION" if scan.issues else "EXTRA_ROUTES")
         elif missing:
             results.append({"id": "C-01", "status": "NOT_IMPLEMENTED", "reason": f"DOC_ROUTES_UNIMPLEMENTED({len(missing)})",
                             "path": "backend/src", "details": [
@@ -931,21 +1249,19 @@ def run_checks(root: Path, mode: str) -> list[dict]:
     # C-24
     if not code_r:
         ni("C-24", "NO_QUERY_PARAM_ROUTES", "backend/src")
+    elif scan.issues:
+        results.append({"id": "C-24", "status": "NOT_IMPLEMENTED", "reason": f"ROUTE_SCAN_UNRELIABLE({len(scan.issues)})",
+                        "path": "backend/src", "details": []})
     else:
         qp_table = section(d.phase2, "### 3.3.1", "### 3.4")
         qp_doc = set(re.findall(r"^\|\s*`(GET|POST)\s+([^`]+)`\s*\|", qp_table, re.M))
-        code_with_qp = []
-        src2 = root / "backend" / "src"
-        if src2.exists():
-            for py in src2.rglob("*.py"):
-                text = py.read_text(encoding="utf-8")
-                for m in re.finditer(r"@\w+\.(get|post)\(\s*[\"']([^\"']+)[\"']\).*?\n\s*(?:async\s+)?def\s+\w+\(([^)]*)\)", text, re.S):
-                    if ":" in m.group(3) and "Query" in m.group(3):
-                        code_with_qp.append((m.group(1).upper(), m.group(2)))
-        missing = [x for x in code_with_qp if x not in qp_doc]
-        if missing:
-            fail("C-24", "P2", [{"file": "backend/src", "line": -1, "expected": "查询参数在 §3.3.1 登记", "actual": f"{m} {p}", "contract_ref": "§3.3.1"} for m, p in missing], "UNREGISTERED_QUERY_PARAMS")
+        unregistered = [r for r in code_r if r.has_query and r.method in ("GET", "POST") and (r.method, r.path) not in qp_doc]
+        if unregistered:
+            fail("C-24", "P2", [{"file": r.file, "line": r.line, "expected": "查询参数在 §3.3.1 登记",
+                                  "actual": f"{r.method} {r.raw_path}", "contract_ref": "§3.3.1"} for r in unregistered],
+                 "UNREGISTERED_QUERY_PARAMS")
         else:
+            code_with_qp = [r for r in code_r if r.has_query and r.method in ("GET", "POST")]
             pass_("C-24", f"{len(code_with_qp)} 个带查询参数路由均已登记" if code_with_qp else "无带查询参数的路由实现")
 
     # C-25
@@ -1266,7 +1582,8 @@ def self_test() -> int:
     ERR_ONE = "| 401 | `UNAUTHENTICATED` | 未登录 |"
 
     def run_case(name: str, expect_exit: int, expect_fail_ids: set[str] | None = None,
-                 expect_status: dict[str, str] | None = None, strict_p2: bool = False, **kw) -> None:
+                 expect_status: dict[str, str] | None = None, strict_p2: bool = False,
+                 expect_reason: dict[str, str] | None = None, **kw) -> None:
         params = dict(doc_routes=BASE_DOC_ROUTES, code_routes_src=BASE_CODE, doc_errors=[ERR_ONE],
                       ts_interfaces=BASE_TS, py_models=BASE_PY, tables_sql=BASE_TABLE, declared=1,
                       events_union=BASE_EVENTS, payload_rows=BASE_PAYLOAD, seeds_sql=BASE_SEEDS,
@@ -1290,6 +1607,8 @@ def self_test() -> int:
                 ok = ok and {r["id"] for r in results if r["status"] == "FAIL"} == expect_fail_ids
             if expect_status is not None:
                 ok = ok and all(next(r for r in results if r["id"] == cid)["status"] == st for cid, st in expect_status.items())
+            if expect_reason is not None:
+                ok = ok and all(next(r for r in results if r["id"] == cid)["reason"] == rs for cid, rs in expect_reason.items())
             for r in results:
                 if r["status"] == "FAIL":
                     for dd in r.get("details", []):
@@ -1404,6 +1723,62 @@ def self_test() -> int:
     run_case("c06_any_concrete_object_negative", 2, {"C-06"},
              ts_interfaces=BASE_TS + "export interface Cfg {\n  config_json: { a: string };\n}\n",
              py_models=BASE_PY + "from typing import Any\nclass Cfg(BaseModel): config_json: Any\n")
+    # R-027 A03：路由解析器（add_api_route/APIRouter/include_router/多层前缀/显式不可解析）
+    run_case("c01_add_api_route_positive", 0, expect_status={"C-01": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("POST", "/widgets")],
+             code_routes_src=BASE_CODE + "\nasync def make_widget():\n    return {}\n"
+                             "app.add_api_route(\"/widgets\", make_widget, methods=[\"POST\"])\n")
+    run_case("c01_router_prefix_include_positive", 0, expect_status={"C-01": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/users/{user_id}")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import APIRouter\n"
+                             "users = APIRouter(prefix=\"/users\")\n"
+                             "@users.get(\"/{user_id}\")\nasync def get_user(user_id: str):\n    return {}\n"
+                             "app.include_router(users, prefix=\"/api/v1\")\n")
+    run_case("c01_nested_prefix_positive", 0, expect_status={"C-01": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/teams/{team_id}/members/{member_id}")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import APIRouter\n"
+                             "members = APIRouter(prefix=\"/members\")\n"
+                             "@members.get(\"/{member_id}\")\nasync def get_member(member_id: str):\n    return {}\n"
+                             "teams = APIRouter(prefix=\"/teams\")\n"
+                             "teams.include_router(members, prefix=\"/{team_id}\")\n"
+                             "app.include_router(teams, prefix=\"/api/v1\")\n")
+    run_case("c01_cross_module_router_positive", 0, expect_status={"C-01": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/users/{user_id}")],
+             code_routes_src=BASE_CODE + "\nfrom cyberlab.api.users import router as users_router\n"
+                             "app.include_router(users_router, prefix=\"/api/v1\")\n",
+             code_extra={"cyberlab/api/users.py": "from fastapi import APIRouter\n"
+                                                  "router = APIRouter(prefix=\"/users\")\n"
+                                                  "@router.get(\"/{user_id}\")\nasync def get_user(user_id: str):\n    return {}\n"})
+    run_case("c01_wrong_prefix_caught", 1, {"C-01"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/classes/list")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import APIRouter\n"
+                             "classes = APIRouter(prefix=\"/classe\")\n"
+                             "@classes.get(\"/list\")\nasync def list_classes():\n    return {}\n"
+                             "app.include_router(classes, prefix=\"/api/v1\")\n")
+    run_case("c01_extra_router_route_caught", 1, {"C-01"},
+             doc_routes=[("GET", "/healthz")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import APIRouter\n"
+                             "extra = APIRouter(prefix=\"/extra\")\n"
+                             "@extra.get(\"\")\nasync def extra_route():\n    return {}\n"
+                             "app.include_router(extra, prefix=\"/api/v1\")\n")
+    run_case("c01_unsupported_registration_reported", 1, {"C-01"},
+             expect_reason={"C-01": "UNPARSEABLE_ROUTE_REGISTRATION"},
+             code_routes_src=BASE_CODE + "\ndef legacy():\n    return {}\n"
+                             "app.add_route(\"/legacy\", legacy)\napp.mount(\"/static\", legacy)\n")
+    run_case("c01_websocket_route_positive", 0, expect_status={"C-01": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("WS", "/ws/sandboxes/{sandbox_id}/terminal")],
+             code_routes_src=BASE_CODE + "\n@app.websocket(\"/ws/sandboxes/{sandbox_id}/terminal\")\n"
+                             "async def ws(websocket):\n    pass\n")
+    run_case("c24_query_params_registered", 0, expect_status={"C-01": "PASS", "C-24": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/x")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import Query\n"
+                             "async def list_x(q: str = Query(\"\")):\n    return {}\n"
+                             "app.add_api_route(\"/x\", list_x, methods=[\"GET\"])\n")
+    run_case("c24_unregistered_query_params", 0, {"C-24"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/y")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import Query\n"
+                             "async def list_y(q: str = Query(\"\")):\n    return {}\n"
+                             "app.add_api_route(\"/y\", list_y, methods=[\"GET\"])\n")
     after_all = list(failures)
     if after_all:
         print(f"[FAIL] self-test 共 {len(after_all)} 个用例失败：")
