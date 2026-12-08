@@ -15,8 +15,8 @@
 | W1-T04a | done（PR #29 已合并） | 6ac3b2b（squash） | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2 |
 | W1-T04c | done（PR #31 已合并） | c166f5f（squash） | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修 |
 | W1-A03a | done（PR #35 已合并） | e1cad0c（squash） | 271 行；44 self-test PASS；dev 14/0/14；C-24 PASS；reviewer 通过（4 minor） | A03b 推迟至首个跨模块 include/agents/WS 前；full 备份 bf7b250 |
-| W1-T01 | pending（旧会话 BLOCKED-PREREQ 已解除；待新会话 Preflight） | - | 基线审计 14/0/14；37 passed/98.60% | R-029；新会话先核对 security-code-reviewer 已加载；Preflight ≤150k/≤30 tools |
-| W1 底座 | T04a/T04c/A03a 已合并；T01 Preflight 待新会话；A03b/T04b 推迟 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；A03a 271 行/44 self-test；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03b 在首个跨模块 include/agents/WS 前；C-18 仅无多授权 |
+| W1-T01 | preflight done（会商完成，R-030 已裁决；docs PR 待合并） | - | 未跑审计/测试（docs-only）；155,542 tokens/53 tools（一次性超限） | phase2 v1.8 与 docs PR 合并前不 Execute；T00a 先做 |
+| W1 底座 | T04a/T04c/A03a 已合并；T01 Preflight 完成（R-030）；T00a 未启动；A03b/T04b 推迟 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；A03a 271 行/44 self-test；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03b 在第二个 router/agents/WS 前；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -52,7 +52,7 @@
 
 ## docs 待修清单（攒批，下一次 docs PR）
 - [ ] C-02 语义：现有 C-02 是“前端调用 vs §3.3 文档路径”，与代码路由无关；不在 A03 修改，另立裁决
-- [ ] A03b：跨模块 import（C-26）与 WS 路由检测，必须在第一个跨模块 `include_router`、第一个 agents 代码或第一个 WS 路由合并之前完成（最早者）
+- [ ] A03b：跨模块 import（C-26）与 WS 路由检测，必须在第二个 router、第一个 agents 代码或第一个 WS 路由合并之前完成（最早者）；R-030 仅豁免 T01 本次 auth router 挂载，T01 新增 import 方向由 security-code-reviewer 人工核对
 - [ ] A03a：C-24 重接线必须在 T01 合并前完成；若阶段 A 超 220，C-24 优先，C-01 次要夹具移 A03b
 - [ ] T04b 必修 GAP-T04c-02：`_connect` 在 `set_type_codec` 失败时关闭连接并抛出，补负向测试，修正 `start()` docstring 过宽表述
 - [ ] T04b 推迟 W2：必须排在 W2 admin PUT / `system.config_updated` 发射任务之前；W1 内配置变更需重启，不得宣称 ConfigService 完成

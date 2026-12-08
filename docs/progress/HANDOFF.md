@@ -1,18 +1,20 @@
-# HANDOFF — W1 收尾（T01 启动前换会话）
+# HANDOFF — W1 T01 会商收尾（T00a 启动前换会话）
 
 ## 1. 元信息
-- 日期：2026-12-08｜会话：W1 收尾（旧会话）｜执行者：Claude Code｜模型：deepseek-flash[1m]（R-029）
-- main HEAD：f3d2b31（#34）｜当前分支：docs/handoff-w1-t01｜本工作区：有未提交的 HANDOFF/PROGRESS/决策日志/任务包改动（本 PR）；主工作区：builder/w1-t04c-config-hardening，仅有既有未跟踪 `.codex/`、`AGENTS.md`
-- 基线：brief v0.3｜phase2 v1.7｜governance v1.4｜CLAUDE.md 68 行（R-029/PR #28）
-- 已合并 PR：#28 #34 #32 #33 #35 #29 #30 #31 #26 #27（git log origin/main）
+- 日期：2026-12-08｜会话：W1 T01 会商收尾｜执行者：Claude Code｜模型：deepseek-flash[1m]（R-029/R-030）
+- main HEAD：6ffcf07（#36）｜当前分支：docs/r030-t01-rulings（PR #37）｜本工作区：docs-only PR；主工作区仅未跟踪 `.codex/`、`AGENTS.md`
+- 基线：brief v0.3｜phase2 v1.7（v1.8 待 architect）｜governance v1.4｜CLAUDE.md 68 行
+- 已合并 PR：#28 #34 #32 #33 #35 #29 #30 #31 #26 #27 #36（git log origin/main）
 
 ## 2. 阅读顺序
-1. CLAUDE.md → 2. 本 HANDOFF → 3. PROGRESS 最近一节 → 4. W1 任务包 T01 小节 → 5. R-029、R-023、R-024、R-026、R-028；其余按需检索，不通读 phase2（R-029；PROGRESS）。
+1. CLAUDE.md → 2. 本 HANDOFF → 3. PROGRESS 最近一节 → 4. W1 任务包 T00a/T01 小节 → 5. R-030、R-029、R-023、R-024、R-026、R-028；其余按需检索，不通读 phase2（R-030；PROGRESS）。
 
 ## 3. 当前位置
-- 波次：W1；已完成 T05、T04a、T04c、A03a（PR #23/#29/#31/#35）；T01 未启动（R-029；PROGRESS）。
-- 进行中：本 docs 收尾 PR；T01 任务包约束已落盘（任务包 T01 小节，R-029）。
-- 下一个动作（唯一）：新会话先核对安全审查角色（配置名 security-code-reviewer）已加载 → 执行 **T01 Preflight（含会商）**；未加载则停止并要求重启（R-029）。
+- 波次：W1；已完成 T05、T04a、T04c、A03a；T01 Preflight + 会商完成，R-030 已裁决；T00a/T01 均未 Execute（R-029/R-030）。
+- 进行中：本 docs PR（R-030/任务包/HANDOFF/PROGRESS）；phase2 v1.8 待 architect。
+- 下一个动作（唯一）：合并 PR #37。
+
+**后续计划（非当前动作）**：PR #37 合并 → architect phase2 v1.8 合并 → 用户批准 Execute → T00a（独立先做；main_api 仅 `add_exception_handler` 注册，T00a+T01 合计 ≤5 行，security-code-reviewer 核对）→ T01。
 - 分支保留：`audit/r027-route-parser-full` bf7b250（A03b 合并前保留）；`builder/w1-t04-config-service` b9efc11（T04b 合并前保留）；`audit/r027-route-parser` 与 full 同 SHA，可删（R-028/R-029）。
 - 已合并可删（确认 PR 后）：builder/w1-t04a-config-core、builder/w1-t04c-config-hardening、audit/r027-route-parser-a03a、docs/r024…r028、ops/claude-budget-control、ops/agent-models-permissions、builder/w1-t05、w1-t07、w1-t07b、audit/grants-matrix-db（PR #16/#18/#19/#20/#23/#24/#26/#27/#28/#29/#31/#32/#33/#34/#35）。
 - 历史分支（如 docs/demo-minimal-loop、docs/w1-task-package、docs/phase2-v1.5/v1.6）未逐支核对，默认保留；删除前必须与 main 比对或确认对应 PR，不得因“历史”直接删。
@@ -21,6 +23,7 @@
 | R | 一句话结论 | 仍约束的任务 | 来源 |
 |---|---|---|---|
 | R-029 | T01 前置、预算/会商/外部评审、残余风险确认 | T01 | 决策日志 R-029 |
+| R-030 | T01 Q1–Q4 裁决、T00a 拆分、main_api 授权与 A03b 仅豁免 T01 | T00a、T01 | 决策日志 R-030 |
 | R-028 | A03a/A03b 拆分；分阶段硬停；安全 reviewer/权限提案 | A03b、全部任务 | 决策日志 R-028 |
 | R-027 | 不新增 T04d；每 diff 行 1,526/1,765 tokens | T04b、成本 | 决策日志 R-027 |
 | R-026 | T04b 推迟 W2，先于 admin PUT；T04c 完成 | T04b、W2 | 决策日志 R-026 |
@@ -45,8 +48,10 @@
 | P-10 | OPS-W1-01 是否推迟到演示前 | A 推迟 / B W1 | A | OPS |
 | P-11 | T06 时机：W1 内完成 vs 首次部署到学生可访问环境前 | 利弊分析尚未做 | 待分析 | T06 |
 
+> T01 Q1–Q4 已由 R-030 裁决；P-01～P-11 仍未批准，不得据此执行。
+
 ## 6. 阻塞、已接受残余风险、已知缺口
-- 阻塞：无硬阻塞；T01 需新会话加载安全审查角色（R-029）。
+- 阻塞：docs PR 与 phase2 v1.8 未合并；T00a/T01 Execute 未获用户批准（R-030）。
 - 残余风险：ConfigService 无热加载，W1 内配置变更需重启（R-026/T04b）；`_connect` 编解码失败连接对象泄漏（R-027/T04b）；改密后旧 JWT 至 exp 前仍有效（R-023/B-08）。
 - 缺口：C-01 因 §3.3 有 83 条未实现路由仍 NI；C-02 无前端仍 NI；A03b 跨模块/WS 解析未做（R-028）；A03a 4 个 minor 解析边界留 A03b。
 - 备份：A03 完整 429 行 `audit/r027-route-parser-full` bf7b250；T04 完整 577 行 `builder/w1-t04-config-service` b9efc11（R-028/R-025）。
@@ -54,7 +59,7 @@
 ## 7. 审计与测试基线
 - `contract_audit.py --self-test` → exit 0；`--mode dev` → `SUMMARY total=28 pass=14 fail=0 not_implemented=14 exit=0`（主 Agent 2026-12-08 实测）。
 - `pytest backend/tests -q`（临时 PG16）→ **37 passed，line 98.60%**（主 Agent 实测，TOTAL 712/18）。
-- 下一个预期：T01 完成后 C-07/C-13 NI→PASS；若做 T00a，C-15 NI→PASS；C-01 仍 NI（83 条）；C-24 保持 PASS。
+- 下一个预期：T00a 完成后 C-15 NI→PASS；T01 完成后 C-07/C-13 NI→PASS；C-01 仍 NI（83 条）；C-24 保持 PASS（R-030）。T01 Preflight/会商未改代码，基线不变。
 
 ## 8. 成本账本（按执行者/模型）
 | 执行者 | 模型 | 已用/估算 | 说明 |
@@ -62,6 +67,7 @@
 | 主 Agent | deepseek-flash[1m] | 0.82–0.98M（估算） | 执行角色 25–30% |
 | 执行角色 | deepseek-flash[1m] | 3,274,971（实测） | 含 T05/T07/T04/T04a/T04c/A03 full/A03a/两 reviewer |
 | 合计 | | 4.09–4.26M | W1 总预测 5.94–6.80M |
+- T01 Preflight+会商实测：155,542 tokens / 53 tools / 381.7s（builder 88,208/43；architect 38,333/5；security 29,001/5）；一次性超限，R-030 已接受，不作外推。
 - 校准：T04a 1,526 tokens/diff 行；T04c 1,765；不得外推（R-027）。
 - 剩余 W1（T01/T06/T02/T09/A01/A02/OPS）：执行角色 1.48–1.95M + 主 Agent 0.37–0.59M = 1.85–2.54M；T04b/A03b 不计入（R-028）。
 - A03a 实际：full 141,045 + Stage A 185,668 + Stage B 209,130 + reviewer 133,631 = 669,474；增量 528,429，高于 120–160k 估算，原因是同一审计线程恢复重复携带上下文（R-028/R-029）。
@@ -84,6 +90,6 @@
 
 ## 11. 新会话首条提示词
 ```text
-先确认安全审查角色（配置名 security-code-reviewer）已被当前会话加载；若未加载，停止并提示我重启，不得用普通审查角色代替。
-然后只读 CLAUDE.md、docs/progress/HANDOFF.md、PROGRESS 最近一节、docs/tasks/W1-task-package.md 的 T01 小节，执行 W1-T01 的 Preflight（含会商）；Preflight ≤150k tokens、工具约 ≤30，不进入 Execute。
+先确认 R-030 已合并、phase2 v1.8 已由 architect 落盘；未落盘则停止，不进入 Execute。
+然后只读 CLAUDE.md、本 HANDOFF、PROGRESS 最近一节、任务包 T00a/T01 小节；T00a 独立先做，Execute 前须用户单独批准；安全审查必须使用 security-code-reviewer，不得用普通 code-reviewer 替代。
 ```
