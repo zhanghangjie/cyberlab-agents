@@ -24,6 +24,11 @@
 - 安全相关代码（DataSanitizer、flag、网络隔离、鉴权、沙箱）必须有负向测试，证明被禁止的事真的做不到。
 - code-reviewer 独立审查；blocker/major 打回，≤2 轮；security/dispatcher/sandbox_manager/auth/llm_gateway 必须单独审查。
 
+## 变更预算过程控制（R-025，2026-12-08 用户批准）
+- 裁决新增范围时，builder 在 Execute 前必须重新估算 diff；超预算先拆分，不得先写后拆。
+- 80% 自检为过程控制：每完成一个文件运行 `git diff --stat`，累计达到预算 80% 立即停下报告；Preflight 须给出按文件行数估算，总和超预算即要求先拆分。
+- 教训：T07 886/600、T04 577/350，自检均未在 80% 处触发。
+
 ## 并行与提交
 - 同时只有一个 builder 写盘提交；Preflight/审查可并行；前后端仅目录不相交时并行，提交由我串行。
 - 提交信息按 governance §6.6；docs→architect|docs、scripts→audit、.github/.claude/docker/config→ops，不与业务码混 PR。
