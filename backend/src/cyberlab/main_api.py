@@ -6,25 +6,38 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from cyberlab.common.config import ConfigService
 from cyberlab.db.session import engine
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """应用生命周期：退出时释放连接池，避免进程关闭后连接残留。"""
-    yield
-    await engine.dispose()
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    factory = getattr(app.state, "config_service_factory", ConfigService)
+    config_service = factory()
+    await config_service.start()
+    app.state.config_service = config_service
+    try:
+        yield
+    finally:
+        await config_service.stop()
+        await engine.dispose()
 
 
-app = FastAPI(title="CyberLab API", version="0.1.0", lifespan=lifespan)
+def create_app(config_service_factory: Callable[[], ConfigService] = ConfigService) -> FastAPI:
+    application = FastAPI(title="CyberLab API", version="0.1.0", lifespan=lifespan)
+    application.state.config_service_factory = config_service_factory
+    return application
+
+
+app = create_app()
 
 
 async def _probe_db() -> None:
