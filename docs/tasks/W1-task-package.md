@@ -82,7 +82,7 @@
 ### W1-T01 login → `/auth/me` 最小链路
 
 - **depends_on**：W1-T05、W1-T07。
-- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/src/cyberlab/main_api.py`（仅 auth router 挂载、R-029 约束 9 的 lifespan 追加、T00a `add_exception_handler` 注册，净增 ≤5 行；其他不得改）、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
+- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/src/cyberlab/main_api.py`（仅 auth router 挂载、R-029 约束 9 的 lifespan 追加；其他不得改；main_api 净增行数按 R-030 与 T00a 合计 ≤5 行，T01 不重复实现 T00a）、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
 - **禁止修改**：`/admin/**`、events/config 服务（T03/T04）、其他 domain、迁移、受保护路径。
 - **新增测试名**：
   - `test_auth_password.py::test_argon2_verify`
@@ -101,7 +101,7 @@
   - `::test_logs_do_not_contain_password_or_token`
   - 注：GAP-01 `test_lifespan_injection` 已按 R-026 提前到 T04c，不在 T01 重复。
 - **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；用户名纯数字规则（R-021）：登录输入字母/空/超 15 位一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），`LoginRequest.username` 不在请求层做长度/pattern 校验；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
-- **超限拆分**：若预计 >600 行，先做 **W1-T00a**（独立于 T01 先做；R-030）：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、`backend/src/cyberlab/main_api.py` 仅 `add_exception_handler` 注册且净增 ≤5 行、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
+- **超限拆分**：若预计 >600 行，先做 **W1-T00a**（独立于 T01 先做；R-030）：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、`backend/src/cyberlab/main_api.py` 仅用于 `add_exception_handler` 注册、相应测试），预期 C-15 NI→PASS；T01 不再重复。R-030 的 main_api 净增 ≤5 行按 T00a+T01 合计计算；T01 不重复实现 T00a。不得硬塞。
 - **预期审计**：C-07/C-13 NI→PASS；若 T00a 已做，C-15 在 T00a 转 PASS；C-01 仍 NI。
 - **安全验收**：见 §5 T01。
 - **diff 预算**：≤600（不含 T00a）。

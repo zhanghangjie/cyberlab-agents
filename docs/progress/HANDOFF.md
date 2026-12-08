@@ -2,7 +2,7 @@
 
 ## 1. 元信息
 - 日期：2026-12-08｜会话：W1 T01 会商收尾｜执行者：Claude Code｜模型：deepseek-flash[1m]（R-029/R-030）
-- main HEAD：6ffcf07（#36）｜当前分支：docs/r030-t01-rulings｜本工作区：docs-only PR；主工作区仅未跟踪 `.codex/`、`AGENTS.md`
+- main HEAD：6ffcf07（#36）｜当前分支：docs/r030-t01-rulings（PR #37）｜本工作区：docs-only PR；主工作区仅未跟踪 `.codex/`、`AGENTS.md`
 - 基线：brief v0.3｜phase2 v1.7（v1.8 待 architect）｜governance v1.4｜CLAUDE.md 68 行
 - 已合并 PR：#28 #34 #32 #33 #35 #29 #30 #31 #26 #27 #36（git log origin/main）
 
@@ -12,7 +12,9 @@
 ## 3. 当前位置
 - 波次：W1；已完成 T05、T04a、T04c、A03a；T01 Preflight + 会商完成，R-030 已裁决；T00a/T01 均未 Execute（R-029/R-030）。
 - 进行中：本 docs PR（R-030/任务包/HANDOFF/PROGRESS）；phase2 v1.8 待 architect。
-- 下一个动作（唯一）：本 PR 合并 → architect phase2 v1.8 合并 → 用户批准 Execute → **T00a**（独立先做；main_api 仅 `add_exception_handler` 注册 ≤5 行 + security-code-reviewer 核对）→ T01。
+- 下一个动作（唯一）：合并 PR #37。
+
+**后续计划（非当前动作）**：PR #37 合并 → architect phase2 v1.8 合并 → 用户批准 Execute → T00a（独立先做；main_api 仅 `add_exception_handler` 注册，T00a+T01 合计 ≤5 行，security-code-reviewer 核对）→ T01。
 - 分支保留：`audit/r027-route-parser-full` bf7b250（A03b 合并前保留）；`builder/w1-t04-config-service` b9efc11（T04b 合并前保留）；`audit/r027-route-parser` 与 full 同 SHA，可删（R-028/R-029）。
 - 已合并可删（确认 PR 后）：builder/w1-t04a-config-core、builder/w1-t04c-config-hardening、audit/r027-route-parser-a03a、docs/r024…r028、ops/claude-budget-control、ops/agent-models-permissions、builder/w1-t05、w1-t07、w1-t07b、audit/grants-matrix-db（PR #16/#18/#19/#20/#23/#24/#26/#27/#28/#29/#31/#32/#33/#34/#35）。
 - 历史分支（如 docs/demo-minimal-loop、docs/w1-task-package、docs/phase2-v1.5/v1.6）未逐支核对，默认保留；删除前必须与 main 比对或确认对应 PR，不得因“历史”直接删。
