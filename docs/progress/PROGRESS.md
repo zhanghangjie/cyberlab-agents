@@ -19,3 +19,10 @@
 > 教训（2026-12-07）：builder 须在 Preflight 给出 diff 估算，做到 80% 时自检；超 600 行必须停下拆分，不得做完再拆（T07 实测 886 行，返工为 T07a/T07b）。
 
 > 试点 T07 四项检查（2026-12-07）：Preflight 1 次/422s；会商 3 次/累计 16m51s；reviewer major 3→0；审计 13→14 PASS / 15→14 NI；C-18 PASS 58 条。
+
+## docs 待修清单（攒批，下一次 docs PR）
+- [ ] `docs/tasks/W1-task-package.md` 头部“未进入 Preflight”过时
+- [ ] phase2 模块图 `common/db` 与现状 `cyberlab/db`（models/session）并存说明
+- [ ] `.env.example` 指向 `postgres`，测试需 `cyberlab_test` 的说明
+- [ ] R-015 前端测试栈 phase2 §1.3 增补
+- [ ] T05 范围（EventsRepository 移 T03、仅 users/system_config）写入任务包
