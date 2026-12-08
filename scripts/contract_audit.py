@@ -232,6 +232,13 @@ def _name(expr: ast.expr | None) -> str | None:
     return expr.id if isinstance(expr, ast.Name) else None
 
 
+def _has_query(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    a = fn.args
+    anns = [ast.unparse(x.annotation) for x in (*a.posonlyargs, *a.args, *a.kwonlyargs) if x.annotation]
+    defaults = [ast.unparse(x) for x in (*a.defaults, *(d for d in a.kw_defaults if d is not None))]
+    return any("Query" in s for s in anns + defaults)
+
+
 def _methods(call: ast.Call) -> list[str] | None:
     expr = _kw(call, "methods")
     if expr is None:
@@ -264,12 +271,12 @@ def _contract(path: str) -> str:
     return path
 
 
-def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str]], list[tuple[str, int, str, str]]]:
+def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str, bool]], list[tuple[str, int, str, str]]]:
     """Stage A 单模块 AST 路由解析：装饰器/add_api_route/APIRouter(prefix)/include_router/多层前缀。
 
     跨模块 router 与 WS 路由留 A03b；mount/add_route 等不可解析注册记入 issues，由 C-01 显式 FAIL。
     """
-    routes: list[tuple[str, int, str, str, str]] = []
+    routes: list[tuple[str, int, str, str, str, bool]] = []
     issues: list[tuple[str, int, str, str]] = []
     src = root / "backend" / "src"
     if not src.exists():
@@ -302,10 +309,12 @@ def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str]], list[
                     nodes[t.id] = {"prefix": prefix, "file": str(py), "line": node.lineno}
                 elif ctor:
                     issues.append((str(py), node.lineno, "UNRESOLVED_ROUTER_TARGET", "路由容器不是简单变量名"))
-        raw: list[tuple[str, int, str | None, str | None, list[str] | None]] = []
+        raw: list[tuple[str, int, str | None, str | None, list[str] | None, bool | None]] = []
         includes: list[tuple[str | None, str | None, str, str, int]] = []
+        funcs: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
         dec_ids: set[int] = set()
         for fn in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+            funcs[fn.name] = fn
             for dec in fn.decorator_list:
                 if not isinstance(dec, ast.Call):
                     continue
@@ -320,7 +329,7 @@ def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str]], list[
                 methods = [ROUTE_METHODS[name]] if name in ROUTE_METHODS else _methods(dec)
                 if path is None or methods is None:
                     issues.append((str(py), dec.lineno, "UNRESOLVED_ROUTE_ARGS", "装饰器路由无法静态解析"))
-                raw.append((str(py), dec.lineno, owner, path, methods))
+                raw.append((str(py), dec.lineno, owner, path, methods, _has_query(fn)))
         for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call) and id(n) not in dec_ids):
             if not isinstance(call.func, ast.Attribute):
                 continue
@@ -338,9 +347,13 @@ def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str]], list[
             elif name == "add_api_route":
                 path = _string(call.args[0] if call.args else _kw(call, "path"))
                 methods = _methods(call)
+                endpoint = call.args[1] if len(call.args) > 1 else _kw(call, "endpoint")
+                fn = funcs.get(_name(endpoint) or "")
+                if fn is None:
+                    issues.append((str(py), call.lineno, "UNRESOLVED_ENDPOINT", "add_api_route endpoint 无法解析，无法判定查询参数"))
                 if path is None or methods is None:
                     issues.append((str(py), call.lineno, "UNRESOLVED_ROUTE_ARGS", "add_api_route 参数无法静态解析"))
-                raw.append((str(py), call.lineno, _name(call.func.value), path, methods))
+                raw.append((str(py), call.lineno, _name(call.func.value), path, methods, _has_query(fn) if fn else False))
             elif name in UNSUPPORTED_ROUTE_CALLS:
                 issues.append((str(py), call.lineno, "UNSUPPORTED_REGISTRATION", f"{name} 注册方式无法静态解析"))
         rev: dict[str, list[tuple[str, str]]] = {}
@@ -367,7 +380,7 @@ def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str]], list[
             return list(dict.fromkeys(out))
 
         seen: set[tuple[str, int, str, str]] = set()
-        for file, line, owner, path, methods in raw:
+        for file, line, owner, path, methods, query in raw:
             if path is None or methods is None:
                 continue
             if owner not in nodes:
@@ -379,7 +392,7 @@ def code_routes(root: Path) -> tuple[list[tuple[str, int, str, str, str]], list[
                     sig = (file, line, method, full)
                     if sig not in seen:
                         seen.add(sig)
-                        routes.append((file, line, method, _contract(full), full))
+                        routes.append((file, line, method, _contract(full), full, bool(query)))
     return routes, issues
 
 
@@ -561,8 +574,8 @@ def run_checks(root: Path, mode: str) -> list[dict]:
         ni("C-01", "NO_API_ROUTES", "backend/src")
     else:
         doc_keys = {(r["method"], r["path"]) for r in d.routes}
-        code_keys = {(m, p) for _, _, m, p, _ in code_r}
-        extra = [(f, ln, m, raw) for f, ln, m, p, raw in code_r if (m, p) not in doc_keys]
+        code_keys = {(m, p) for _, _, m, p, _, _ in code_r}
+        extra = [(f, ln, m, raw) for f, ln, m, p, raw, _ in code_r if (m, p) not in doc_keys]
         missing = sorted(doc_keys - code_keys)
         details = issue_details + [{"file": f, "line": ln, "expected": "路由存在于 §3.3",
                                     "actual": f"{m} {p} 未登记", "contract_ref": "§3.3"} for f, ln, m, p in extra]
@@ -1089,23 +1102,22 @@ def run_checks(root: Path, mode: str) -> list[dict]:
             pass_("C-23", f"SM 端点 {sorted(got)} ⊆ §3.10")
 
     # C-24
-    if not code_r:
+    if route_issues:
+        results.append({"id": "C-24", "status": "NOT_IMPLEMENTED", "reason": f"ROUTE_SCAN_UNRELIABLE({len(route_issues)})",
+                        "path": "backend/src", "details": []})
+    elif not code_r:
         ni("C-24", "NO_QUERY_PARAM_ROUTES", "backend/src")
     else:
         qp_table = section(d.phase2, "### 3.3.1", "### 3.4")
         qp_doc = set(re.findall(r"^\|\s*`(GET|POST)\s+([^`]+)`\s*\|", qp_table, re.M))
-        code_with_qp = []
-        src2 = root / "backend" / "src"
-        if src2.exists():
-            for py in src2.rglob("*.py"):
-                text = py.read_text(encoding="utf-8")
-                for m in re.finditer(r"@\w+\.(get|post)\(\s*[\"']([^\"']+)[\"']\).*?\n\s*(?:async\s+)?def\s+\w+\(([^)]*)\)", text, re.S):
-                    if ":" in m.group(3) and "Query" in m.group(3):
-                        code_with_qp.append((m.group(1).upper(), m.group(2)))
-        missing = [x for x in code_with_qp if x not in qp_doc]
-        if missing:
-            fail("C-24", "P2", [{"file": "backend/src", "line": -1, "expected": "查询参数在 §3.3.1 登记", "actual": f"{m} {p}", "contract_ref": "§3.3.1"} for m, p in missing], "UNREGISTERED_QUERY_PARAMS")
+        unregistered = [(f, ln, m, raw) for f, ln, m, p, raw, q in code_r
+                        if q and m in ("GET", "POST") and (m, p) not in qp_doc]
+        if unregistered:
+            fail("C-24", "P2", [{"file": f, "line": ln, "expected": "查询参数在 §3.3.1 登记",
+                                  "actual": f"{m} {raw}", "contract_ref": "§3.3.1"} for f, ln, m, raw in unregistered],
+                 "UNREGISTERED_QUERY_PARAMS")
         else:
+            code_with_qp = [(m, p) for _, _, m, p, _, q in code_r if q and m in ("GET", "POST")]
             pass_("C-24", f"{len(code_with_qp)} 个带查询参数路由均已登记" if code_with_qp else "无带查询参数的路由实现")
 
     # C-25
@@ -1591,6 +1603,22 @@ def self_test() -> int:
     run_case("c01_unsupported_registration_reported", 1, {"C-01"},
              expect_reason={"C-01": "UNPARSEABLE_ROUTE_REGISTRATION"},
              code_routes_src=BASE_CODE + "\napp.mount(\"/static\", None)\napp.add_route(\"/legacy\", None)\n")
+    # R-027 A03 Stage B：C-24 消费同一份路由解析结果（前缀/多层拼接/add_api_route/Query）
+    run_case("c24_query_params_registered", 0, expect_status={"C-01": "PASS", "C-24": "PASS"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/x")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import APIRouter, Query\n"
+                             "xr = APIRouter(prefix=\"/x\")\n"
+                             "@xr.get(\"\")\nasync def list_x(q: str = Query(\"\")):\n    return {}\n"
+                             "app.include_router(xr, prefix=\"/api/v1\")\n")
+    run_case("c24_unregistered_query_params", 0, {"C-24"},
+             doc_routes=[("GET", "/healthz"), ("GET", "/y")],
+             code_routes_src=BASE_CODE + "\nfrom fastapi import Query\n"
+                             "async def list_y(q: str = Query(\"\")):\n    return {}\n"
+                             "app.add_api_route(\"/y\", list_y, methods=[\"GET\"])\n")
+    run_case("c24_scan_issue_not_implemented", 1, {"C-01"},
+             expect_status={"C-24": "NOT_IMPLEMENTED"},
+             expect_reason={"C-24": "ROUTE_SCAN_UNRELIABLE(1)"},
+             code_routes_src=BASE_CODE + "\napp.mount(\"/static\", None)\n")
     after_all = list(failures)
     if after_all:
         print(f"[FAIL] self-test 共 {len(after_all)} 个用例失败：")
