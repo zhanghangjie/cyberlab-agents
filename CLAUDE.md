@@ -24,6 +24,14 @@
 - 安全相关代码（DataSanitizer、flag、网络隔离、鉴权、沙箱）必须有负向测试，证明被禁止的事真的做不到。
 - code-reviewer 独立审查；blocker/major 打回，≤2 轮；security/dispatcher/sandbox_manager/auth/llm_gateway 必须单独审查。
 
+## 变更预算与分阶段执行（R-025/R-028，2026-12-08 用户批准）
+- 裁决新增范围时，builder/audit-maintainer 在 Execute 前必须重新估算 diff；超预算先拆分，不得先写后拆。
+- 80% 自检为过程控制：每完成一个文件运行 `git diff --stat`，累计达到预算 80% 立即停下报告；Preflight 须给出按文件行数估算，总和超预算即要求先拆分。
+- 子代理无法被中途打断，改为分阶段调用：任务包为每阶段定义行数上限；每次只调用一个阶段；主 Agent 每阶段后运行 `git diff --stat` 校验，通过后再调下一阶段；子代理不得跨阶段。
+- 所有任务（含 audit/ops/docs）任务包必须附按文件行数估算；估算总和超预算先拆分。
+- 机械钩子（写文件后自动统计/拦截）仅作 ops 提案，未启用；分阶段调用是主控制。
+- 教训：T07 886/600、T04 577/350、A03 429/350，自检均未在 80% 处触发。
+
 ## 并行与提交
 - 同时只有一个 builder 写盘提交；Preflight/审查可并行；前后端仅目录不相交时并行，提交由我串行。
 - 提交信息按 governance §6.6；docs→architect|docs、scripts→audit、.github/.claude/docker/config→ops，不与业务码混 PR。
