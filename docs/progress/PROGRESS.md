@@ -14,7 +14,7 @@
 | R-021 docs | done（PR #25 已合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
 | W1-T04a | done（PR #29 已合并） | 6ac3b2b（squash） | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2 |
 | W1-T04c | done（PR #31 已合并） | c166f5f（squash） | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修 |
-| W1 底座 | T04a/T04c 已合并；A03 执行中；T04b 推迟 W2 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03 完成前 C-01/C-02/C-24 不可靠；C-18 仅无多授权；T03 条件待 Preflight |
+| W1 底座 | T04a/T04c 已合并；A03a 执行中；A03b/T04b 推迟 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；审计均 14/0/14；A03 full 429 行备份 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03a 完成前 C-01/C-02/C-24 不可靠；A03b 在首个 agents/WS 路由前；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -24,7 +24,7 @@
 
 > 试点 T07 四项检查（2026-12-07）：Preflight 1 次/422s；会商 3 次/累计 16m51s；reviewer major 3→0；审计 13→14 PASS / 15→14 NI；C-18 PASS 58 条。
 
-> 波次成本（W1 至今，子代理实测）：T05+T07 1,505,527 / 668 tools / 78.6 min；username architect 304,268 / 92 / 11.3 min；T04 Preflight 99,717 / 41 / 2.9 min；T04 首次 Execute 185,427 / 94 / 12.8 min；T04a Execute 213,386 / 19 / 3.1 min；T04a reviewer 129,518 / 47 / 4.2 min；T04c Execute 82,436 / 67 / 4.2 min；T04c reviewer 85,218 / 24 / 2.7 min。合计 **2,605,497 tokens / 1,052 tools / 119.9 min**。主 Agent 开销按 25–30% 估算约 0.65–0.78M，总计约 **3.26–3.39M** tokens。
+> 波次成本（W1 至今，按角色分开）：**子代理**（deepseek-flash[1m]）实测：T05+T07 1,505,527 / 668 / 78.6 min；username architect 304,268 / 92 / 11.3 min；T04 Preflight 99,717 / 41 / 2.9 min；T04 首次 Execute 185,427 / 94 / 12.8 min；T04a Execute 213,386 / 19 / 3.1 min；T04a reviewer 129,518 / 47 / 4.2 min；T04c Execute 82,436 / 67 / 4.2 min；T04c reviewer 85,218 / 24 / 2.7 min；A03 full 141,045 / 60 / 7.4 min。合计 **2,746,542 tokens / 1,112 tools / 127.3 min**。**主 Agent**（deepseek-flash[1m]）按子代理 25–30% 估算约 0.69–0.82M；总计约 **3.43–3.57M** tokens。
 
 > 许可证复核（2026-12-08）：PyJWT 2.15.1、argon2-cffi 25.1.0、argon2-cffi-bindings 26.2.0 的 License-Expression 均为 MIT（.venv dist-info）。
 
@@ -32,9 +32,9 @@
 
 > T04 实际用量（2026-12-08）：Preflight 99,717 tokens / 41 tools / 175.2s；首次 Execute（577 行，BLOCKED 后拆分）185,427 / 94 / 770.6s；T04a Execute 213,386 / 19 / 188.1s；reviewer 129,518 / 47 / 254.3s；合计 628,048 / 201 / 1,388.2s（不含主 Agent 与 T04b）。T04a Execute 的 213k 主因是同一 builder 会话累积上下文（含废弃 577 行实现），本轮未 checkout 大文件；今后废弃分支只取片段、新任务用新会话。GAP-01 为 lifespan 注入测试，按 R-026 转入 T04c。
 
-> W1 剩余估算（R-026，子代理 tokens，含 Preflight/Execute/reviewer，不含主 Agent）：T04c 120–180k；A03 150–200k；T01 500–650k；T06 250–300k；T02 280–350k；T09 150–200k；A01/A02 200–300k；OPS-W1-01 100–150k；合计约 1.75–2.33M；含主 Agent 约 2.2–3.0M。T04b 推迟 W2，不计入 W1；T01 起新增 username 夹具一律数字字符串。
+> W1 剩余估算（R-028，子代理 tokens，含 Preflight/Execute/reviewer，不含主 Agent）：A03a 120–160k；T01 500–650k；T06 250–300k；T02 280–350k；T09 150–200k；A01/A02 200–300k；OPS-W1-01 100–150k；合计约 **1.60–2.11M**；主 Agent（deepseek-flash[1m]，按 25–30%）约 0.40–0.63M；总计约 **2.0–2.74M**。A03b 50–80k、T04b 推迟，均不计入 W1；T01 起新增 username 夹具一律数字字符串。
 
-> 模型确认（2026-12-08）：builder 与 code-reviewer 均 deepseek-flash[1m]（agent frontmatter 无 `model:`，继承 `CLAUDE_CODE_SUBAGENT_MODEL`）。
+> 模型确认（2026-12-08）：主 Agent 当前 deepseek-flash[1m]；builder 与 code-reviewer 均 deepseek-flash[1m]（agent frontmatter 无 `model:`，继承 `CLAUDE_CODE_SUBAGENT_MODEL`）。按任务指定更强 reviewer 的 ops 提案待审。
 
 > T04c 实际用量（R-026，机械任务合并 Preflight/Execute）：Execute 82,436 tokens / 67 tools / 252.5s；reviewer 85,218 / 24 / 163.3s；合计 **167,654 / 91 / 415.8s**。对照 T04a 分开模式（99,717 + 213,386 + 129,518 = 442,621 / 112 / 607.7s）：tokens −62.1%、tools −18.8%、时间 −31.6%；任务复杂度不同，仅作流程参考。
 
@@ -42,9 +42,14 @@
 
 > T04b 前已知残余（R-027）：`_connect` 在 `asyncpg.connect` 成功后 `set_type_codec` 失败时连接对象未关闭；异常文本仅含 `schema.typename`/内部提示，不含 DSN、密码或配置值；W1 可达但仅资源泄漏，不新增 T04d；T04b 必修 GAP-T04c-02。
 
-> 教训（2026-12-08）：T07 886/600、T04 577/350，两次均在完成后才发现超预算；R-025 改为每完成一个文件运行 `git diff --stat`，累计 80% 立即停下报告。
+> 教训（2026-12-08）：T07 886/600、T04 577/350、A03 429/350，三次均在完成后才发现超预算；R-028 改为分阶段调用：每阶段定义行数上限，主 Agent 每阶段后 `git diff --stat` 校验，子代理不得跨阶段。所有任务包须附按文件行数估算。
+
+> 过程控制（R-028）：A03a 阶段 A ≤220（80%=176）、阶段 B ≤130（80%=104），总计硬上限 350、目标 ≤335；A03a 从 `audit/r027-route-parser-full`（bf7b250）取 hunk 拆出，拆完重跑自测。A03 full 用量 141,045 tokens / 60 tools / 442.9s。
 
 ## docs 待修清单（攒批，下一次 docs PR）
+- [ ] C-02 语义：现有 C-02 是“前端调用 vs §3.3 文档路径”，与代码路由无关；不在 A03 修改，另立裁决
+- [ ] A03b：跨模块 import（C-26）与 WS 路由检测，必须在第一个 agents 代码或第一个 WS 路由合并之前完成
+- [ ] A03a：C-24 重接线必须在 T01 合并前完成；若阶段 A 超 220，C-24 优先，C-01 次要夹具移 A03b
 - [ ] T04b 必修 GAP-T04c-02：`_connect` 在 `set_type_codec` 失败时关闭连接并抛出，补负向测试，修正 `start()` docstring 过宽表述
 - [ ] T04b 推迟 W2：必须排在 W2 admin PUT / `system.config_updated` 发射任务之前；W1 内配置变更需重启，不得宣称 ConfigService 完成
 - [ ] phase2 下一升版批次：R-024 Q1/Q2/Q4/Q5/Q6 契约语义（ConfigService 接口/失败语义/CONFIG_SPEC/LISTEN）
