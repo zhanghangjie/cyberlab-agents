@@ -1,4 +1,4 @@
-"""ConfigService 单元测试（W1-T04a/R-025；不连接数据库）。"""
+"""ConfigService 单元测试（W1-T04a/T04c；R-024/R-025/R-026；不连接数据库）。"""
 from __future__ import annotations
 
 import importlib.util
@@ -10,8 +10,9 @@ import pytest
 
 from cyberlab.common.config import (
     CONFIG_SPEC, ConfigError, ConfigKeyError, ConfigService, ConfigTypeError,
-    config_value_matches,
+    _config_value_matches,
 )
+from cyberlab.main_api import create_app
 
 SEED_PATH = (
     Path(__file__).resolve().parents[2]
@@ -83,15 +84,16 @@ async def test_type_mismatch_fail_fast() -> None:
 def test_41_keys_match_phase2_table() -> None:
     seeds = _seeds()
     assert set(CONFIG_SPEC) == set(seeds)
-    assert all(config_value_matches(v, CONFIG_SPEC[k]) for k, v in seeds.items())
+    assert all(_config_value_matches(v, CONFIG_SPEC[k]) for k, v in seeds.items())
 
 
 async def test_getters_and_snapshot() -> None:
     seeds = _seeds()
-    rows = [*seeds.items(), ("demo.flag", True), ("demo.name", "x")]
-    service = _service(FakeConnection(rows))
+    service = _service(FakeConnection(list(seeds.items())))
     await service.start()
     try:
+        # 演示键仅覆盖 bool/str getter 分支；启动路径已禁止 CONFIG_SPEC 外的键。
+        service._snapshot.update({"demo.flag": True, "demo.name": "x"})
         assert service.get_int("auth.jwt_expires_seconds") == 28800
         assert service.get_float("elo.k_factor") == 32.0
         assert service.get_bool("demo.flag") is True
@@ -111,3 +113,66 @@ async def test_getters_and_snapshot() -> None:
             service.get_float("demo.flag")
     finally:
         await service.stop()
+
+
+async def test_unknown_key_fail_fast() -> None:
+    rows = [*_seeds().items(), ("demo.extra", "secret-value")]
+    conn = FakeConnection(rows)
+    with pytest.raises(ConfigError) as exc_info:
+        await _service(conn).start()
+    message = str(exc_info.value)
+    assert "demo.extra" in message
+    assert "secret-value" not in message  # 错误信息仅含键名，不含配置值
+    assert conn.closed
+
+
+class FailingFetchConnection(FakeConnection):
+    """fetch 失败连接替身：验证 start 在部分失败时仍关闭连接。"""
+
+    async def fetch(self, _query: str) -> list[tuple[str, Any]]:
+        raise RuntimeError("fetch failed")
+
+
+async def test_start_fetch_failure_closes_connection() -> None:
+    conn = FailingFetchConnection([])
+    with pytest.raises(RuntimeError, match="fetch failed"):
+        await _service(conn).start()
+    assert conn.closed
+
+
+class FakeConfigService:
+    """lifespan 注入替身：记录 start/stop，可配置启动失败。"""
+
+    def __init__(self, failure: Exception | None = None) -> None:
+        self.failure = failure
+        self.started = False
+        self.stopped = False
+
+    async def start(self) -> None:
+        if self.failure is not None:
+            raise self.failure
+        self.started = True
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+
+async def test_lifespan_injection() -> None:
+    fake = FakeConfigService()
+    app = create_app(lambda: fake)
+    async with app.router.lifespan_context(app):
+        assert fake.started is True
+        assert app.state.config_service is fake
+    assert fake.stopped is True
+
+
+@pytest.mark.parametrize("failure", [ConfigError("drift"), RuntimeError("boom")])
+async def test_lifespan_start_failure(failure: Exception) -> None:
+    fake = FakeConfigService(failure)
+    app = create_app(lambda: fake)
+    with pytest.raises(type(failure), match=str(failure)):
+        async with app.router.lifespan_context(app):
+            pytest.fail("启动失败时不得进入运行段")
+    assert fake.started is False
+    assert fake.stopped is False
+    assert not hasattr(app.state, "config_service")

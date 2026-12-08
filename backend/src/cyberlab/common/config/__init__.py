@@ -1,4 +1,4 @@
-"""ConfigService：41 键 system_config 类型化只读快照（W1-T04a/R-024/R-025）。
+"""ConfigService：41 键 system_config 类型化只读快照（W1-T04a/T04c；R-024~R-026）。
 
 启动时一次性全量加载并整表校验；LISTEN/热加载归 T04b。不实现 update/emit（W2），
 effect_scope 由消费方解释（phase2 §5.13）。
@@ -52,7 +52,7 @@ class ConfigTypeError(ConfigError):
     """类型不符（内部异常，不加入 ApiError 码表）。"""
 
 
-def config_value_matches(value: Any, expected: type) -> bool:
+def _config_value_matches(value: Any, expected: type) -> bool:
     """bool 不满足 int/float；float 接受 int（与 get_float 语义一致）。"""
     if expected is bool:
         return isinstance(value, bool)
@@ -64,18 +64,21 @@ def config_value_matches(value: Any, expected: type) -> bool:
 
 
 def _validate(rows: Iterable[tuple[str, Any]]) -> dict[str, Any]:
-    """整表校验后返回新快照；任一缺失/类型不符即 ConfigError，不部分应用。"""
+    """整表校验后返回新快照；任一缺失/未知/类型不符即 ConfigError，不部分应用。"""
     values = {key: copy.deepcopy(value) for key, value in rows}
     missing = [key for key in CONFIG_SPEC if key not in values]
+    unknown = [key for key in values if key not in CONFIG_SPEC]
     invalid = [
         f"{key} 期望 {CONFIG_SPEC[key].__name__}" for key, value in values.items()
-        if key in CONFIG_SPEC and not config_value_matches(value, CONFIG_SPEC[key])
+        if key in CONFIG_SPEC and not _config_value_matches(value, CONFIG_SPEC[key])
     ]
-    if not missing and not invalid:
+    if not missing and not unknown and not invalid:
         return values
     problems = []
     if missing:
         problems.append("缺失键: " + ", ".join(missing))
+    if unknown:
+        problems.append("未知键: " + ", ".join(unknown))
     if invalid:
         problems.append("类型不符: " + ", ".join(invalid))
     raise ConfigError("; ".join(problems))
@@ -104,7 +107,7 @@ class ConfigService:
         return conn
 
     async def start(self) -> None:
-        """打开独立连接全量加载并校验；失败抛 ConfigError 且不替换旧快照。"""
+        """打开独立连接全量加载并校验；校验失败抛 ConfigError 且不替换旧快照，异常路径仍关闭连接。"""
         conn = await self._connection_factory()
         try:
             rows = await conn.fetch("SELECT config_key, config_json FROM system_config")
@@ -145,7 +148,7 @@ class ConfigService:
 
     def _typed(self, key: str, expected: type) -> Any:
         value = self._lookup(key)
-        if not config_value_matches(value, expected):
+        if not _config_value_matches(value, expected):
             raise ConfigTypeError(
                 f"配置键 {key} 类型不符：期望 {expected.__name__}，实际 {type(value).__name__}"
             )
