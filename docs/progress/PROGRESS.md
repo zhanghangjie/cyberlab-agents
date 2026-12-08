@@ -10,7 +10,9 @@
 | T-005 | done（临时 PR 已关闭） | PR #4/#5/#6/#7 | path-guard 负向：builder→docs、docs→scripts、feat→docker 均 FAIL；正向 docs→docs PASS | 无；临时分支已删除 |
 | T-006 | done（T07a #16 + T07b #18） | 0171833 + 6777f1d（squash） | T07a 457 行/T07b 573 行；21 passed/98.74%；C-18 PASS 58；dev 14/0/14；reviewer major 3→0 | R-019；tests/contract 另立 T-007 |
 | T-007 | done（audit #19 + ops #20） | 74ce02c（squash） | tests/contract 12 passed；静态审计未改 exit 0；600 行；contract-db-tests job 八门绿 | ops #20 合并后把 job 加入 required checks |
-| W1 底座 | T07 试点闭环，下一步 T05 Preflight | - | - | T07a/T07b/tests-contract 已完成；C-18 仅无多授权；T03 条件待 Preflight |
+| W1-T05 | done（PR #23 已合并） | 1e71848（squash） | 27 passed；line 98.87%；dev 14/0/14 exit 0；C-18 PASS 58；reviewer 无 blocker/major | T01/T09 日志脱敏后续；username 规则见 R-021 |
+| R-021 docs | done（PR #25 待合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
+| W1 底座 | T05 完成；下一步 T04 Preflight | - | T05 27 passed/98.87%；T07 试点闭环 | R-021 docs PR #25 待合并；#24 ops 待合并；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -19,6 +21,10 @@
 > 教训（2026-12-07）：builder 须在 Preflight 给出 diff 估算，做到 80% 时自检；超 600 行必须停下拆分，不得做完再拆（T07 实测 886 行，返工为 T07a/T07b）。
 
 > 试点 T07 四项检查（2026-12-07）：Preflight 1 次/422s；会商 3 次/累计 16m51s；reviewer major 3→0；审计 13→14 PASS / 15→14 NI；C-18 PASS 58 条。
+
+> 波次成本（W1 至今，子代理实测）：T05+T07 合计 1,505,527 tokens / 668 tools / 78.6 min；username diff architect 304,268 / 92 / 11.3 min；合计 1,809,795 tokens。主 Agent 开销未计入，按子代理合计 25% 粗估约 0.45M，总计约 2.26M tokens。W1 剩余（T04/T01/T06/T02/T09 等）按同类任务估算约 2.5–3.5M tokens（含主 Agent），仅供排期，不构成承诺。
+
+> 许可证复核（2026-12-08）：PyJWT 2.15.1、argon2-cffi 25.1.0、argon2-cffi-bindings 26.2.0 的 License-Expression 均为 MIT（.venv dist-info）。
 
 ## docs 待修清单（攒批，下一次 docs PR）
 - [ ] `docs/tasks/W1-task-package.md` 头部“未进入 Preflight”过时

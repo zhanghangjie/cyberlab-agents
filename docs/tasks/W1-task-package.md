@@ -1,6 +1,6 @@
 # W1 任务包（修订版，待用户审阅）
 
-> 基线：phase2 v1.6 · governance v1.4 · R-012/R-013/R-014 · R-015（前端依赖，W6）· R-016（测试/审计/锁文件统一 3.12）· R-017（W/events 权限收窄）。状态：**修订草案，未进入 Preflight**（2026-12-07）。
+> 基线：phase2 v1.7 · governance v1.4 · R-012/R-013/R-014 · R-015（前端依赖，W6）· R-016（测试/审计/锁文件统一 3.12）· R-017（W/events 权限收窄）· R-021（用户名纯数字规则，取代 R-020 username 变体部分）。状态：**修订草案，未进入 Preflight**（2026-12-08）。
 
 ## 0. 范围与非范围
 
@@ -91,11 +91,13 @@
   - `test_auth_models.py::test_login_models_match_phase2`
   - `test_auth_api.py::test_login_success`
   - `::test_login_wrong_password_401_uniform`
+  - `::test_login_invalid_format_uniform_401`
+  - `::test_failed_login_log_masks_username`
   - `::test_login_disabled_403_after_password`
   - `::test_me_uses_db_role`
   - `::test_password_change_required_blocks_others`
   - `::test_logs_do_not_contain_password_or_token`
-- **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
+- **内容**：LoginRequest/LoginResponse/UserView；Argon2id；dummy hash；用户名纯数字规则（R-021）：登录输入字母/空/超 15 位一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），`LoginRequest.username` 不在请求层做长度/pattern 校验；JWT HS256（sub/role/exp/jti）；`auth.jwt_expires_seconds`；每请求 DB 回查 status/role；`must_change_password=true` 仅放行 me/change-password；统一 ApiError 信封。
 - **超限拆分**：若预计 >600 行，先做 **W1-T00a**：`ApiError` 模型 + 异常处理器 + 中间件（允许 `api/schemas/errors.py`、`api/middleware/**`、相应测试），预期 C-15 NI→PASS；T01 不再重复。不得硬塞。
 - **预期审计**：C-07/C-13 NI→PASS；若 T00a 已做，C-15 在 T00a 转 PASS；C-01 仍 NI。
 - **安全验收**：见 §5 T01。
@@ -128,6 +130,7 @@
   - `::test_rate_limit_before_db_and_argon2`
   - `::test_429_does_not_leak_account_existence`
   - `::test_trusted_proxy_ip_only`
+  - `::test_rate_limit_logs_mask_username`
 - **内容**：5/min/用户名+IP；进程内滑动窗口；429 `RATE_LIMITED` + `Retry-After`；在 DB 查询/Argon2 之前判定；IP 只信任反向代理注入的客户端地址。
 - **安全验收**：见 §5 T06。
 - **diff 预算**：≤250。
@@ -168,8 +171,9 @@
   - `::test_refuses_existing_admin`
   - `::test_forces_password_change`
   - `::test_no_password_in_output`
-- **内容**：一次性 CLI（`python -m cyberlab.tools.create_admin`），不新增 `/auth/register` 或管理 API；ops 部署时执行一次。
-- **验收条件（用户 2026-12-07 批准）**：
+  - `::test_username_policy`
+- **内容**：一次性 CLI（`python -m cyberlab.tools.create_admin --username <数字字符串>`），不新增 `/auth/register` 或管理 API；用户名按 phase2 §5.19 校验（纯数字 1–15 位，字符串保留前导零）；ops 部署时执行一次。
+- **验收条件（a–g 用户 2026-12-07 批准；h–j 按 R-021）**：
   - a. 密码不得经命令行参数传入；只允许交互输入、stdin 或环境变量。
   - b. 创建的管理员 `must_change_password=true`，首次登录强制 `PASSWORD_CHANGE_REQUIRED`。
   - c. 仓库（含 `.env.example`）不得出现默认管理员密码。
@@ -177,6 +181,9 @@
   - e. 哈希复用应用内同一 Argon2 函数与参数（不得另写一套）。
   - f. Preflight 必须说明 CLI 使用哪个 DB 角色；除非 §2.6 明确允许，不得使用 `cyberlab_migrate`。
   - g. 日志与控制台输出不得包含密码。
+  - h. 用户名必须为纯数字字符串 1–15 位（`^[0-9]{1,15}$`），由命令行参数传入；代码、文档、`.env.example` 不得写死 `admin`；按字符串处理并保留前导零，不得转整数/数值归一化；非法格式拒绝创建并非零退出。
+  - i. 重名（`ux_users_username` 精确匹配）拒绝执行并输出 `USER_EXISTS`，不得静默覆盖；纯数字无大小写问题，不引入 `lower()` 查重或 advisory lock。
+  - j. 登录语义由 T01 覆盖：仅精确匹配；格式不符按账号不存在处理（dummy Argon2 + 统一 401）。
 - **diff 预算**：≤150。
 
 ### W1-T08 OpenAPI 导出与提交校验（W3，不在 W1）
@@ -216,15 +223,17 @@
 - JWT 固定 HS256；拒绝 `alg=none`；校验 `exp`。
 - 密钥来自环境变量 `CYBERLAB_JWT_KEY`（或 `/run/secrets/jwt_key`），有最小长度校验；无默认值。
 - 不存在的账号执行 dummy Argon2 校验。
+- 用户名纯数字规则（R-021）：登录输入字母、空、超 15 位等不符合 `^[0-9]{1,15}$` 的值，一律按账号不存在处理（dummy Argon2 + 统一 401 `INVALID_CREDENTIALS`），不得返回 422/400 或不同错误码；403 `USER_DISABLED` 仅在用户名与密码均正确后返回。
 - 每请求回查 DB `users.status` 与 `users.role`；授权只用 DB 值，不信令牌内 role。
 - `PASSWORD_CHANGE_REQUIRED` 状态下除 change-password/logout/me 外一律拒绝。
-- 日志不含密码、令牌、Authorization 头。
+- 日志不含密码、令牌、Authorization 头；失败登录日志中的用户名（学号/工号）按 governance §5.3.5 脱敏/哈希，不记完整原始输入。
 
 ### W1-T06
 
 - 说明客户端 IP 取法：只信任反向代理注入的地址；不得盲信客户端 `X-Forwarded-For`。
 - 限流存储位置与进程数一致（v1 单实例进程内；多实例声明不满足）。
 - 429 不泄露账号是否存在（不存在/存在同状态、同 `Retry-After`）。
+- 429 与失败登录日志不得记录完整用户名/原始输入；用户名按 governance §5.3.5 脱敏/哈希（R-021）。
 
 ### W1-T07
 
@@ -272,8 +281,9 @@
 3. ConfigService LISTEN 通道/兜底：`cyberlab_events` + seq 查询 + 1s 轮询。
 4. events payload 形态：TypedDict/dataclass（不新增 Pydantic 契约类）。
 5. 分域 90% 覆盖率：conftest 用 coverage API 断言 `domain/auth` ≥90%，不改 pytest.ini 门禁值。
-6. 首个管理员由 ops 运行 T09 CLI 创建；W2 后由 `/admin/users` 管理。
+6. 首个管理员由 ops 运行 T09 CLI 创建；用户名由命令行参数传入（纯数字字符串 1–15 位，不得写死 `admin`）；W2 后由 `/admin/users` 管理。
 7. T03 是否在 W1：由 Preflight 依据 §3.8 事件需求决定；无调用则不写。
+8. 用户名规则按 phase2 §5.19（R-021）：纯数字 1–15 位、字符串保留前导零；登录格式不符统一 401；创建/导入格式非法 400 `VALIDATION_ERROR`、重名 409 `USER_EXISTS`；CSV 的 UTF-8 BOM、首尾空白行、`E+` 科学计数法测试随导入实现（W2+）补齐；新增夹具/种子/测试账号一律数字字符串（如 `0000000001`），不得使用 `admin`/`student01`/`alice`；存量非数字夹具仅登记；T01/T06 日志脱敏按 governance §5.3.5。
 
 ## 9. 流程
 
