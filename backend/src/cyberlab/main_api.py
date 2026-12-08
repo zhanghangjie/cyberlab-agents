@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from cyberlab.api.middleware.errors import PlatformError, platform_error_handler, unhandled_exception_handler
 from cyberlab.common.config import ConfigService
 from cyberlab.db.session import engine
 
@@ -35,6 +36,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app(config_service_factory: Callable[[], ConfigService] = ConfigService) -> FastAPI:
     application = FastAPI(title="CyberLab API", version="0.1.0", lifespan=lifespan)
     application.state.config_service_factory = config_service_factory
+    application.add_exception_handler(PlatformError, platform_error_handler)
+    application.add_exception_handler(Exception, unhandled_exception_handler)
     return application
 
 
