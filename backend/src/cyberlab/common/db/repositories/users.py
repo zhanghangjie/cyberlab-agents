@@ -1,0 +1,99 @@
+"""users 仓储（phase2 §2.2 表 1；W1-T05）。
+
+调用方负责 commit/rollback；请求级会话归 T01。本仓储只 flush，绝不 commit/rollback，
+也不构造 DTO/响应模型。
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Protocol, runtime_checkable
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyberlab.db.models.users import User
+
+USERNAME_UNIQUE_CONSTRAINT = "ux_users_username"
+
+
+class DuplicateUsernameError(Exception):
+    """``ux_users_username`` 唯一索引冲突；其他 IntegrityError 原样上抛。"""
+
+
+@runtime_checkable
+class UsersRepositoryProtocol(Protocol):
+    """users 仓储接口；调用方注入 AsyncSession 并负责事务边界。"""
+
+    async def add(self, user: User) -> User: ...
+    async def get_by_id(self, user_id: str) -> User | None: ...
+    async def get_by_username(self, username: str) -> User | None: ...
+    async def update_last_login(self, user_id: str, at: datetime) -> User | None: ...
+
+    async def update_password_hash(
+        self,
+        user_id: str,
+        password_hash: str,
+        *,
+        must_change_password: bool | None = None,
+    ) -> User | None: ...
+
+
+def _constraint_name(error: IntegrityError) -> str | None:
+    """取 PostgreSQL 违反的约束名（asyncpg 驱动异常挂在 ``orig.orig``）。"""
+    wrapper = error.orig
+    driver_error = getattr(wrapper, "orig", None) or getattr(wrapper, "__cause__", None)
+    name = getattr(driver_error, "constraint_name", None)
+    return name if isinstance(name, str) else None
+
+
+class UsersRepository:
+    """users 最小 CRUD；``flush`` 后对象可读，提交/回滚由调用方决定。"""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, user: User) -> User:
+        """插入并 flush；仅 ``ux_users_username`` 冲突转为 DuplicateUsernameError。"""
+        self._session.add(user)
+        try:
+            await self._session.flush()
+        except IntegrityError as error:
+            if _constraint_name(error) == USERNAME_UNIQUE_CONSTRAINT:
+                raise DuplicateUsernameError("username 唯一约束冲突") from error
+            raise
+        return user
+
+    async def get_by_id(self, user_id: str) -> User | None:
+        return await self._session.get(User, user_id)
+
+    async def get_by_username(self, username: str) -> User | None:
+        """精确匹配 ``WHERE username = :username``；不做 lower/casefold。"""
+        statement = select(User).where(User.username == username)
+        result = await self._session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def update_last_login(self, user_id: str, at: datetime) -> User | None:
+        user = await self.get_by_id(user_id)
+        if user is None:
+            return None
+        user.last_login_at = at
+        await self._session.flush()
+        return user
+
+    async def update_password_hash(
+        self,
+        user_id: str,
+        password_hash: str,
+        *,
+        must_change_password: bool | None = None,
+    ) -> User | None:
+        """只改 password_hash 与可选 must_change_password；无 password_changed_at 列。"""
+        user = await self.get_by_id(user_id)
+        if user is None:
+            return None
+        user.password_hash = password_hash
+        if must_change_password is not None:
+            user.must_change_password = must_change_password
+        await self._session.flush()
+        return user
