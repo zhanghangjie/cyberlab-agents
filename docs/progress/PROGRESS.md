@@ -11,7 +11,8 @@
 | T-006 | done（T07a #16 + T07b #18） | 0171833 + 6777f1d（squash） | T07a 457 行/T07b 573 行；21 passed/98.74%；C-18 PASS 58；dev 14/0/14；reviewer major 3→0 | R-019；tests/contract 另立 T-007 |
 | T-007 | done（audit #19 + ops #20） | 74ce02c（squash） | tests/contract 12 passed；静态审计未改 exit 0；600 行；contract-db-tests job 八门绿 | ops #20 合并后把 job 加入 required checks |
 | W1-T05 | done（PR #23 已合并） | 1e71848（squash） | 27 passed；line 98.87%；dev 14/0/14 exit 0；C-18 PASS 58；reviewer 无 blocker/major | T01/T09 日志脱敏后续；username 规则见 R-021 |
-| W1 底座 | T05 完成；下一步 T04 Preflight | - | T05 27 passed/98.87%；T07 试点闭环 | R-021 docs PR 待合并；#24 ops 待合并；C-18 仅无多授权；T03 条件待 Preflight |
+| R-021 docs | done（PR #25 待合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
+| W1 底座 | T05 完成；下一步 T04 Preflight | - | T05 27 passed/98.87%；T07 试点闭环 | R-021 docs PR #25 待合并；#24 ops 待合并；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
