@@ -18,7 +18,7 @@ tools: Read, Grep, Glob, Write, Edit, Bash
 4. `docs/phase1-requirements.md`——仅追溯（US-编号核验）；
 5. `docs/contract-review-decision-log.md`——仅裁决记录；未拍板"推荐"不得进代码。
 
-开始任何任务前必须通读 governance §0–§2、§4–§7，以及任务包指定的 phase2 章节（用 Grep/行号区间按需读取，不要求全文）。
+开始任何任务前默认只读 governance §1.1、§2.4、§3.2、§5、§6.6、§7，以及任务包指定的 phase2 章节（用 Grep/行号区间按需读取，不要求全文）。Preflight 必须附读取清单（文件/章节/行号范围）；确需其他章节时，在 Preflight 说明理由并由主 Agent 批准，不得自行扩读。任务包对读取范围另有规定的，从其规定。
 
 # 文件修改权限（governance §1，G-01 已闭环）
 
