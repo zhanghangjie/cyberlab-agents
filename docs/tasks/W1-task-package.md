@@ -158,12 +158,17 @@
 - **预期审计**：14 PASS / 0 FAIL / 14 NI，C-24 PASS，C-19 PASS。
 - **diff 预算**：≤120；80%（96 行）过程自检，超出立即停下拆分；适用机械任务合并 Preflight/Execute。
 
-### A03 路由解析器扩展（audit/，R-025）
+### A03 路由解析器扩展（audit/，R-027）
 
-- **顺序**：T04c 完成后、T01 Preflight 之前；audit/ 分支，不得与 builder 同时写盘。
-- **内容**：路由解析器支持 `add_api_route`、`APIRouter`（含 `prefix`）、`include_router`；必须带正反自测夹具，包括“未登记路由必须报出”；不得改变 C-18 等既有检查语义。
-- **验收**：self-test 与 `--mode dev` exit 0；C-01/C-02/C-24 可可靠判定；A03 完成前不得宣称这三项可靠。
-- **diff 预算**：Preflight 后确定；先估算再写，超预算先拆分。
+- **顺序**：T04c 已合并；T01 Preflight 之前；audit/ 分支；audit-maintainer 执行，builder 不得执行；串行，不与其他写盘并发。
+- **允许修改**：`scripts/contract_audit.py`、`tests/contract/**`（仅审计/契约测试）；不得改 docs/业务码/CI/依赖。
+- **内容**：
+  1. 路由解析器支持装饰器注册、`add_api_route`、`APIRouter(prefix=…)`、`include_router(prefix=…)`、多层前缀拼接与路径参数。
+  2. 遇到无法解析的注册方式（如 `mount`、`add_route` 等）必须显式报告 NOT_IMPLEMENTED 或 FAIL，并注明位置；禁止静默忽略。
+  3. 正反自测夹具：已登记路由被识别；未登记路由必须被报出；前缀拼错必须被抓到；多层前缀拼接正确。
+  4. 不得放宽任何现有检查判定，不得修改已有期望值；不新增依赖。
+- **验收**：`--self-test` 与 `--mode dev` exit 0；PR 附自测输出、审计前后对比、C-01/C-02/C-24 状态预测及理由。
+- **diff 预算**：先估算；80% 过程自检；估算 >350 先拆分再写。
 
 ### W1-T06 登录限流
 

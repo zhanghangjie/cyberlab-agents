@@ -12,9 +12,9 @@
 | T-007 | done（audit #19 + ops #20） | 74ce02c（squash） | tests/contract 12 passed；静态审计未改 exit 0；600 行；contract-db-tests job 八门绿 | ops #20 合并后把 job 加入 required checks |
 | W1-T05 | done（PR #23 已合并） | 1e71848（squash） | 27 passed；line 98.87%；dev 14/0/14 exit 0；C-18 PASS 58；reviewer 无 blocker/major | T01/T09 日志脱敏后续；username 规则见 R-021 |
 | R-021 docs | done（PR #25 已合并） | 0ab7aa9 | phase2 v1.7 + 任务包；dev 14/0/14 exit 0；backend 27 passed/98.87% | R-021/R-022/R-023；存量字母夹具仅登记 |
-| W1-T04a | done（PR #29 待合并） | 64acec4 | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2；#26/#27 待合并 |
-| W1-T04c | done（PR #31 待合并） | 9a46d3d | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修；#30/#31 待合并 |
-| W1 底座 | T04a/T04c 完成，待合并；T04b 推迟 W2 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03 未做；C-18 仅无多授权；T03 条件待 Preflight |
+| W1-T04a | done（PR #29 已合并） | 6ac3b2b（squash） | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2 |
+| W1-T04c | done（PR #31 已合并） | c166f5f（squash） | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修 |
+| W1 底座 | T04a/T04c 已合并；A03 执行中；T04b 推迟 W2 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03 完成前 C-01/C-02/C-24 不可靠；C-18 仅无多授权；T03 条件待 Preflight |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
@@ -37,6 +37,10 @@
 > 模型确认（2026-12-08）：builder 与 code-reviewer 均 deepseek-flash[1m]（agent frontmatter 无 `model:`，继承 `CLAUDE_CODE_SUBAGENT_MODEL`）。
 
 > T04c 实际用量（R-026，机械任务合并 Preflight/Execute）：Execute 82,436 tokens / 67 tools / 252.5s；reviewer 85,218 / 24 / 163.3s；合计 **167,654 / 91 / 415.8s**。对照 T04a 分开模式（99,717 + 213,386 + 129,518 = 442,621 / 112 / 607.7s）：tokens −62.1%、tools −18.8%、时间 −31.6%；任务复杂度不同，仅作流程参考。
+
+> 每 diff 行 tokens（R-027）：T04a 442,621 / 290 = **1,526 tokens/行**；T04c 167,654 / 95 = **1,765 tokens/行**。机械合并仅限小、机械、无 P0/P1 任务，不得据 62% 外推到其他任务。
+
+> T04b 前已知残余（R-027）：`_connect` 在 `asyncpg.connect` 成功后 `set_type_codec` 失败时连接对象未关闭；异常文本仅含 `schema.typename`/内部提示，不含 DSN、密码或配置值；W1 可达但仅资源泄漏，不新增 T04d；T04b 必修 GAP-T04c-02。
 
 > 教训（2026-12-08）：T07 886/600、T04 577/350，两次均在完成后才发现超预算；R-025 改为每完成一个文件运行 `git diff --stat`，累计 80% 立即停下报告。
 
