@@ -158,17 +158,22 @@
 - **预期审计**：14 PASS / 0 FAIL / 14 NI，C-24 PASS，C-19 PASS。
 - **diff 预算**：≤120；80%（96 行）过程自检，超出立即停下拆分；适用机械任务合并 Preflight/Execute。
 
-### A03 路由解析器扩展（audit/，R-027）
+### A03a 路由解析器核心（audit/，R-028）
 
 - **顺序**：T04c 已合并；T01 Preflight 之前；audit/ 分支；audit-maintainer 执行，builder 不得执行；串行，不与其他写盘并发。
 - **允许修改**：`scripts/contract_audit.py`、`tests/contract/**`（仅审计/契约测试）；不得改 docs/业务码/CI/依赖。
-- **内容**：
-  1. 路由解析器支持装饰器注册、`add_api_route`、`APIRouter(prefix=…)`、`include_router(prefix=…)`、多层前缀拼接与路径参数。
-  2. 遇到无法解析的注册方式（如 `mount`、`add_route` 等）必须显式报告 NOT_IMPLEMENTED 或 FAIL，并注明位置；禁止静默忽略。
-  3. 正反自测夹具：已登记路由被识别；未登记路由必须被报出；前缀拼错必须被抓到；多层前缀拼接正确。
-  4. 不得放宽任何现有检查判定，不得修改已有期望值；不新增依赖。
-- **验收**：`--self-test` 与 `--mode dev` exit 0；PR 附自测输出、审计前后对比、C-01/C-02/C-24 状态预测及理由。
-- **diff 预算**：先估算；80% 过程自检；估算 >350 先拆分再写。
+- **阶段 A（≤220 行，80%=176）**：核心 AST 扫描（装饰器、`add_api_route`、`APIRouter(prefix=…)`、`include_router`、多层前缀、路径参数、不可解析注册显式报告）+ C-01 集成 + C-01 夹具。
+- **阶段 B（≤130 行，80%=104）**：C-24 重接线 + C-24 夹具 + “代码有、§3.3 未登记→C-01 FAIL 且 FAIL 优先于 NI”夹具。
+- **总预算**：硬上限 350，目标 ≤335；若阶段 A 超 220，C-24 优先，C-01 次要夹具移 A03b。每阶段结束由主 Agent 运行 `git diff --stat` 校验后才能进入下一阶段。
+- **内容**：从 `audit/r027-route-parser-full`（bf7b250）取 hunk 拆出；拆完重跑 `--self-test`/`--mode dev`，确认 A03a 单独成立；不得放宽既有判定、不得改期望值、不新增依赖。
+- **验收**：self-test 全 PASS、`--mode dev` exit 0、审计前后对比（预期 14 PASS / 0 FAIL / 14 NI，C-24 PASS）；PR 附输出与 C-01/C-02/C-24 预测。
+- **A03b 依赖**：跨模块 import（C-26）与 WS 路由检测推迟到“第一个 agents 代码或第一个 WS 路由合并之前”；A03b 完成前不得删除 full 备份分支。
+
+### A03b 跨模块/WS 路由解析（audit/，R-028，推迟）
+
+- **depends_on**：A03a；必须在第一个跨模块 `include_router`、第一个 agents 代码或第一个 WS 路由合并之前完成（以最早者为准）。
+- **内容**：跨模块 import 路由解析（C-26）与 WS 路由检测；从 `audit/r027-route-parser-full` 取剩余 hunk；不得回退 A03a。
+- **预算/验收**：Preflight 后定预算；80% 过程控制；audit-maintainer 执行、code-reviewer 复审、用户手动合并。
 
 ### W1-T06 登录限流
 
