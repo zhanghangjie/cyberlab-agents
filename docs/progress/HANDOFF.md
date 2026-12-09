@@ -1,57 +1,94 @@
-# HANDOFF — W1 收尾（2026-12-09）
+# HANDOFF — 会话收尾交接（2026-12-09）
 
 ## 1. 元信息
-- 日期：2026-12-09｜会话：W1 收尾｜执行者：Claude Code｜模型：deepseek-flash[1m]
-- 基线：brief v0.3｜phase2 v1.10｜governance v1.4｜CLAUDE.md 68 行
-- W1 tag：`w1-complete`（tag 指向 docs 收尾 PR 合并后的 main）
-- 最终门禁：`pytest backend/tests -q` 122 passed / 97.14%；`contract_audit.py --self-test` 62 用例 exit 0；`--mode dev` 17 PASS / 0 FAIL / 11 NI（C-01 NI 80）；`git diff --check` exit 0
-- 临时 PG16（127.0.0.1，库 `cyberlab_test`）用于集成/契约测试；测试后容器可删
+- 日期 2026-12-09｜会话序号：W1 收尾/交接｜执行者：Claude Code｜模型 deepseek-flash[1m]
+- main HEAD `9c12105`（tag `w1-complete`）；当前分支 `docs/session-closeout`；工作区仅本收尾 PR 未提交内容
+- 基线：brief v0.3｜phase2 v1.10（R-034/R-035）｜governance v1.4｜CLAUDE.md 68 行
+- 来源：R-039、R-040、PR #67/#68/#69、文件路径均见各节
 
 ## 2. 阅读顺序
-1. CLAUDE.md → 2. 本 HANDOFF → 3. PROGRESS 最近一节 → 4. 决策日志 R-034～R-039 → 5. 按任务检索 phase2/任务包；不通读 phase2。
+1）指令文件（CLAUDE.md）→ 2）本文件 → 3）PROGRESS 最近 3 行 → 4）`docs/tasks/W3-SEC-PRE-task-package.md` 与 W2 当前任务包 → 5）第 4 节 R 条目；其余按需检索，不通读 phase2（R-032）。
 
 ## 3. 当前位置
-- W1 已完成，**未进入 W2**。T06 仍 **CONDITIONAL**；auth **不得部署**；F4 **仅条件关闭**（仅当前 compose 拓扑）。
-- W1 交付：0003_grants、repositories（users/system_config）、auth login/me/change-password（含限流与 pwd 指纹）、ConfigService 读、登录限流加固、bootstrap 管理员 CLI、审计 A01/A02、部署镜像/Nginx/F4 冒烟。
+- 波次：W1 已完成并打 tag `w1-complete`（R-039）；**W2 未启动**。
+- 已完成：W1 全部任务与审计/运维（PR #16–#41、#43–#69；见 PROGRESS）。
+- 进行中：本 docs 收尾 PR —— 删除根目录过期 Demo 架构/API 草案（commit `6a5e9eb`）、R-040、W3-SEC-PRE 草案、HANDOFF/PROGRESS 更新。
+- 下一个动作（唯一）：用户合并本 PR 后开新会话；新会话只读核对 main/tag 与 HANDOFF，未收到“进入 W2”不得启动实现。
+- 分支保留：`builder/w1-t04-config-service` b9efc11（T04b）、`audit/r027-route-parser-full` bf7b250（R-029 备份）、tag `backup/r026-before-rebase`；其余 builder/docs/ops/audit 分支对应 PR 已合并，可删（删除前确认 PR，R-028/R-029）。
 
-## 4. 已完成任务（W1，PR 已合并）
-| 任务 | PR | 备注 |
+## 4. 生效中的裁决摘要
+| R | 一句话结论 | 约束任务 |
 |---|---|---|
-| T01a/T01b/T01/T01c | #43/#45/#49 | login、/auth/me、统一错误信封 |
-| T01d | #51 | F1 commit 时机 + F10 负向测试 |
-| T06/T06b | #48/#59 | 滑动窗口；Argon2 线程池、per-IP 聚合/上限、IP 规范化 |
-| T02 | #56 | change-password、pwd 指纹、改密限流、must_change e2e |
-| T09 | #62 | `python -m cyberlab.tools.create_admin`（R-036） |
-| A01/A02 | #64 | C-19 §5.13 键集、C-18 完整权限矩阵（R-037） |
-| OPS-W1-01 + F4 | #67 | api/web 镜像、secrets DSN、roles 初始化、Nginx、冒烟 |
-| docs/phase2 | #50/#53/#54/#55/#58/#61/#66 | R-034→R-039、phase2 v1.9/v1.10 |
-| 更早 W1 | #16–#41 | T05/T04a/T04c/A03a/T00a/OPS-W1-02/A03b 等 |
+| R-039 | W0/W1 冻结：只追加，不改旧语义；W4 backlog 不实现 | 全部后续任务 |
+| R-040 | W3-SEC-PRE 草案仅 docs；10 项待裁决；W1 残余确认 | W3 及之后 |
+| R-038 | OPS 整改与 F4 条件关闭；T06 仍 CONDITIONAL | 部署/限流 |
+| R-037 | A01/A02 审计增强；audit-maintainer 一次性映射 | 审计 |
+| R-036 | T09 bootstrap CLI 预算与实现细则 | T09 后续 |
+| R-035 | T06b 常量 60/64/4；T02 停点偏差一次性例外 | 限流/流程 |
+| R-034 | T01d、D2 pwd 指纹、D3 T06b、D4 改密限流、D5 延期 | auth |
+| R-033 | 只信 X-Real-IP；Nginx 覆写；API 不对外 | 部署/限流 |
+| R-026 | T04b 必须排在 W2 admin PUT 与 config_updated 之前 | W2 |
+| R-028 | 分阶段调用、80% 停点、先估算后执行 | 全部任务 |
 
-## 5. 生效裁决摘要（W1 收尾后）
-| R | 结论 |
-|---|---|
-| R-039 | **W0/W1 冻结**：只允许追加式变更；修改已有语义须上报→phase2 升版→用户裁决。W4 backlog：管理员行动轨迹/攻击路线/溯源，暂不实现。 |
-| R-038 | OPS 整改范围、F4 条件关闭、T06 仍 CONDITIONAL |
-| R-037 | A01/A02；audit-maintainer 一次性映射 |
-| R-036 | T09 预算/实现细则 |
-| R-035 | T06b 常量 60/64/4；T02 80% 偏差一次性例外 |
-| R-034 | T01d、D2 pwd 指纹、D3 T06b、D4 改密限流、D5 延期清单 |
-| R-033 | T06 代理契约：只信 X-Real-IP；Nginx 覆写 |
-| R-030～R-032 | T00a/T01 拆分与 T01 裁决 |
+## 5. 待用户裁决
+| 编号 | 问题 | 选项 | 推荐 | 阻塞 |
+|---|---|---|---|---|
+| D1 | W3 运行时 runc 共享内核 / gVisor / Kata | 三选一 | 先 ADR 评估 | W3 沙箱 |
+| D2 | 校园网/公网授权、使用条款、学生告知 | 用户/学校定 | 先书面授权 | 部署 |
+| D3 | 管理员全域可见范围/分级/双人复核 | 分级或审批 | 分级+查看审计 | W4 |
+| D4 | 终端命令记录级别与留存 | 摘要/完整/键击 | 仅摘要 | W3 设计 |
+| D5 | 轨迹/告警留存、导出、删除策略 | 用户/学校定 | 先定留存 | W4 |
+| D6 | “真实攻击”定义 | 平台内/外部/两者 | 两者分开建模 | W3 |
+| D7 | 并发目标与硬件规格 | 50 人参考或硬上限 | 50 参考不写死 | W3 |
+| D8 | 是否允许 IDS/流量审计采集 | 是/否/仅检测 | 仅检测层 | W4 |
+| D9 | W3/W4 分界 | 按草案或调整 | 按草案 | W3 |
+| D10 | 是否转正式 W3 任务包/phase2 升版 | 是/否 | 先评审草案 | W3 |
+| D11 | T06 转 PASS | 授权/继续 CONDITIONAL | 继续 CONDITIONAL | 部署 |
+| D12 | 启动 W2（首任务 T04b） | 启动/等待 | 启动 T04b | W2 |
 
-## 6. 残余清单（R-039，未关闭）
-- A04：C-18 `#` 注释未剔除；FAIL 明细 file:line 为拼接行号。
-- T09：TTY getpass / 非 TTY stdin 带值 / 异常文本无密码输出缺测试。
-- OPS：`error_log crit` 可观测性降低；镜像 digest 未钉；启用 w3 前 worker 必须补 entrypoint/ROLE；api uvicorn access log 查询参数待评估；Nginx `Host $host` 透传待 W3 收紧。
-- 部署：F4 证据仅对当前 compose 拓扑有效；发布 api 端口/换代理/改网络须重测并重开 F4。
-- T06 CONDITIONAL：NAT 互锁（聚合 60/min + 单 IP 用户名桶 5/min 共享出口）、限流器进程内单实例、F13 口径未改。转 PASS 需用户明确授权并注明上述限定。
+## 6. 阻塞、已接受残余、已知缺口
+- T06 CONDITIONAL（R-038）：NAT 互锁、进程内单实例、F13 口径；未授权不得写 PASS。
+- F4 仅对当前 compose 拓扑有效；发布 api 端口/换代理/改网络须重测并重开（R-038）。
+- 残余：A04 两 minor、T09 getpass/stdin/异常输出缺测、OPS `error_log crit`/digest 未钉/w3 worker 接线、api access log 查询参数、Host 透传（R-039）。
+- 缺口：W3 四个服务无实现；T04b/T03 未做；W3-SEC-PRE 仅草案（R-040）。
+- 特殊需求：W3 安全交接桌面文档已压缩入库 `docs/tasks/W3-SEC-PRE-task-package.md`（220 行，草案，未批准、不实现）；W4 backlog（行动轨迹/攻击路线/溯源）仍不实现。
 
-## 7. 关键使用说明
-- 管理员创建：`python -m cyberlab.tools.create_admin --username <纯数字>`；密码经 `CYBERLAB_BOOTSTRAP_ADMIN_PASSWORD` 或 TTY/stdin，禁 argv。仓库根需 `PYTHONPATH=backend/src`。
-- 部署：`docker compose up -d` 默认仅 postgres/roles/migrate/api/web；w3 profile 才含 worker/sandbox_manager/range_proxy/llm_gateway（当前无实现，不得启用）。
-- 测试：需 `CYBERLAB_DATABASE_URL=postgresql+asyncpg://.../cyberlab_test`（库名以 `_test` 结尾）。
+## 7. 审计与测试基线
+- `contract_audit.py --mode dev`：exit 0，`SUMMARY total=28 pass=17 fail=0 not_implemented=11`；C-01 NI 80。
+- `--self-test`：exit 0，62 用例 + 汇总行。
+- `pytest backend/tests -q`（临时 PG16，库名 `_test`）：122 passed，覆盖率 97.14%；`git diff --check` exit 0。
+- 下一个预期 NI→PASS：无（W1 范围）；C-04/C-08 等 W3 生成物；C-01 仍 NI。
 
-## 8. 下一波建议
-- W2 首个任务：**T04b ConfigService LISTEN/热加载**（R-026：必须先于 W2 admin PUT 与 `system.config_updated` 发射）。
-- 其后：admin system-config GET/PUT、T03 events（若需要）、admin users、T09 残余补测、A04。
-- 未收到“进入 W2”指令不得启动；冻结规则生效（R-039）。
+## 8. 成本账本（本会话，按角色/模型）
+| 角色 | 模型 | tokens |
+|---|---|---|
+| 构建 | deepseek-flash[1m] | 79,429 + 149,485 + 225,404 + 73,086 ≈ 527k |
+| 代码审查 | deepseek-flash[1m] | 328,029 + 187,368 ≈ 515k |
+| 安全审查 | deepseek-v4-pro[1m] | 40,962 + 56,387 + 60,743 + 25,606 + 131,190 ≈ 315k |
+| 审计执行 | deepseek-flash[1m] | 116,483 + 140,010 ≈ 256k |
+| 运维执行 | deepseek-flash[1m] | ≈ 716k |
+| 架构 | deepseek-flash[1m] | 49,799 + 63,653 + 128,613 ≈ 242k |
+| 主 Agent | deepseek-flash[1m] | 未获取（工具不回传） |
+- 校准：本会话实测约 500–850 tokens/diff 行；预算按任务包逐项给，80% 停点为强制。
+
+## 9. 角色与权限（当前承担方式）
+| 角色 | 职责 | 可写路径 | 当前承担 |
+|---|---|---|---|
+| 主 Agent | 协调/验收/串行提交 | docs/progress、决策日志、任务包（docs） | 本会话执行者 |
+| 构建 | 业务代码与测试 | backend/src、backend/tests（按任务包） | deepseek-flash[1m] 执行 |
+| 代码审查 | 正确性/回归/范围 | 只读 | deepseek-flash[1m] |
+| 安全审查 | auth/沙箱/网络/密钥边界 | 只读 | deepseek-v4-pro[1m] |
+| 架构 | phase2 与设计 docs | docs/phase2、docs/tasks | deepseek-flash[1m] |
+| 需求分析 | 需求结构 | 只读 | 按需 |
+| 审计维护 | 审计脚本/契约测试 | scripts/contract_audit.py、backend/tests/contract | 一次性角色映射（R-037） |
+| 运维 | docker/compose/ops | docker/、docker-compose.yml、.env.example | deepseek-flash[1m] 执行 |
+
+## 10. 红线（≤5 行，指向指令文件）
+1. 契约优先级：brief v0.3 > phase2 > governance > CLAUDE.md > 任务包（CLAUDE.md）。
+2. 不得绕过 Dispatcher/EventBus/DataSanitizer/PolicyGuard/llm_gateway（CLAUDE.md 绝对禁止）。
+3. 不得改测试标准/审计脚本/期望值来变绿（CLAUDE.md/ R-028）。
+4. W0/W1 只追加，不删不改旧语义（R-039）。
+5. T06 未授权不写 PASS；auth 不部署学生环境；F4 拓扑变更需重测（R-038）。
+
+## 11. 新会话首条提示词
+“你是新会话主 Agent。先运行 `git rev-parse --short HEAD`、`git status --short`，确认 main 含本 HANDOFF 且 tag `w1-complete`；读 CLAUDE.md、本 HANDOFF、PROGRESS 最近一节与 `docs/tasks/W3-SEC-PRE-task-package.md`。未收到用户‘进入 W2’指令前只做只读核对并汇报，不派构建角色、不改代码、不部署。W2 首个建议任务为 T04b ConfigService LISTEN/热加载（R-026）。”
