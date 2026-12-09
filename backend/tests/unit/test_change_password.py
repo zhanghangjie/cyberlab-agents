@@ -1,7 +1,10 @@
-"""改密单元：pwd 指纹、策略 422、限流先于 Argon2（W1-T02/R-034；不连接数据库）。"""
+"""改密单元：pwd 指纹、策略 422、限流先于 Argon2（W1-T02/T06b/R-034/R-035；不连接数据库）。"""
 from __future__ import annotations
+import asyncio
 import hashlib
 import hmac
+import threading
+import time
 from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
@@ -10,7 +13,7 @@ from cyberlab.api.middleware.rate_limit import enforce_password_change_limit
 from cyberlab.api.v1 import auth as auth_module
 from cyberlab.domain.auth import jwt as auth_jwt
 from cyberlab.domain.auth.models import ChangePasswordRequest
-from cyberlab.domain.auth.password import hash_password
+from cyberlab.domain.auth.password import ARGON2_MAX_CONCURRENCY, hash_password
 USER_ID, OLD, NEW = "usr_t02", "Old-passphrase-1", "New-passphrase-1"
 _HASH, _HASH_B = hash_password(OLD), hash_password("Second-passphrase-1")
 class _Repo:
@@ -55,10 +58,9 @@ async def test_rate_limit_429_retry_after() -> None:
     assert retry_after == error.detail["details"]["retry_after"] and 1 <= retry_after <= 60
 async def test_rate_limit_before_old_password_argon2(monkeypatch) -> None:
     calls = {"argon2": 0}
-    real_verify = auth_module.verify_password
-    def spy(password_hash: str, password: str) -> bool:
+    async def spy(password_hash: str, password: str) -> bool:
         calls["argon2"] += 1
-        return real_verify(password_hash, password)
+        return False  # 旧密码错误即可
     monkeypatch.setattr(auth_module, "verify_password", spy)
     for _ in range(5):
         with pytest.raises(PlatformError):
@@ -73,6 +75,22 @@ def test_rate_limit_not_bypassed_by_ip_change() -> None:
     with pytest.raises(HTTPException) as exc:
         enforce_password_change_limit(_request("198.51.100.99"), USER_ID)
     assert exc.value.detail["code"] == "RATE_LIMITED"  # key 为用户全局，与 IP 无关
+async def test_change_password_argon2_bounded(monkeypatch) -> None:
+    patch = auth_module.verify_password.__globals__  # test_healthz 会 purge 模块；补丁打到 auth_module 实际使用的 globals
+    monkeypatch.setitem(patch, "_ARGON2_SEMAPHORE", asyncio.Semaphore(ARGON2_MAX_CONCURRENCY))
+    lock, state = threading.Lock(), {"now": 0, "peak": 0}
+    def fake(password_hash: str, password: str | None = None) -> bool | str:
+        with lock:
+            state["now"] += 1
+            state["peak"] = max(state["peak"], state["now"])
+        time.sleep(0.02)
+        with lock:
+            state["now"] -= 1
+        return True if password is not None else "new-hash"
+    monkeypatch.setitem(patch, "verify_password", fake)
+    monkeypatch.setitem(patch, "hash_password", fake)
+    assert len(await asyncio.gather(*(_call() for _ in range(5)))) == 5  # 限流阈值 5，全部成功
+    assert 2 <= state["peak"] <= ARGON2_MAX_CONCURRENCY  # verify+hash 共享 Semaphore，峰值 ≤4
 def test_pwd_claim_bound_to_password_hash() -> None:
     payload = auth_jwt.decode_access_token(auth_jwt.create_access_token(USER_ID, "student", 60, _HASH))
     expected = hmac.new(auth_jwt.validate_jwt_key().encode(), _HASH.encode(), hashlib.sha256).hexdigest()[:16]
