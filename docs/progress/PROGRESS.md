@@ -23,6 +23,7 @@
 | W1-T01 | done（T01a #43 + T01b #45；R-030/R-032） | f055c41 + c597715 | T01a 49 passed/98.30%；T01b 67 passed/96.79%；audit 17/0/11 | 未启动 T06/T02/T09；T01c/T06 minor 待办 |
 | W1-T06 | done（PR #48 已合并） | 68f8270（squash） | 276 行；全量 83 passed/96.77%、audit 17/0/11（T01c 后口径）；外部安全评审 CONDITIONAL，无 blocker | F2/F3/F4 部署 gate；T06b 排 T02 后（R-034） |
 | W1-T01c | done（PR #49 已合并） | df7c665（squash） | 54 行；83 passed/96.77%；audit 17/0/11 exit 0；C-01 NI 81；外部安全评审无 blocker | F1/F10 → T01d（R-034） |
+| W1-T01d | done（PR #51 已合并） | ed8fb76（squash；分支 251234c） | 93 行；94 passed/96.96%；audit 17/0/11、C-01 NI 81；security APPROVE 无 blocker/major（2 nit） | 新路由注入 DB session 必须 `scope="function"`（评审提示）；phase2 v1.9 与 T02 任务包增补待 architect |
 | W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
