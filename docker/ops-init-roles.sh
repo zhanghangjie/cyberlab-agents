@@ -8,11 +8,11 @@ for role in migrate api worker llm_gateway sandbox_manager; do
 done
 
 # 生成的口令为 hex，可直接放入 SQL 字面量
-export PGPASSWORD="$(tr -d '\r' < /run/secrets/postgres_password)"
+export PGPASSWORD=$(tr -d '\r' < /run/secrets/postgres_password)
 {
     for role in migrate api worker llm_gateway sandbox_manager; do
-        password="$(tr -d '\r' < "/run/secrets/db_${role}_password")"
-        printf "ALTER ROLE cyberlab_%s PASSWORD '%s';\n" "$role" "$password"
+        pw="$(tr -d '\r' < "/run/secrets/db_${role}_password")"
+        printf "ALTER ROLE cyberlab_%s PASSWORD '%s';\n" "$role" "$pw"
     done
 } | psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1
 unset PGPASSWORD
