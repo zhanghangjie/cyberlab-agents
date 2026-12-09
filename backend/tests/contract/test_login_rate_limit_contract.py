@@ -10,9 +10,15 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
+from cyberlab.api.middleware import rate_limit
 from cyberlab.api.middleware.rate_limit import enforce_login_rate_limit, login_rate_limiter
 
 CONFIG = SimpleNamespace(get_int=lambda key: 5 if key == "rate_limit.login_per_minute" else 60)
+
+
+def _request(ip: str) -> Request:
+    return Request({"type": "http", "app": SimpleNamespace(state=SimpleNamespace(config_service=CONFIG)),
+                    "headers": [(b"x-real-ip", ip.encode())]})
 
 
 def test_429_envelope_and_retry_after(monkeypatch) -> None:
@@ -29,14 +35,18 @@ def test_429_envelope_and_retry_after(monkeypatch) -> None:
                           "details": {"retry_after": 60}}
 
 
-def test_invalid_usernames_share_one_per_ip_bucket(monkeypatch) -> None:
-    request = Request({"type": "http", "app": SimpleNamespace(state=SimpleNamespace(config_service=CONFIG)), "headers": [(b"x-real-ip", b"192.0.2.11")]})
-    monkeypatch.setattr(login_rate_limiter, "max_keys", 2)  # 调小上限以测 fail-closed
+def test_per_ip_cap_contract(monkeypatch) -> None:
+    monkeypatch.setattr(rate_limit, "RATE_LIMIT_MAX_KEYS_PER_IP", 3)  # 调小上限测 per-IP 满额
+    monkeypatch.setattr(login_rate_limiter, "_clock", lambda: 0.0)
+    request = _request("192.0.2.11")
     for i in range(5):
-        enforce_login_rate_limit(request, f"bad-{i}")
+        enforce_login_rate_limit(request, f"bad-{i}")  # 非法名共用 per-IP 桶
     with pytest.raises(HTTPException) as caught:
         enforce_login_rate_limit(request, "bad-5")
-    enforce_login_rate_limit(request, "0000000001")  # 合法 username 独立 key，不被 invalid 桶阻塞
+    enforce_login_rate_limit(request, "0000000001")  # 聚合 + 非法 + 合法 = 3 桶
     with pytest.raises(HTTPException) as capped:
-        enforce_login_rate_limit(request, "0000000002")  # 新 key 达上限且无过期：fail-closed
-    assert (caught.value.status_code, capped.value.status_code, len(login_rate_limiter._events)) == (429, 429, 2)
+        enforce_login_rate_limit(request, "0000000002")  # 满额只拒该 IP 新 key
+    assert (caught.value.status_code, caught.value.detail["code"]) == (429, "RATE_LIMITED")
+    assert (capped.value.status_code, capped.value.headers, capped.value.detail["code"]) == (429, {"Retry-After": "60"}, "RATE_LIMITED")
+    enforce_login_rate_limit(_request("192.0.2.12"), "0000000002")  # 其他 IP 不受影响
+    assert len(login_rate_limiter._events) == 5  # 3 桶未淘汰 + 其他 IP 2 桶

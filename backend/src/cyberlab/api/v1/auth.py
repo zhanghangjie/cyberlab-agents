@@ -20,7 +20,10 @@ from cyberlab.domain.auth.jwt import create_access_token, validate_jwt_key
 from cyberlab.domain.auth.models import (
     ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChangeResponse, UserView,
 )
-from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH, hash_password, verify_password
+# 本地名 verify_password 保持既有 monkeypatch 接口；实现为 async 包装（F2/R-035）。
+from cyberlab.domain.auth.password import (
+    DUMMY_PASSWORD_HASH, hash_password_async, verify_password_async as verify_password,
+)
 from cyberlab.domain.auth.policy import is_valid_login_username
 
 logger = logging.getLogger(__name__)
@@ -44,10 +47,10 @@ async def login(
     user = (await repository.get_by_username(payload.username)
             if is_valid_login_username(payload.username) else None)
     if user is None or user.password_hash is None:
-        verify_password(DUMMY_PASSWORD_HASH, payload.password)
+        await verify_password(DUMMY_PASSWORD_HASH, payload.password)
         _log_failure(request, "invalid_credentials")
         raise PlatformError(401, "INVALID_CREDENTIALS", _INVALID_CREDENTIALS)
-    if not verify_password(user.password_hash, payload.password):
+    if not await verify_password(user.password_hash, payload.password):
         _log_failure(request, "invalid_credentials")
         raise PlatformError(401, "INVALID_CREDENTIALS", _INVALID_CREDENTIALS)
     if user.status != "active":
@@ -81,12 +84,12 @@ async def change_password(
     if db_user.password_hash is None:  # OIDC 用户无本地密码（R-034⑦）
         raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
     enforce_password_change_limit(request, db_user.user_id)
-    if not verify_password(db_user.password_hash, payload.current_password):
+    if not await verify_password(db_user.password_hash, payload.current_password):
         raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
     min_length = max(8, request.app.state.config_service.get_int("auth.password_min_length"))
     if len(payload.new_password) < min_length:
         raise PlatformError(422, "INVALID_PASSWORD", "New password does not meet policy",
                             details={"field": "new_password"})
     await repository.update_password_hash(
-        db_user.user_id, hash_password(payload.new_password), must_change_password=False)
+        db_user.user_id, await hash_password_async(payload.new_password), must_change_password=False)
     return PasswordChangeResponse(changed=True, must_change_password=False)

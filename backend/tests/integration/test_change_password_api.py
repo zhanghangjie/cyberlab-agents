@@ -109,3 +109,14 @@ async def test_change_password_empty_password_hash_401(api) -> None:
     token = pyjwt.encode({"sub": USER_ID, "role": "student", "exp": int(time.time()) + 60, "jti": "x"}, validate_jwt_key(), algorithm="HS256")
     response = await _change(client, token)
     assert (response.status_code, _code(response)) == (401, "INVALID_CREDENTIALS")  # P2-1
+async def test_change_password_rate_limit_still_applies(api) -> None:
+    client, factory, _ = api
+    await _seed(factory)
+    token = (await _login(client)).json()["access_token"]
+    async def attempt() -> httpx.Response:
+        return await client.post("/api/v1/auth/change-password", headers={"Authorization": f"Bearer {token}"},
+                                 json={"current_password": "Wrong-passphrase-1", "new_password": NEW})
+    for _ in range(5):
+        assert (await attempt()).status_code == 401
+    blocked = await attempt()
+    assert (blocked.status_code, _code(blocked), int(blocked.headers["Retry-After"])) == (429, "RATE_LIMITED", blocked.json()["error"]["details"]["retry_after"])
