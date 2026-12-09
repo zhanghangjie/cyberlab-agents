@@ -2,7 +2,7 @@
 
 ## 1. 元信息
 - 日期 2026-12-09｜会话序号：W1 收尾/交接｜执行者：Claude Code｜模型 deepseek-flash[1m]
-- main HEAD `9c12105`（tag `w1-complete`）；当前分支 `docs/session-closeout`；工作区仅本收尾 PR 未提交内容
+- main HEAD 以 `git rev-parse --short HEAD` 为准；W1 收尾基线 `1332c27`（PR #70 已合并），tag `w1-complete` 指向 `9c12105`；当前分支 `main`；工作区 clean
 - 基线：brief v0.3｜phase2 v1.10（R-034/R-035）｜governance v1.4｜CLAUDE.md 68 行
 - 来源：R-039、R-040、PR #67/#68/#69、文件路径均见各节
 
@@ -12,8 +12,8 @@
 ## 3. 当前位置
 - 波次：W1 已完成并打 tag `w1-complete`（R-039）；**W2 未启动**。
 - 已完成：W1 全部任务与审计/运维（PR #16–#41、#43–#69；见 PROGRESS）。
-- 进行中：本 docs 收尾 PR —— 删除根目录过期 Demo 架构/API 草案（commit `6a5e9eb`）、R-040、W3-SEC-PRE 草案、HANDOFF/PROGRESS 更新。
-- 下一个动作（唯一）：用户合并本 PR 后开新会话；新会话只读核对 main/tag 与 HANDOFF，未收到“进入 W2”不得启动实现。
+- 进行中：无；PR #70 已合并（R-040、W3-SEC-PRE 草案、HANDOFF/PROGRESS 更新）。
+- 下一个动作（唯一）：等待用户明确“进入 W2”；未收到指令前不派构建角色、不改代码、不部署。
 - 分支保留：`builder/w1-t04-config-service` b9efc11（T04b）、`audit/r027-route-parser-full` bf7b250（R-029 备份）、tag `backup/r026-before-rebase`；其余 builder/docs/ops/audit 分支对应 PR 已合并，可删（删除前确认 PR，R-028/R-029）。
 
 ## 4. 生效中的裁决摘要
