@@ -25,6 +25,7 @@
 | W1-T01c | done（PR #49 已合并） | df7c665（squash） | 54 行；83 passed/96.77%；audit 17/0/11 exit 0；C-01 NI 81；外部安全评审无 blocker | F1/F10 → T01d（R-034） |
 | W1-T01d | done（PR #51 已合并） | ed8fb76（squash；分支 251234c） | 93 行；94 passed/96.96%；audit 17/0/11、C-01 NI 81；security APPROVE 无 blocker/major（2 nit） | 新路由注入 DB session 必须 `scope="function"`（评审提示）；phase2 v1.9 与 T02 任务包增补待 architect |
 | W1-T02 | done（PR #56 已合并） | 4a73176（squash；分支 9af0659） | 299 行；107 passed/96.51%；audit 17/0/11；C-01 NI 81→80（实现已登记路由）；security APPROVE 无 blocker/major | 共享限流器全局 fail-closed 归 T06b；空哈希 401 先于限流为契约内；80% 停点未触发（过程偏差） |
+| W1-T06b | done（PR #59 已合并） | c08882f（squash；分支 cec07e0） | 284 行；116 passed/97.17%；audit 17/0/11、C-01 NI 80；security APPROVE 无 blocker/major（2 minor） | **T06 仍 CONDITIONAL（F4 未关闭）**；F4 关闭前不得部署；X-Real-IP 轮换内存增长/Semaphore 单循环假设已登记；240 停点后经主 Agent 放行 |
 | W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
