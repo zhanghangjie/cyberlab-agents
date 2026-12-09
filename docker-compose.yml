@@ -29,11 +29,11 @@ services:
       - platform
       - range_ctl
     ports:
-      - "80:80"
+      - "80:8080"
     depends_on:
       - api
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -43,6 +43,11 @@ services:
   api:
     <<: *api-image
     restart: unless-stopped
+    entrypoint: ["/app/docker/entrypoint.sh"]
+    # Compose 显式设置 entrypoint 时不会继承镜像 CMD；与 api.Dockerfile CMD 保持一致
+    command: ["uvicorn", "cyberlab.main_api:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      ROLE: api
     networks:
       - platform
     volumes:
@@ -58,6 +63,7 @@ services:
   # Dispatcher + evaluator/coder/reporter/profile + 沙箱任务编排
   worker:
     <<: *api-image
+    profiles: ["w3"]
     command: ["python", "-m", "cyberlab.main_worker"]
     restart: unless-stopped
     networks:
@@ -73,6 +79,7 @@ services:
 
   # 唯一持有 Docker socket 的服务；platform + range_ctl
   sandbox_manager:
+    profiles: ["w3"]
     build:
       context: .
       dockerfile: docker/sandbox_manager.Dockerfile
@@ -100,6 +107,7 @@ services:
 
   # 终端字节流与 /range HTTP 代理；不持有 Docker socket；会话网络运行时动态接入
   range_proxy:
+    profiles: ["w3"]
     build:
       context: .
       dockerfile: docker/range_proxy.Dockerfile
@@ -116,6 +124,7 @@ services:
 
   # 唯一 LLM 出口：DataSanitizer、tier 路由、记账、熔断
   llm_gateway:
+    profiles: ["w3"]
     build:
       context: .
       dockerfile: docker/llm_gateway.Dockerfile
@@ -147,9 +156,8 @@ services:
     networks:
       - platform
     environment:
-      # W0/B-1（2026-12-05 用户批准）：本地开发用 .env 的明文引导密码；
-      # 生产密钥装配批次（0003/ops）落地时改为 POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password（二者互斥，不可并存）
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyberlab-dev-password}
+      # OPS-W1-01：口令仅经 Docker secrets 注入；明文 POSTGRES_PASSWORD 已移除
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -162,9 +170,32 @@ services:
       retries: 12
       start_period: 10s
 
+  # 一次性角色口令初始化：从 secrets 读取，口令经 stdin 交给 psql
+  roles:
+    image: postgres:16
+    restart: "no"
+    networks:
+      - platform
+    volumes:
+      - ./docker/ops-init-roles.sh:/usr/local/bin/ops-init-roles.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/ops-init-roles.sh"]
+    secrets:
+      - postgres_password
+      - db_migrate_password
+      - db_api_password
+      - db_worker_password
+      - db_llm_gateway_password
+      - db_sandbox_manager_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # 一次性迁移任务：独立 DDL 账号执行 alembic upgrade head
   migrate:
     <<: *api-image
+    entrypoint: ["/app/docker/entrypoint.sh"]
+    environment:
+      ROLE: migrate
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     networks:
@@ -174,6 +205,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      roles:
+        condition: service_completed_successfully
 
 networks:
   platform:
