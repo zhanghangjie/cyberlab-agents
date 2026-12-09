@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from cyberlab.api.middleware.errors import install_error_handlers
+from cyberlab.api.v1.auth import router, validate_jwt_key
 from cyberlab.common.config import ConfigService
 from cyberlab.db.session import engine
 from cyberlab.ops_logging import install_exception_log_redaction
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    validate_jwt_key()
     factory = getattr(app.state, "config_service_factory", ConfigService)
     config_service = factory()
     await config_service.start()
@@ -38,6 +40,7 @@ def create_app(config_service_factory: Callable[[], ConfigService] = ConfigServi
     application = FastAPI(title="CyberLab API", version="0.1.0", lifespan=lifespan, debug=False)
     application.state.config_service_factory = config_service_factory
     install_error_handlers(application)
+    application.include_router(router, prefix="/api/v1")
     return application
 
 

@@ -1,0 +1,211 @@
+"""auth API 集成测试（W1-T01b；临时库 + cyberlab_api 真实角色）。"""
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import AsyncIterator
+from datetime import datetime
+
+import httpx
+import jwt as pyjwt
+import pytest
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from cyberlab.api import deps
+from cyberlab.api.v1 import auth as auth_module
+from cyberlab.common.db.repositories import DuplicateUsernameError
+from cyberlab.db.models.users import User
+from cyberlab.domain.auth.jwt import create_access_token
+from cyberlab.domain.auth.models import UserView
+from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH, hash_password
+from cyberlab.domain.auth.policy import password_change_allowed
+from cyberlab.main_api import create_app
+
+PASSWORD, USER_ID, USERNAME, TTL = "S3cret-passphrase!", "usr_t01b", "0000000001", 28800
+
+
+class _FakeConfigService:
+    def get_int(self, key: str) -> int:
+        return TTL
+
+
+@pytest.fixture()
+async def auth_api(migrated_database, monkeypatch) -> AsyncIterator[tuple]:
+    engine = create_async_engine(migrated_database.role_urls["cyberlab_api"])
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(deps, "_session_factory", factory)
+    app = create_app()
+    app.state.config_service = _FakeConfigService()
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            yield client, factory, app
+    finally:
+        await engine.dispose()
+
+
+async def _seed(factory, *, role: str = "student", status: str = "active", must_change_password: bool = False) -> None:
+    async with factory() as session:
+        session.add(User(
+            user_id=USER_ID, username=USERNAME, password_hash=hash_password(PASSWORD), role=role,
+            display_name="T01b", status=status, must_change_password=must_change_password,
+        ))
+        await session.commit()
+
+
+async def _last_login(factory) -> datetime | None:
+    async with factory() as session:
+        user = await session.get(User, USER_ID)
+        assert user is not None
+        return user.last_login_at
+
+
+async def _login(client, username: str = USERNAME, password: str = PASSWORD) -> httpx.Response:
+    return await client.post("/api/v1/auth/login", json={"username": username, "password": password})
+
+
+def _code(response: httpx.Response) -> str:
+    return str(response.json()["error"]["code"])
+
+
+async def test_login_success(auth_api) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    assert await _last_login(factory) is None
+    response = await _login(client)
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["token_type"], body["expires_in"], body["must_change_password"]) == ("bearer", TTL, False)
+    assert body["user"]["username"] == USERNAME and body["user"]["role"] == "student"
+    assert "password_hash" not in response.text
+    claims = pyjwt.decode(body["access_token"], options={"verify_signature": False})
+    assert set(claims) == {"sub", "role", "exp", "jti"}
+    assert await _last_login(factory) is not None
+
+
+async def test_login_wrong_password_401_uniform(auth_api) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    unknown, wrong = await _login(client, "0000000002"), await _login(client, password="wrong-password")
+    for response in (unknown, wrong):
+        assert response.status_code == 401 and _code(response) == "INVALID_CREDENTIALS"
+    assert unknown.json()["error"]["message"] == wrong.json()["error"]["message"]
+    assert await _last_login(factory) is None
+
+
+async def test_login_invalid_format_uniform_401(auth_api, monkeypatch) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    verified: list[str] = []
+    real_verify = auth_module.verify_password
+
+    def spy(password_hash: str, password: str) -> bool:
+        verified.append(password_hash)
+        return real_verify(password_hash, password)
+
+    monkeypatch.setattr(auth_module, "verify_password", spy)
+    responses = [await _login(client, bad) for bad in ("abc", "", "1234567890123456")]
+    assert all(r.status_code == 401 and _code(r) == "INVALID_CREDENTIALS" for r in responses)
+    assert responses[0].json()["error"]["message"] == responses[2].json()["error"]["message"]
+    assert verified == [DUMMY_PASSWORD_HASH] * 3  # 每个格式不符输入都走 dummy Argon2
+    assert await _last_login(factory) is None
+
+
+async def test_failed_login_log_masks_username(auth_api, caplog, monkeypatch) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    monkeypatch.setattr(auth_module.logger, "disabled", False)  # alembic fileConfig 会 disable
+    caplog.set_level(logging.WARNING)
+    await _login(client, password="wrong-password")
+    await _login(client, username="abcdef", password="wrong-password")
+    assert "<redacted>" in caplog.text
+    assert USERNAME not in caplog.text and "abcdef" not in caplog.text
+    assert "wrong-password" not in caplog.text
+
+
+async def test_login_disabled_403_after_password(auth_api) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory, status="disabled")
+    wrong = await _login(client, password="wrong-password")
+    assert wrong.status_code == 401 and _code(wrong) == "INVALID_CREDENTIALS"
+    good = await _login(client)
+    assert good.status_code == 403 and _code(good) == "USER_DISABLED"
+    assert await _last_login(factory) is None
+
+
+async def test_me_uses_db_role(auth_api) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory, role="student")
+    token = create_access_token(USER_ID, "admin", 300)  # 令牌内 role 仅展示，不授权
+    response = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200 and response.json()["role"] == "student"
+    assert "password_hash" not in response.text
+    assert await _last_login(factory) is None
+    none_token = pyjwt.encode(
+        {"sub": USER_ID, "role": "student", "exp": int(time.time()) + 60, "jti": "x"}, None,
+        algorithm="none")
+    cases = ((create_access_token(USER_ID, "student", -1), "TOKEN_EXPIRED"),
+             (none_token, "UNAUTHENTICATED"), ("not-a-jwt", "UNAUTHENTICATED"))
+    for bad_token, code in cases:
+        denied = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bad_token}"})
+        assert denied.status_code == 401 and _code(denied) == code
+
+
+async def test_password_change_required_blocks_others(auth_api) -> None:
+    client, factory, app = auth_api
+    await _seed(factory, must_change_password=True)
+
+    @app.get("/api/v1/protected")
+    async def protected(user: UserView = Depends(deps.get_current_user)) -> dict[str, bool]:
+        return {"ok": True}
+
+    headers = {"Authorization": f"Bearer {create_access_token(USER_ID, 'student', 300)}"}
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200 and me.json()["must_change_password"] is True
+    blocked = await client.get("/api/v1/protected", headers=headers)
+    assert blocked.status_code == 403 and _code(blocked) == "PASSWORD_CHANGE_REQUIRED"
+
+
+def test_password_change_allow_list() -> None:
+    assert password_change_allowed("/api/v1/auth/me")
+    assert password_change_allowed("/api/v1/auth/change-password")
+    assert not password_change_allowed("/api/v1/admin/users")
+
+
+async def test_login_failure_rolls_back_last_login_update(auth_api, monkeypatch) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+
+    async def fail_after_write(self, user_id: str, at: datetime) -> User:
+        user = await self.get_by_id(user_id)
+        assert user is not None
+        user.last_login_at = at
+        await self._session.flush()  # 已写未提交，随后异常必须整体回滚
+        raise RuntimeError("simulated commit failure")
+
+    monkeypatch.setattr(auth_module.UsersRepository, "update_last_login", fail_after_write)
+    response = await _login(client)
+    assert response.status_code == 500 and _code(response) == "INTERNAL_ERROR"
+    assert await _last_login(factory) is None
+
+
+async def test_logs_do_not_contain_password_or_token(auth_api, caplog, monkeypatch) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    monkeypatch.setattr(auth_module.logger, "disabled", False)  # alembic fileConfig 会 disable
+    caplog.set_level(logging.DEBUG)
+    token = create_access_token(USER_ID, "student", 300)
+    await _login(client)
+    await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    await _login(client, password="wrong-password")
+
+    async def explode(self, username: str) -> User:
+        raise DuplicateUsernameError("duplicate") from RuntimeError(
+            f"username={USERNAME} password={PASSWORD}")
+
+    monkeypatch.setattr(auth_module.UsersRepository, "get_by_username", explode)
+    failure = await _login(client)
+    assert failure.status_code == 500 and _code(failure) == "INTERNAL_ERROR"
+    for secret in (PASSWORD, "wrong-password", token, USERNAME):
+        assert secret not in caplog.text and secret not in failure.text

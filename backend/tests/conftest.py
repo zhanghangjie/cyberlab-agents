@@ -40,6 +40,12 @@ from sqlalchemy.engine import URL, make_url
 BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALEMBIC_INI = os.path.join(BACKEND_ROOT, "alembic.ini")
 
+# W1-T01b：lifespan 启动校验 JWT 密钥；测试统一注入 32+ 字节固定测试 key。
+@pytest.fixture(autouse=True)
+def _jwt_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CYBERLAB_JWT_KEY", "cyberlab-test-jwt-key-0123456789abcdef")
+
+
 # 连接参数只在本模块内部使用；禁止在失败消息中输出 repr(URL)（可能含口令）。
 ConnectKwargs = dict[str, object]
 
