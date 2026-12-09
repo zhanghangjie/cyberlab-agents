@@ -1069,16 +1069,15 @@ def run_checks(root: Path, mode: str) -> list[dict]:
         else:
             pass_("C-17", f"{d.declared_tables}/{d.declared_tables}/{d.declared_tables}/{d.declared_tables}")
 
-    # C-18 §2.6 矩阵 vs GRANT 完整权限集（A02）
-    grants = []
-    for p in migs:
-        if p.name == "__init__.py":
-            continue
-        gtxt = p.read_text(encoding="utf-8")
-        for m in re.finditer(r"GRANT\s+([\w,\s]+?)\s+ON\s+(?:TABLE\s+)?(\w+)\s+TO\s+(\w+)", gtxt):
-            grants.append((m.group(1), m.group(2), m.group(3), p.relative_to(root).as_posix(),
-                           gtxt.count("\n", 0, m.start()) + 1))
-    if not grants:
+    # C-18 §2.6 矩阵 vs GRANT 完整权限集（A02；R-037：多角色/注释/不可解析）
+    txt_nc = re.sub(r"(?m)--.*$", "", mig_text)
+    grant_re = r"GRANT[ \t]+([\w, \t]+?)[ \t]+ON[ \t]+(?:TABLE[ \t]+)?(\w+)[ \t]+TO[ \t]+([\w \t,]+)"
+    grants = [(m.group(1), m.group(2), r.strip(), "backend/alembic/versions", txt_nc.count("\n", 0, m.start()) + 1)
+              for m in re.finditer(grant_re, txt_nc) for r in m.group(3).split(",")]
+    bad = [(ln, raw.strip()[:100]) for ln, raw in enumerate(txt_nc.splitlines(), 1)
+           if re.search(r"\bGRANT\s+(SELECT|INSERT|UPDATE|DELETE|ALL|USAGE)", raw)
+           and not re.search(r"\bON\s+(SCHEMA|SEQUENCE)\b", raw) and not re.search(grant_re, raw)]
+    if not grants and not bad:
         ni("C-18", "NO_GRANT_MIGRATION", "backend/alembic/versions")
     else:
         msec = section(d.phase2, "### 2.6", "### 2.7")
@@ -1090,7 +1089,7 @@ def run_checks(root: Path, mode: str) -> list[dict]:
                        "cyberlab_sandbox_manager": "sandbox_manager", "cyberlab_migrate": "migrate"}
         expected = {"R": {"SELECT"}, "W": {"INSERT"}, "R+W": {"SELECT", "INSERT"},
                     "RW": {"SELECT", "INSERT", "UPDATE", "DELETE"}, "-": set(), "DDL": set()}
-        details = []
+        details = [{"file": "backend/alembic/versions", "line": ln, "expected": "可解析的表级 GRANT", "actual": f"不可解析: {txt}", "contract_ref": "§2.6"} for ln, txt in bad]
         actual: dict[tuple[str, str], set[str]] = {}
         refs: dict[tuple[str, str], tuple[str, int]] = {}
         for privs, table, role, file, line in grants:
@@ -1117,7 +1116,8 @@ def run_checks(root: Path, mode: str) -> list[dict]:
                     details.append({"file": file, "line": line, "expected": f"{table}×{svc} {label}",
                                     "actual": f"多授权 {','.join(sorted(got - want))}", "contract_ref": "§2.6"})
         if details:
-            fail("C-18", "P0" if any(x["expected"].endswith(("只读", "无权限")) for x in details) else "P1", details, "GRANT_MISMATCH")
+            # 仅纯缺授权为 P1；多授权/未知角色（含 PUBLIC）/未知表/不可解析/`-`·DDL 越权均 P0（governance §5.6）
+            fail("C-18", "P1" if all(x["actual"].startswith("缺授权") for x in details) else "P0", details, "GRANT_MISMATCH")
         else:
             pass_("C-18", f"{len(grants)} 条 GRANT 与 §2.6 {len(matrix)}×{len(role_to_svc)} 矩阵权限集一致")
 
@@ -1676,7 +1676,10 @@ def self_test() -> int:
     run_case("c19_section513_key_mismatch", 2, {"C-19"},
              section513_rows="| `evaluation.web_weights` | `immediate` | x | §2.3.2 |\n"
                              "| `zzz.extra` | `immediate` | x | §2.3.2 |")
-    run_case("c18_grants_match", 0, expect_status={"C-18": "PASS"})
+    run_case("c18_grants_match", 0, expect_status={"C-18": "PASS"},
+             grants_sql="-- GRANT ALL ON TABLE users TO cyberlab_llm_gateway\n"
+                        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                        "GRANT SELECT ON TABLE users TO cyberlab_worker, cyberlab_sandbox_manager")
     run_case("c18_missing_grant_negative", 2, {"C-18"},
              grants_sql="GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
                         "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
@@ -1684,6 +1687,16 @@ def self_test() -> int:
              grants_sql="GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
                         "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_worker\n"
                         "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
+    run_case("c18_overgrant_w_cell_negative", 1, {"C-18"}, matrix_rows="| users | RW | W | - | R | DDL |",
+             grants_sql="GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                        "GRANT INSERT, UPDATE ON TABLE users TO cyberlab_worker\n"
+                        "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
+    run_case("c18_unparseable_grant_negative", 1, {"C-18"},
+             grants_sql="GRANT SELECT (user_id) ON TABLE users TO cyberlab_api")
+    run_case("c19_section513_missing_key_only", 2, {"C-19"},
+             section513_rows="| `evaluation.web_weights` | `immediate` | x | §2.3.2 |")
+    run_case("c19_section513_extra_key_only", 2, {"C-19"},
+             section513_rows="\n".join(f"| `{k}` | `immediate` | x | §2.3.2 |" for k in _SEED_VALUES) + "\n| `zzz.extra` | `immediate` | x | §2.3.2 |")
     run_case("c02_unknown_frontend_call", 1, {"C-02"},
              frontend_extra={"src/api.ts": "import axios from \"axios\";\naxios.get(\"/api/v1/evil\");\n"})
     run_case("c08_extra_frontend_type", 1, {"C-08"},
