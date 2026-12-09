@@ -1,0 +1,53 @@
+"""JWT HS256 单元测试（W1-T01b；不连接数据库）。"""
+from __future__ import annotations
+
+import time
+
+import jwt
+import pytest
+
+from cyberlab.domain.auth import jwt as auth_jwt
+
+
+def test_hs256_claims() -> None:
+    token = auth_jwt.create_access_token("usr_t01b", "teacher", 60)
+    payload = auth_jwt.decode_access_token(token)
+    assert jwt.get_unverified_header(token)["alg"] == auth_jwt.JWT_ALGORITHM
+    assert set(payload) == {"sub", "role", "exp", "jti"}
+    assert (payload["sub"], payload["role"]) == ("usr_t01b", "teacher")
+    assert int(payload["exp"]) > time.time()
+    assert isinstance(payload["jti"], str) and len(payload["jti"]) == 32
+
+
+def test_reject_none_alg() -> None:
+    token = jwt.encode({"sub": "usr_t01b", "role": "admin", "exp": int(time.time()) + 60, "jti": "x"},
+                       None, algorithm="none")
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(token)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+def test_expired_token() -> None:
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(auth_jwt.create_access_token("usr_t01b", "student", -1))
+    assert exc_info.value.code == "TOKEN_EXPIRED"
+
+
+def test_validate_jwt_key_rejects_missing_short_placeholder(monkeypatch, tmp_path) -> None:
+    monkeypatch.delenv(auth_jwt.JWT_KEY_ENV, raising=False)
+    monkeypatch.setattr(auth_jwt, "JWT_KEY_FILE", str(tmp_path / "missing"))
+    with pytest.raises(auth_jwt.JwtKeyError):
+        auth_jwt.validate_jwt_key()
+    for bad in ("short-key", "example-key-" + "0" * 32):
+        monkeypatch.setenv(auth_jwt.JWT_KEY_ENV, bad)
+        with pytest.raises(auth_jwt.JwtKeyError):
+            auth_jwt.validate_jwt_key()
+
+    key = "k" * 32
+    monkeypatch.setenv(auth_jwt.JWT_KEY_ENV, key)
+    assert auth_jwt.validate_jwt_key() == key
+    secret = tmp_path / "jwt_key"
+    secret.write_text(key, encoding="utf-8")
+    monkeypatch.delenv(auth_jwt.JWT_KEY_ENV)
+    monkeypatch.setattr(auth_jwt, "JWT_KEY_FILE", str(secret))
+    assert auth_jwt.validate_jwt_key() == key
