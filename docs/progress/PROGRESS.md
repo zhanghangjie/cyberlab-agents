@@ -29,6 +29,7 @@
 | W1-T09 | done（PR #62 已合并） | d55f77b（squash；分支 459b274） | 179 行；122 passed/97.14%；audit 17/0/11；security APPROVE 无 blocker/major（2 minor） | 144 停点未停、首版 195 后压缩（过程偏差）；getpass/stdin 分支缺测；根目录 `-m` 需 `backend/src` 在 path；F4 未闭 |
 | W1-A01/A02 | done（PR #64 已合并） | 0915435（squash；分支 203b305） | 133 行；62 self-test 用例 exit 0；dev 17/0/11；C-18 58 GRANT/25×5、C-19 41↔41；pytest 122/97.14%；code-reviewer 两轮 APPROVE | 2 minor（`#` 注释未剔除、file:line 拼接行号）留下一 audit 任务；audit-maintainer 一次性映射（R-037） |
 | W1-OPS-W1-01 | done（PR #67 已合并） | 9e87645（squash；分支 bb080c0） | 313 行；smoke exit 0（roles/migrate 0、/healthz 200、直连 8000 拒绝、401×5→429、api ip≠unknown、web 无 ticket）；audit 17/0/11；code/security 两轮复审 APPROVE | **F4 条件关闭**（仅本 compose 拓扑；api 端口/代理变更需重测）；T06 仍 CONDITIONAL；残余 error_log crit、digest 未钉、w3 worker 接线 |
+| W1 收尾 | done（R-039） | tag `w1-complete` | 最终门禁：pytest 122 passed/97.14%；audit self-test 62 用例 exit 0；dev 17/0/11；git diff --check 0 | 冻结规则与残余见 R-039/HANDOFF；T06 CONDITIONAL、auth 不部署、未进 W2 |
 | W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
@@ -78,4 +79,11 @@
 - [ ] `.env.example` 指向 `postgres`，测试需 `cyberlab_test` 的说明
 - [ ] R-015 前端测试栈 phase2 §1.3 增补
 - [ ] T05 范围（EventsRepository 移 T03、仅 users/system_config）写入任务包
-- [ ] T06b 执行（R-035）：phase2 v1.10 已固化限流语义；T06b 完成前 T06 保持 CONDITIONAL
+- [ ] A04：`#` 注释未剔除、file:line 拼接行号（A01/A02 复审残留）
+- [ ] T09 minor：TTY getpass / 非 TTY stdin 带值 / 异常路径无密码输出测试
+- [ ] OPS 后续：镜像 digest 钉死、w3 worker entrypoint/ROLE、api uvicorn access log 查询参数、Host 透传收紧
+
+> **W0/W1 冻结（R-039，2026-12-09）**：只允许追加式变更（新增迁移/事件类型/路由/测试/配置键）；不得删除或重写已有契约、表、路由、测试语义。修改已有语义须停止上报、升版 phase2 并经用户裁决。
+
+## W4 后 backlog（R-039，暂不实现）
+- [ ] 管理员“所有学员行动轨迹/攻击路线/真实攻击溯源”：不写 phase2、不加接口/事件字段/前端；将来实现只追加，不删减 W0/W1。
