@@ -82,7 +82,7 @@
 ### W1-T01 login → `/auth/me` 最小链路
 
 - **depends_on**：W1-T05、W1-T07。
-- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/src/cyberlab/main_api.py`（仅 auth router 挂载、R-029 约束 9 的 lifespan 追加；其他不得改；main_api 净增行数按 R-030 与 T00a 合计 ≤5 行，T01 不重复实现 T00a）、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
+- **允许修改**：`backend/src/cyberlab/api/deps.py`、`api/middleware/**`、`api/v1/auth.py`、`domain/auth/**`、`backend/src/cyberlab/main_api.py`（仅 auth router 挂载、R-029 约束 9 的 lifespan 追加；其他不得改；main_api 净增行数按 R-030 与 T00a 合计 ≤5 行，T01b 不重复实现 T00a；T01a 授权见下方 R-032 拆分小节）、`backend/tests/unit/test_auth_*.py`、`backend/tests/contract/test_auth_models.py`、`backend/tests/integration/test_auth_api.py`。
 - **禁止修改**：`/admin/**`、events/config 服务（T03/T04）、其他 domain、迁移、受保护路径。
 - **新增测试名**：
   - `test_auth_password.py::test_argon2_verify`
@@ -138,6 +138,23 @@
 **完成与停点**
 - 会商记录必须完整自包含（疑问原文、各方答复与逐字引用、机械判定过程），供用户转外部专家评审。
 - 完成 Preflight + 会商后停止，等用户批准后才进入 Execute。
+
+#### T01 拆分（R-032，2026-12-08 用户批准）
+
+**T01a（先做）：R-031 五项前置**
+- 目标 ≤150 行、硬上限 200；80%（120 行）停下报告。
+- 允许修改：`backend/src/cyberlab/api/middleware/**`、`backend/src/cyberlab/main_api.py`（仅：import 改为 `install_error_handlers`；T00a 两行 `add_exception_handler` 重构为一行 `install_error_handlers(application)`，净 −1；`FastAPI(..., debug=False)` 同行 0 增）、`backend/tests/unit/test_api_errors.py`、`backend/tests/unit/test_error_handlers.py`。
+- 内容：
+  1. `HTTPException`、`RequestValidationError` 统一为 ApiError 信封；404/422 必须有；422 不得回显密码等原始 `input`。
+  2. `details` 白名单：仅 `field`/`reason`/`retry_after`，值限 str/int/bool/None；其他键丢弃；禁止嵌套、原始请求输入、密码/token。
+  3. 日志断言测试：422/未处理异常路径日志不含原始 input/密码/token。
+  4. `FastAPI(..., debug=False)` 守卫；测试 `create_app().debug is False`。
+- 验收：上述测试通过；C-15 保持 PASS；main_api 净增按 T00a+T01a+T01b 合计 ≤5。
+- 预算：≤150 行；Execute token 按 T04a/T04c 每 diff 行校准，80% 停。
+
+**T01b（T01a 合并后）：login → `/auth/me` 主体**
+- 沿用上方 W1-T01 范围、约束、测试名与 diff ≤600；main_api 仅 auth router import+include（+2），不重复 T01a 的错误处理器/debug 改动。
+- T01b Execute 前不再重复确认（R-032）。
 
 ### W1-T04 ConfigService 读 + LISTEN
 

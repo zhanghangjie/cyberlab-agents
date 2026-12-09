@@ -15,8 +15,10 @@
 | W1-T04a | done（PR #29 已合并） | 6ac3b2b（squash） | 32 passed；line 97.46%；dev 14/0/14；C-24 PASS；reviewer 无 blocker/major（5 minor/nit） | GAP-01 转入 T04c；T04b 推迟 W2 |
 | W1-T04c | done（PR #31 已合并） | c166f5f（squash） | 37 passed；line 98.60%；dev 14/0/14；C-24 PASS；reviewer 通过（GAP-T04c-02 P3） | GAP-T04c-02 列为 T04b W2 必修 |
 | W1-A03a | done（PR #35 已合并） | e1cad0c（squash） | 271 行；44 self-test PASS；dev 14/0/14；C-24 PASS；reviewer 通过（4 minor） | A03b 推迟至首个跨模块 include/agents/WS 前；full 备份 bf7b250 |
-| W1-T01 | preflight done（会商完成，R-030 已裁决；docs PR 待合并） | - | 未跑审计/测试（docs-only）；155,542 tokens/53 tools（一次性超限） | phase2 v1.8 与 docs PR 合并前不 Execute；T00a 先做 |
-| W1 底座 | T04a/T04c/A03a 已合并；T01 Preflight 完成（R-030）；T00a 未启动；A03b/T04b 推迟 | - | T04a 290 行/32 passed；T04c 95 行/37 passed/98.60%；A03a 271 行/44 self-test；审计均 14/0/14 | **ConfigService 尚无热加载，W1 内配置变更需重启，不得宣称完成**；A03b 在第二个 router/agents/WS 前；C-18 仅无多授权 |
+| W1-T00a | done（PR #40 已合并） | bd6c574（merge） | 145 行；41 passed/98.67%；audit 16/0/12；C-15 PASS；security 1 major→OPS-W1-02 | R-031；OPS-W1-02 已关闭 |
+| OPS-W1-02 | done（PR #41 已合并） | 1ee413b（merge） | 147 行；42 passed/98.27%；audit 14/0/14；security 两轮无 blocker/major | R-031 major 关闭；残余 minor 记录 |
+| W1-T01 | preflight done（R-030/R-032；拆 T01a/T01b） | - | main audit 16/0/12；PR #40 CI backend-tests pass；本地 Docker 不可用 | R-032 docs 合并后 T01a Execute；T01b 再后 |
+| W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02 已合并；T01a 未启动；A03b/T04b 推迟 | - | T04a 290/32；T04c 95/37；A03a 271/44；T00a 145；OPS 147；audit 16/0/12 | **ConfigService 无热加载，W1 配置变更需重启**；A03b 在第二个 router/agents/WS 前；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 
