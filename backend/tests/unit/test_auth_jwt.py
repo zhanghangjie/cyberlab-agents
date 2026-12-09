@@ -27,6 +27,36 @@ def test_reject_none_alg() -> None:
     assert exc_info.value.code == "UNAUTHENTICATED"
 
 
+@pytest.mark.parametrize("bad_jti", [123, ["x"]], ids=["int", "list"])
+def test_reject_non_string_jti(bad_jti: object) -> None:
+    token = jwt.encode(
+        {"sub": "usr_t01b", "role": "student", "exp": int(time.time()) + 60, "jti": bad_jti},
+        auth_jwt.validate_jwt_key(), algorithm=auth_jwt.JWT_ALGORITHM)
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(token)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+def test_reject_missing_jti() -> None:
+    token = jwt.encode(
+        {"sub": "usr_t01b", "role": "student", "exp": int(time.time()) + 60},
+        auth_jwt.validate_jwt_key(), algorithm=auth_jwt.JWT_ALGORITHM)
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(token)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+@pytest.mark.parametrize("algorithm", ["HS384", "HS512"])
+def test_reject_unexpected_algorithm(algorithm: str) -> None:
+    token = jwt.encode(
+        {"sub": "usr_t01b", "role": "student", "exp": int(time.time()) + 60, "jti": "x"},
+        auth_jwt.validate_jwt_key(), algorithm=algorithm)
+    assert jwt.get_unverified_header(token)["alg"] == algorithm
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(token)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
 def test_expired_token() -> None:
     with pytest.raises(auth_jwt.TokenError) as exc_info:
         auth_jwt.decode_access_token(auth_jwt.create_access_token("usr_t01b", "student", -1))

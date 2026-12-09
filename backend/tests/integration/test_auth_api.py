@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from cyberlab.api import deps
 from cyberlab.api.v1 import auth as auth_module
+from cyberlab.common.config import ConfigKeyError
 from cyberlab.common.db.repositories import DuplicateUsernameError
 from cyberlab.db.models.users import User
 from cyberlab.domain.auth.jwt import create_access_token
@@ -28,6 +29,17 @@ PASSWORD, USER_ID, USERNAME, TTL = "S3cret-passphrase!", "usr_t01b", "0000000001
 class _FakeConfigService:
     def get_int(self, key: str) -> int:
         return TTL
+
+
+class _MissingJwtTtlConfigService:
+    """限流键正常（5/60），auth.jwt_expires_seconds 缺失：模拟不完整配置快照。"""
+
+    _VALUES = {"rate_limit.login_per_minute": 5, "rate_limit.window_seconds": 60}
+
+    def get_int(self, key: str) -> int:
+        if key not in self._VALUES:
+            raise ConfigKeyError(f"未知配置键: {key}")
+        return self._VALUES[key]
 
 
 @pytest.fixture()
@@ -82,6 +94,17 @@ async def test_login_success(auth_api) -> None:
     claims = pyjwt.decode(body["access_token"], options={"verify_signature": False})
     assert set(claims) == {"sub", "role", "exp", "jti"}
     assert await _last_login(factory) is not None
+
+
+async def test_login_missing_auth_config_fails_closed(auth_api) -> None:
+    """配置缺 auth.jwt_expires_seconds 时登录必须 500，不得退回默认 TTL 签发令牌。"""
+    client, factory, app = auth_api
+    await _seed(factory)
+    app.state.config_service = _MissingJwtTtlConfigService()
+    response = await _login(client)
+    assert response.status_code == 500 and _code(response) == "INTERNAL_ERROR"
+    assert "access_token" not in response.json() and "access_token" not in response.text
+    assert await _last_login(factory) is None  # 未签发令牌且登录时间随事务回滚
 
 
 async def test_login_wrong_password_401_uniform(auth_api) -> None:
