@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # OPS-W1-01 / F4 冒烟：构建、迁移、健康、端口隔离、登录限流与真实 IP 断言。
 set -u -o pipefail
+umask 077
 cd "$(dirname "$0")/.."
 PROJECT=cyberlab-smoke
 dc() { docker compose -p "$PROJECT" "$@"; }
@@ -10,7 +11,15 @@ trap 'dc down -v >/dev/null 2>&1 || true' EXIT
 # secrets（缺失时生成；数据库口令 hex，应用密钥 base64）
 # 空目录占位是 Docker 在源文件缺失时留下的，先清掉再写文件
 mkdir -p secrets
-gen() { [ -d "$1" ] && { rmdir "$1" || fail "$1 is a non-empty dir"; }; [ -s "$1" ] || openssl rand "$2" "$3" | tr -d '\r\n' > "$1" || fail "generate $1"; }
+gen() {
+    [ -d "$1" ] && { rmdir "$1" || fail "$1 is a non-empty dir"; }
+    if [ -s "$1" ]; then
+        tr -d '\r' < "$1" > "$1.tmp" && mv "$1.tmp" "$1" || fail "sanitize $1"
+    else
+        openssl rand "$2" "$3" | tr -d '\r\n' > "$1" || fail "generate $1"
+    fi
+    chmod 600 "$1"
+}
 for n in postgres_password db_migrate_password db_api_password db_worker_password \
          db_llm_gateway_password db_sandbox_manager_password sm_api_api_key \
          sm_api_worker_key sm_api_range_proxy_key sm_api_scheduler_key llm_provider_key; do
@@ -23,13 +32,12 @@ run docker compose -p "$PROJECT" up -d postgres
 for _ in $(seq 1 60); do dc exec -T postgres pg_isready -U postgres -d postgres >/dev/null 2>&1 && break; sleep 1; done
 dc exec -T postgres pg_isready -U postgres -d postgres || fail "postgres not ready"
 echo "+ pg_isready ok"
-# 5 个角色写入 secrets 口令（init.sql 建角色时不带口令）
-for role in migrate api worker llm_gateway sandbox_manager; do
-    pw="$(tr -d '\r\n' < "secrets/db_${role}_password")"
-    echo "+ ALTER ROLE cyberlab_${role}"
-    dc exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
-        -c "ALTER ROLE cyberlab_${role} PASSWORD '${pw}';" >/dev/null || fail "ALTER ROLE cyberlab_${role} failed"
-done
+# 一次性 roles 服务写入 5 角色口令（migrate 依赖其完成）
+run docker compose -p "$PROJECT" up -d roles
+rid="$(dc ps -aq roles)"
+rcode="$(docker wait "$rid")"
+echo "+ roles $rid -> exit $rcode"
+[ "$rcode" = "0" ] || { dc logs roles 2>&1 | tail -30; fail "roles exit=$rcode"; }
 # 一次迁移：migrate 退出 0（DSN 来自 secrets）
 echo "+ docker compose -p \"$PROJECT\" up -d migrate api web"
 docker compose -p "$PROJECT" up -d migrate api web; code=$?
@@ -72,3 +80,8 @@ logs="$(dc logs api 2>&1)"
 echo "$logs" | grep -q 'login rate limited username=<redacted> ip=' || fail "missing rate-limit log with ip="
 echo "$logs" | grep 'login rate limited' | grep -q 'ip=unknown' && fail "rate-limit log ip=unknown"
 echo "+ api log ip= assertion ok"
+# 查询串不得落日志（ticket 一次性票据）
+curl -s -o /dev/null --max-time 3 "http://127.0.0.1/ws/sandboxes/x/terminal?ticket=SMOKE_SECRET" || true
+web_logs="$(dc logs web 2>&1)"
+echo "$web_logs" | grep -q 'ticket=SMOKE_SECRET' && fail "web log leaked ticket query string"
+echo "+ web log ticket assertion ok"

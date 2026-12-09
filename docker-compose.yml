@@ -63,6 +63,7 @@ services:
   # Dispatcher + evaluator/coder/reporter/profile + 沙箱任务编排
   worker:
     <<: *api-image
+    profiles: ["w3"]
     command: ["python", "-m", "cyberlab.main_worker"]
     restart: unless-stopped
     networks:
@@ -78,6 +79,7 @@ services:
 
   # 唯一持有 Docker socket 的服务；platform + range_ctl
   sandbox_manager:
+    profiles: ["w3"]
     build:
       context: .
       dockerfile: docker/sandbox_manager.Dockerfile
@@ -105,6 +107,7 @@ services:
 
   # 终端字节流与 /range HTTP 代理；不持有 Docker socket；会话网络运行时动态接入
   range_proxy:
+    profiles: ["w3"]
     build:
       context: .
       dockerfile: docker/range_proxy.Dockerfile
@@ -121,6 +124,7 @@ services:
 
   # 唯一 LLM 出口：DataSanitizer、tier 路由、记账、熔断
   llm_gateway:
+    profiles: ["w3"]
     build:
       context: .
       dockerfile: docker/llm_gateway.Dockerfile
@@ -166,6 +170,26 @@ services:
       retries: 12
       start_period: 10s
 
+  # 一次性角色口令初始化：从 secrets 读取，口令经 stdin 交给 psql
+  roles:
+    image: postgres:16
+    restart: "no"
+    networks:
+      - platform
+    volumes:
+      - ./docker/ops-init-roles.sh:/usr/local/bin/ops-init-roles.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/ops-init-roles.sh"]
+    secrets:
+      - postgres_password
+      - db_migrate_password
+      - db_api_password
+      - db_worker_password
+      - db_llm_gateway_password
+      - db_sandbox_manager_password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   # 一次性迁移任务：独立 DDL 账号执行 alembic upgrade head
   migrate:
     <<: *api-image
@@ -181,6 +205,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      roles:
+        condition: service_completed_successfully
 
 networks:
   platform:
