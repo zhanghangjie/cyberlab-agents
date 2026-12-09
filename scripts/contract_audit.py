@@ -114,6 +114,8 @@ class Docs:
         self.events: set[str] = set()
         self.payload_rows: dict[str, dict] = {}
         self.seeds: dict[str, str] = {}
+        self.seed_lines: dict[str, int] = {}
+        self.section513: dict[str, int] = {}
         self.dor_text: str = ""
         self._parse()
 
@@ -207,8 +209,17 @@ class Docs:
                 self.payload_rows[pm.group(1)] = {"line": -1}
         seed_sec = section(t, "#### 2.3.2", "#### 2.3.3")
         seed_sql = "\n".join(fences(seed_sec, "sql"))
+        seed_off = t.index("#### 2.3.2")
         for m in re.finditer(r"INSERT INTO system_config \(config_key, config_json\) VALUES \('([a-z][a-z0-9_.]*)',\s*'((?:[^'\\]|\\.)*)'::jsonb\)", seed_sql):
             self.seeds[m.group(1)] = m.group(2).replace('\\"', '"')
+            self.seed_lines[m.group(1)] = t.count("\n", 0, t.find(f"'{m.group(1)}'", seed_off)) + 1
+        # §5.13 配置键集（A01：与 §2.3.2 种子键集比对）
+        if "### 5.13" in t:
+            s513_start = t.index("### 5.13")
+            s513_end = t.find("### 5.14", s513_start)
+            s513 = t[s513_start:s513_end if s513_end >= 0 else len(t)]
+            for m in re.finditer(r"^\|\s*`([a-z][a-z0-9_.]*)`\s*\|", s513, re.M):
+                self.section513[m.group(1)] = t.count("\n", 0, s513_start + m.start()) + 1
         self.dor_text = section(t, "Definition of Ready", None) if "Definition of Ready" in t else ""
 
 
@@ -1058,35 +1069,57 @@ def run_checks(root: Path, mode: str) -> list[dict]:
         else:
             pass_("C-17", f"{d.declared_tables}/{d.declared_tables}/{d.declared_tables}/{d.declared_tables}")
 
-    # C-18
-    grants = re.findall(r"GRANT\s+([\w,\s]+?)\s+ON\s+(?:TABLE\s+)?(\w+)\s+TO\s+(\w+)", mig_text)
-    if not grants:
+    # C-18 §2.6 矩阵 vs GRANT 完整权限集（A02；R-037：多角色/注释/不可解析）
+    txt_nc = re.sub(r"(?m)--.*$", "", mig_text)
+    grant_re = r"GRANT[ \t]+([\w, \t]+?)[ \t]+ON[ \t]+(?:TABLE[ \t]+)?(\w+)[ \t]+TO[ \t]+([\w \t,]+)"
+    grants = [(m.group(1), m.group(2), r.strip(), "backend/alembic/versions", txt_nc.count("\n", 0, m.start()) + 1)
+              for m in re.finditer(grant_re, txt_nc) for r in m.group(3).split(",")]
+    bad = [(ln, raw.strip()[:100]) for ln, raw in enumerate(txt_nc.splitlines(), 1)
+           if re.search(r"\bGRANT\s+(SELECT|INSERT|UPDATE|DELETE|ALL|USAGE)", raw)
+           and not re.search(r"\bON\s+(SCHEMA|SEQUENCE)\b", raw) and not re.search(grant_re, raw)]
+    if not grants and not bad:
         ni("C-18", "NO_GRANT_MIGRATION", "backend/alembic/versions")
     else:
-        msec = section(d.phase2, "### 2.6", "## 3.")
+        msec = section(d.phase2, "### 2.6", "### 2.7")
         matrix: dict[str, dict[str, str]] = {}
-        for row in re.finditer(r"^\|\s*(\w+)\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|\s*(\S+)\s*\|", msec, re.M):
+        for row in re.finditer(r"^\|\s*(\w+)\s*\|\s*(RW|R\+W|R|W|DDL|-)\s*\|\s*(RW|R\+W|R|W|DDL|-)\s*\|\s*(RW|R\+W|R|W|DDL|-)\s*\|\s*(RW|R\+W|R|W|DDL|-)\s*\|\s*(RW|R\+W|R|W|DDL|-)\s*\|", msec, re.M):
             matrix[row.group(1)] = {"api": row.group(2), "worker": row.group(3), "llm_gateway": row.group(4),
                                     "sandbox_manager": row.group(5), "migrate": row.group(6)}
         role_to_svc = {"cyberlab_api": "api", "cyberlab_worker": "worker", "cyberlab_llm_gateway": "llm_gateway",
                        "cyberlab_sandbox_manager": "sandbox_manager", "cyberlab_migrate": "migrate"}
-        details = []
-        for privs, table, role in grants:
+        expected = {"R": {"SELECT"}, "W": {"INSERT"}, "R+W": {"SELECT", "INSERT"},
+                    "RW": {"SELECT", "INSERT", "UPDATE", "DELETE"}, "-": set(), "DDL": set()}
+        details = [{"file": "backend/alembic/versions", "line": ln, "expected": "可解析的表级 GRANT", "actual": f"不可解析: {txt}", "contract_ref": "§2.6"} for ln, txt in bad]
+        actual: dict[tuple[str, str], set[str]] = {}
+        refs: dict[tuple[str, str], tuple[str, int]] = {}
+        for privs, table, role, file, line in grants:
             svc = role_to_svc.get(role)
             if not svc:
-                details.append({"file": "backend/alembic/versions", "line": -1, "expected": "已知服务角色", "actual": f"未知角色 {role}", "contract_ref": "§2.6"})
+                details.append({"file": file, "line": line, "expected": "已知服务角色", "actual": f"未知角色 {role}", "contract_ref": "§2.6"})
                 continue
-            cell = matrix.get(table, {}).get(svc, "-")
-            wants_write = "W" in cell
-            got_write = any(p in privs.upper() for p in ("INSERT", "UPDATE", "DELETE"))
-            if got_write and not wants_write:
-                details.append({"file": "backend/alembic/versions", "line": -1, "expected": f"{table}×{svc} 只读", "actual": "授予写权限", "contract_ref": "§2.6"})
-            if cell == "-":
-                details.append({"file": "backend/alembic/versions", "line": -1, "expected": f"{table}×{svc} 无权限", "actual": "已授予", "contract_ref": "§2.6"})
+            if table not in matrix:
+                details.append({"file": file, "line": line, "expected": "表在 §2.6 矩阵登记", "actual": f"未知表 {table}", "contract_ref": "§2.6"})
+                continue
+            actual[(table, svc)] = actual.get((table, svc), set()) | {t.strip().upper() for t in privs.split(",")}
+            refs.setdefault((table, svc), (file, line))
+        for table, cells in matrix.items():
+            for svc in role_to_svc.values():
+                want = expected[cells.get(svc, "-")]
+                got = actual.get((table, svc), set())
+                if want - got:
+                    details.append({"file": "docs/phase2-architecture.md §2.6", "line": -1,
+                                    "expected": f"{table}×{svc} 含 {','.join(sorted(want))}",
+                                    "actual": f"缺授权 {','.join(sorted(want - got))}", "contract_ref": "§2.6"})
+                if got - want:
+                    label = "只读" if want == {"SELECT"} else ("无权限" if not want else f"授权集 {','.join(sorted(want))}")
+                    file, line = refs.get((table, svc), ("backend/alembic/versions", 1))
+                    details.append({"file": file, "line": line, "expected": f"{table}×{svc} {label}",
+                                    "actual": f"多授权 {','.join(sorted(got - want))}", "contract_ref": "§2.6"})
         if details:
-            fail("C-18", "P0" if any(x["expected"].endswith(("只读", "无权限")) for x in details) else "P1", details, "GRANT_MISMATCH")
+            # 仅纯缺授权为 P1；多授权/未知角色（含 PUBLIC）/未知表/不可解析/`-`·DDL 越权均 P0（governance §5.6）
+            fail("C-18", "P1" if all(x["actual"].startswith("缺授权") for x in details) else "P0", details, "GRANT_MISMATCH")
         else:
-            pass_("C-18", f"{len(grants)} 条 GRANT 与矩阵一致")
+            pass_("C-18", f"{len(grants)} 条 GRANT 与 §2.6 {len(matrix)}×{len(role_to_svc)} 矩阵权限集一致")
 
     # C-19 文档种子 vs 迁移种子（双向）
     mig_seeds: dict[str, str] = {}
@@ -1123,10 +1156,19 @@ def run_checks(root: Path, mode: str) -> list[dict]:
                 details.append({"file": "backend/alembic/versions/0002_seed_system_config.py", "line": _mig_line(k), "expected": f"{k}={v}", "actual": mig_seeds[k], "contract_ref": "§2.3.2"})
         for k in set(mig_seeds) - set(d.seeds):
             details.append({"file": "backend/alembic/versions/0002_seed_system_config.py", "line": _mig_line(k), "expected": "种子均在文档登记", "actual": f"{k} 未登记", "contract_ref": "§2.3.2"})
+        # A01：§5.13 配置键集 == §2.3.2 种子键集（缺失键与多余键均列出）
+        key_set_details = []
+        for k in sorted(set(d.seeds) - set(d.section513)):
+            key_set_details.append({"file": "docs/phase2-architecture.md §2.3.2", "line": d.seed_lines.get(k, -1),
+                                    "expected": f"{k} 亦在 §5.13 登记", "actual": "§5.13 缺失", "contract_ref": "§5.13/§2.3.2"})
+        for k in sorted(set(d.section513) - set(d.seeds)):
+            key_set_details.append({"file": "docs/phase2-architecture.md §5.13", "line": d.section513[k],
+                                    "expected": "键在 §2.3.2 种子登记", "actual": f"{k} 未在种子中登记", "contract_ref": "§5.13/§2.3.2"})
+        details += key_set_details
         if details:
-            fail("C-19", "P1", details, "SEED_MISMATCH")
+            fail("C-19", "P1", details, "SEED_KEY_SET_MISMATCH" if key_set_details else "SEED_MISMATCH")
         else:
-            pass_("C-19", f"{len(d.seeds)} 文档键 ↔ {len(mig_seeds)} 迁移键双向一致")
+            pass_("C-19", f"{len(d.seeds)} 文档键 ↔ {len(mig_seeds)} 迁移键双向一致；§5.13 {len(d.section513)} 键一致")
 
     # C-20 双向
     payload_names = set(d.payload_rows)
@@ -1368,13 +1410,23 @@ def build_fixture(root: Path, doc_routes: list, code_routes_src: str, doc_errors
                   code_extra: dict | None = None, requirements: str | None = None,
                   manual_list: str | None = None, seed_migration: str | None = None,
                   frontend_extra: dict | None = None, empty_dirs: list | None = None,
-                  requirements_dev: str | None = None) -> None:
+                  requirements_dev: str | None = None, section513_rows: str | None = None,
+                  matrix_rows: str | None = None, grants_sql: str | None = None) -> None:
     (root / "docs").mkdir(parents=True)
     (root / "backend" / "src" / "cyberlab").mkdir(parents=True, exist_ok=True)
     (root / "backend" / "alembic" / "versions").mkdir(parents=True, exist_ok=True)
     (root / "backend" / "src" / "cyberlab" / "db" / "models").mkdir(parents=True, exist_ok=True)
     route_rows = "\n".join(f"| {m} | `{p}` | 登录 | 无 → `X` | - | US-001 |" for m, p in doc_routes)
     err_block = "\n".join(doc_errors) if isinstance(doc_errors, list) else doc_errors
+    if matrix_rows is None:
+        matrix_rows = "| users | RW | R | - | R | DDL |"
+    if grants_sql is None:
+        grants_sql = ("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                      "GRANT SELECT ON TABLE users TO cyberlab_worker\n"
+                      "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
+    if section513_rows is None:
+        seed_keys = re.findall(r"INSERT INTO system_config \(config_key, config_json\) VALUES \('([^']+)'", seeds_sql)
+        section513_rows = "\n".join(f"| `{k}` | `immediate` | x | §2.3.2 |" for k in seed_keys)
     md = f"""# phase2 fixture
 ### 3.2 错误码
 | HTTP | 错误码 | 场景 |
@@ -1408,6 +1460,11 @@ def build_fixture(root: Path, doc_routes: list, code_routes_src: str, doc_errors
 {seeds_sql}
 ```
 #### 2.3.3 覆盖
+### 2.6 数据库角色与权限矩阵
+| 表 | api | worker | llm_gateway | sandbox_manager | migrate |
+|---|---|---|---|---|---|
+{matrix_rows}
+### 2.7 场景规格
 ### 3.8 事件
 ```ts
 export type EventType = {events_union};
@@ -1421,6 +1478,10 @@ export type EventType = {events_union};
 ### 7.2 P1
 | C-01 | x | §1 | `[x] 已闭合` |
 ### 7.3 补充
+### 5.13 配置生效语义（C-16）
+| config_key | effect_scope | 生效说明 | 来源 |
+|---|---|---|---|
+{section513_rows}
 """
     (root / "docs" / "phase2-architecture.md").write_text(md, encoding="utf-8")
     (root / "backend" / "src" / "cyberlab" / "api_routes.py").write_text(code_routes_src, encoding="utf-8")
@@ -1428,6 +1489,8 @@ export type EventType = {events_union};
         "def upgrade():\n    op.execute(\"\"\"" + tables_sql.replace('"', '\\"') + "\"\"\")\n\ndef downgrade():\n    pass\n", encoding="utf-8")
     (root / "backend" / "alembic" / "versions" / "0002_seed_system_config.py").write_text(
         "def upgrade():\n    op.execute(\"\"\"" + (seed_migration if seed_migration is not None else seeds_sql).replace('"', '\\"') + "\"\"\")\n\ndef downgrade():\n    pass\n", encoding="utf-8")
+    (root / "backend" / "alembic" / "versions" / "0003_grants.py").write_text(
+        "def upgrade():\n    op.execute(\"\"\"" + grants_sql.replace('"', '\\"') + "\"\"\")\n\ndef downgrade():\n    pass\n", encoding="utf-8")
     _fixture_cols = {c for c in re.findall(r"(?:^|,\s*|\n\s{4})(\w+)\s+[A-Z][A-Z0-9() ]*", tables_sql)
                      if c not in ("PRIMARY", "FOREIGN", "UNIQUE", "CONSTRAINT", "CHECK", "CREATE")}
     _SQLA_TYPE = {"TEXT": "Text", "VARCHAR": "String", "CHARACTER": "String", "INTEGER": "Integer",
@@ -1540,7 +1603,9 @@ def self_test() -> int:
                           code_extra=params.get("code_extra"), requirements=params.get("requirements"),
                           manual_list=params.get("manual_list"), seed_migration=params.get("seed_migration"),
                           frontend_extra=params.get("frontend_extra"), empty_dirs=params.get("empty_dirs"),
-                          requirements_dev=params.get("requirements_dev"))
+                          requirements_dev=params.get("requirements_dev"),
+                          section513_rows=params.get("section513_rows"), matrix_rows=params.get("matrix_rows"),
+                          grants_sql=params.get("grants_sql"))
             before = {str(p): hashlib.md5(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
             results = run_checks(root, "dev")
             code = exit_code(results, "dev", strict_p2)
@@ -1606,6 +1671,32 @@ def self_test() -> int:
     run_case("seed_migration_value_mismatch", 2, {"C-19"},
              seed_migration=BASE_SEEDS.replace('{"v":32}', '{"v":40}'))
     run_case("seed_migration_empty", 2, {"C-19"}, seed_migration="")
+    # R-037 A01/A02：§5.13 键集 + §2.6 完整权限矩阵
+    run_case("c19_section513_key_match", 0, expect_status={"C-19": "PASS"})
+    run_case("c19_section513_key_mismatch", 2, {"C-19"},
+             section513_rows="| `evaluation.web_weights` | `immediate` | x | §2.3.2 |\n"
+                             "| `zzz.extra` | `immediate` | x | §2.3.2 |")
+    run_case("c18_grants_match", 0, expect_status={"C-18": "PASS"},
+             grants_sql="-- GRANT ALL ON TABLE users TO cyberlab_llm_gateway\n"
+                        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                        "GRANT SELECT ON TABLE users TO cyberlab_worker, cyberlab_sandbox_manager")
+    run_case("c18_missing_grant_negative", 2, {"C-18"},
+             grants_sql="GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                        "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
+    run_case("c18_overgrant_negative", 1, {"C-18"},
+             grants_sql="GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                        "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_worker\n"
+                        "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
+    run_case("c18_overgrant_w_cell_negative", 1, {"C-18"}, matrix_rows="| users | RW | W | - | R | DDL |",
+             grants_sql="GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE users TO cyberlab_api\n"
+                        "GRANT INSERT, UPDATE ON TABLE users TO cyberlab_worker\n"
+                        "GRANT SELECT ON TABLE users TO cyberlab_sandbox_manager")
+    run_case("c18_unparseable_grant_negative", 1, {"C-18"},
+             grants_sql="GRANT SELECT (user_id) ON TABLE users TO cyberlab_api")
+    run_case("c19_section513_missing_key_only", 2, {"C-19"},
+             section513_rows="| `evaluation.web_weights` | `immediate` | x | §2.3.2 |")
+    run_case("c19_section513_extra_key_only", 2, {"C-19"},
+             section513_rows="\n".join(f"| `{k}` | `immediate` | x | §2.3.2 |" for k in _SEED_VALUES) + "\n| `zzz.extra` | `immediate` | x | §2.3.2 |")
     run_case("c02_unknown_frontend_call", 1, {"C-02"},
              frontend_extra={"src/api.ts": "import axios from \"axios\";\naxios.get(\"/api/v1/evil\");\n"})
     run_case("c08_extra_frontend_type", 1, {"C-08"},
