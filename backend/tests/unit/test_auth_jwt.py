@@ -63,6 +63,53 @@ def test_expired_token() -> None:
     assert exc_info.value.code == "TOKEN_EXPIRED"
 
 
+def _claims(**overrides: object) -> dict[str, object]:
+    return {"sub": "usr_t01b", "role": "student", "exp": int(time.time()) + 60, "jti": "x", **overrides}
+
+
+def _sign(claims: dict[str, object], key: str | None = None) -> str:
+    return jwt.encode(claims, key or auth_jwt.validate_jwt_key(), algorithm=auth_jwt.JWT_ALGORITHM)
+
+
+def test_reject_wrong_signature() -> None:
+    token = _sign(_claims(), key="w" * 32)  # 另一合法长度密钥签发，签名不匹配
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(token)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+def test_reject_tampered_payload() -> None:
+    first = auth_jwt.create_access_token("usr_first", "student", 60)
+    second = auth_jwt.create_access_token("usr_second", "student", 60)
+    header, _, signature = first.split(".")
+    tampered = ".".join((header, second.split(".")[1], signature))
+    assert jwt.decode(tampered, options={"verify_signature": False})["sub"] == "usr_second"
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(tampered)
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+@pytest.mark.parametrize("claim", ["exp", "sub", "role"])
+def test_reject_missing_required_claim(claim: str) -> None:
+    claims = _claims()
+    del claims[claim]
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(_sign(claims))
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+def test_reject_empty_sub() -> None:
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(_sign(_claims(sub="")))
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
+def test_reject_non_string_role() -> None:
+    with pytest.raises(auth_jwt.TokenError) as exc_info:
+        auth_jwt.decode_access_token(_sign(_claims(role=123)))
+    assert exc_info.value.code == "UNAUTHENTICATED"
+
+
 def test_validate_jwt_key_rejects_missing_short_placeholder(monkeypatch, tmp_path) -> None:
     monkeypatch.delenv(auth_jwt.JWT_KEY_ENV, raising=False)
     monkeypatch.setattr(auth_jwt, "JWT_KEY_FILE", str(tmp_path / "missing"))

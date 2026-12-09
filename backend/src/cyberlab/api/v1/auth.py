@@ -34,7 +34,8 @@ def _log_failure(request: Request, reason: str) -> None:
 
 @router.post("/auth/login", response_model=LoginResponse)
 async def login(
-    payload: LoginRequest, request: Request, session: AsyncSession = Depends(get_db_session),
+    payload: LoginRequest, request: Request,
+    session: AsyncSession = Depends(get_db_session, scope="function"),
 ) -> LoginResponse:
     enforce_login_rate_limit(request, payload.username)
     repository = UsersRepository(session)
