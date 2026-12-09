@@ -348,7 +348,8 @@
   - h. 用户名必须为纯数字字符串 1–15 位（`^[0-9]{1,15}$`），由命令行参数传入；代码、文档、`.env.example` 不得写死 `admin`；按字符串处理并保留前导零，不得转整数/数值归一化；非法格式拒绝创建并非零退出。
   - i. 重名（`ux_users_username` 精确匹配）拒绝执行并输出 `USER_EXISTS`，不得静默覆盖；纯数字无大小写问题，不引入 `lower()` 查重或 advisory lock。
   - j. 登录语义由 T01 覆盖：仅精确匹配；格式不符按账号不存在处理（dummy Argon2 + 统一 401）。
-- **diff 预算**：≤150。
+- **预算（R-036）**：≤180（Preflight 估算 170）；80% 停点 144；超 180 或超估算 10% 先停下拆分，不得先写后拆。
+- **R-036 实现细则（2026-12-09 用户批准）**：密码 env 变量 `CYBERLAB_BOOTSTRAP_ADMIN_PASSWORD`（仅 CLI 读取，不进 ConfigService，不在 `.env.example` 写值）；来源优先级 env > 交互 `getpass` > 非 TTY stdin；不得经 argv。`display_name` 默认等于 username，不新增 CLI 参数。用户名已存在一律输出 `USER_EXISTS` 并非零退出（不区分原角色），不覆盖。允许在 `create_admin.py` 内最小实现 `usr_<26 位 Crockford Base32 ULID>`，不新增依赖/工具文件/`__init__.py`。DB 角色 `cyberlab_api` + `SessionFactory`，不得用 `cyberlab_migrate`；复用 `domain/auth/password.hash_password`。可加 `test_user_id_format`。
 
 ### W1-T08 OpenAPI 导出与提交校验（W3，不在 W1）
 
