@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from cyberlab.common.config import ConfigService
 from cyberlab.db.session import engine
+from cyberlab.ops_logging import install_exception_log_redaction
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ def create_app(config_service_factory: Callable[[], ConfigService] = ConfigServi
     return application
 
 
+install_exception_log_redaction()
 app = create_app()
 
 
