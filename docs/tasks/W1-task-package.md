@@ -265,15 +265,25 @@
 
 ### W1-T02 change-password + 密码策略
 
-- **depends_on**：W1-T01、W1-T04。
-- **允许修改**：`domain/auth/**`、`api/v1/auth.py`、`api/deps.py`、`backend/tests/unit/test_change_password.py`、`backend/tests/integration/test_change_password_api.py`。
-- **禁止修改**：admin 路由、其他 domain、迁移、受保护路径。
-- **新增测试名**：
+- **depends_on**：W1-T01、W1-T04、W1-T01d（#51）；phase2 v1.9（R-034）已合并。
+- **允许修改**：`domain/auth/**`、`api/v1/auth.py`、`api/deps.py`、`api/middleware/rate_limit.py`（仅新增 change-password 限流调用/key；不改 login 既有键语义）、`backend/tests/unit/test_change_password.py`、`backend/tests/integration/test_change_password_api.py`。
+- **禁止修改**：admin 路由、其他 domain、迁移、受保护路径、`rate_limit.py` 的 login 限流逻辑。
+- **R-034 D2（`pwd` 指纹）**：按 phase2 v1.9 §0.1——登录签发 `pwd` = HMAC-SHA256(`CYBERLAB_JWT_KEY`, `password_hash`) 前 16 hex；`get_current_user` 每请求与 DB `password_hash` 比对，缺失/不匹配 401 `UNAUTHENTICATED`（不新增错误码）；OIDC 空哈希跳过；改密后旧 token 立即失效；`PasswordChangeResponse` 不发新 token，客户端重新登录。
+- **R-034 D4（改密限流）**：在旧密码 Argon2 校验前调用；key `("change-password", user_id)`（用户全局），复用 `rate_limit.login_per_minute`/`window_seconds`（5/60），不新增配置键；超限 429 `RATE_LIMITED` + `Retry-After`。
+- **新增测试名**（在既有 3 个之外；D2 涉及既有测试断言更新的文件范围见 Preflight 待裁决项）：
   - `test_change_password.py::test_old_password_wrong_401`
   - `::test_new_password_policy_422`
+  - `::test_rate_limit_429_retry_after`
+  - `::test_rate_limit_before_old_password_argon2`
+  - `::test_rate_limit_not_bypassed_by_ip_change`
+  - `::test_pwd_claim_bound_to_password_hash`
   - `test_change_password_api.py::test_change_password_clears_flag`
-- **内容**：旧密码错误 401 `INVALID_CREDENTIALS`；新密码不满足策略 422 `INVALID_PASSWORD`；有效下限 = max(8, `auth.password_min_length`)（P2 假设）；成功后 `must_change_password=false`。
-- **diff 预算**：≤300。
+  - `::test_must_change_password_flow_end_to_end`
+  - `::test_change_password_short_password_422`
+  - `::test_change_password_invalidates_old_token_401`
+- **内容**：旧密码错误 401 `INVALID_CREDENTIALS`；新密码不满足策略 422 `INVALID_PASSWORD`；有效下限 = max(8, `auth.password_min_length`)（P2 假设）；成功后 `must_change_password=false`；D2 旧 token 立即失效。
+- **预算**：原 ≤300；增补后 Preflight 必须按文件重估，合计 >300 先拆 T02a（D2 `pwd` 指纹 + change-password 核心）/ T02b（限流 + must_change_password 端到端），不得先写后拆；80% 停点。
+- **允许技能**：`superpowers:verification-before-completion`、`superpowers:systematic-debugging`、`agent-skills:test-driven-development`；`agent-skills:security-auditor` 仅只读代理。池外禁用。
 
 ### W1-T03（条件）events types/store/bus
 

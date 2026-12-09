@@ -73,5 +73,4 @@
 - [ ] `.env.example` 指向 `postgres`，测试需 `cyberlab_test` 的说明
 - [ ] R-015 前端测试栈 phase2 §1.3 增补
 - [ ] T05 范围（EventsRepository 移 T03、仅 users/system_config）写入任务包
-- [ ] T02 任务包增补（R-034）：`pwd` 指纹 claim、change-password 限流（`("change-password", user_id)`、复用 login 限流值）、允许文件加 `api/middleware/rate_limit.py`、新增测试名、预算重估
-- [ ] phase2 v1.9（R-034，architect）：§0.1 claims 增 `pwd`（HMAC-SHA256 前 16 hex）、§5.14 改密后旧 token 立即失效、T06b 限流语义；T02/T06b 代码前完成
+- [ ] T06b 限流语义（F2/F3）phase2 升版（R-034 D3）；T06b 代码前完成（v1.9 仅含 D2/session scope）
