@@ -152,6 +152,21 @@ async def test_me_uses_db_role(auth_api) -> None:
         assert denied.status_code == 401 and _code(denied) == code
 
 
+async def test_me_disabled_after_existing_token_403(auth_api) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    login = await _login(client)
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    async with factory() as session:
+        user = await session.get(User, USER_ID)
+        assert user is not None
+        user.status = "disabled"
+        await session.commit()
+    me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 403 and _code(me) == "USER_DISABLED"
+
+
 async def test_password_change_required_blocks_others(auth_api) -> None:
     client, factory, app = auth_api
     await _seed(factory, must_change_password=True)
