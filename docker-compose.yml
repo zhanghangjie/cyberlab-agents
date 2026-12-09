@@ -29,11 +29,11 @@ services:
       - platform
       - range_ctl
     ports:
-      - "80:80"
+      - "80:8080"
     depends_on:
       - api
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -43,6 +43,11 @@ services:
   api:
     <<: *api-image
     restart: unless-stopped
+    entrypoint: ["/app/docker/entrypoint.sh"]
+    # Compose 显式设置 entrypoint 时不会继承镜像 CMD；与 api.Dockerfile CMD 保持一致
+    command: ["uvicorn", "cyberlab.main_api:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      ROLE: api
     networks:
       - platform
     volumes:
@@ -147,9 +152,8 @@ services:
     networks:
       - platform
     environment:
-      # W0/B-1（2026-12-05 用户批准）：本地开发用 .env 的明文引导密码；
-      # 生产密钥装配批次（0003/ops）落地时改为 POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password（二者互斥，不可并存）
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyberlab-dev-password}
+      # OPS-W1-01：口令仅经 Docker secrets 注入；明文 POSTGRES_PASSWORD 已移除
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -165,6 +169,9 @@ services:
   # 一次性迁移任务：独立 DDL 账号执行 alembic upgrade head
   migrate:
     <<: *api-image
+    entrypoint: ["/app/docker/entrypoint.sh"]
+    environment:
+      ROLE: migrate
     command: ["alembic", "upgrade", "head"]
     restart: "no"
     networks:

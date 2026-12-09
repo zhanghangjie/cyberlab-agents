@@ -5,6 +5,8 @@
 .git
 .gitignore
 .claude
+.codex
+AGENTS.md
 
 # 密钥与本地环境（生产以 Docker secrets 注入，绝不进入镜像）
 secrets
@@ -16,8 +18,7 @@ secrets
 # 正式文档与本地产出（镜像运行不需要）
 docs
 *.pdf
-网安攻防智能体(2).pdf
-网安攻防智能体平台（Demo 版）：项目架构与 API 接口契约.md
+网安*
 
 # 缓存 / 构建产物 / 测试与虚拟环境
 **/__pycache__
