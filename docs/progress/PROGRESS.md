@@ -21,6 +21,8 @@
 | W1-T01a | done（PR #43 已合并） | f055c41（merge） | 150 行；49 passed/98.30%；audit 16/0/12；C-15 PASS | T06 需补 429 Retry-After；HTTPException(400) 取舍记录 |
 | W1-T01b | done（PR #45 已合并） | c597715（squash） | 615 行（含 15 安全负向测试例外）；67 passed/96.79%；audit 17/0/11；C-01 NI 81、0 UNRESOLVED；security major closed | T06 前 auth 不得暴露生产；T01c/T06 minor 记录 |
 | W1-T01 | done（T01a #43 + T01b #45；R-030/R-032） | f055c41 + c597715 | T01a 49 passed/98.30%；T01b 67 passed/96.79%；audit 17/0/11 | 未启动 T06/T02/T09；T01c/T06 minor 待办 |
+| W1-T06 | done（PR #48 已合并） | 68f8270（squash） | 276 行；全量 83 passed/96.77%、audit 17/0/11（T01c 后口径）；外部安全评审 CONDITIONAL，无 blocker | F2/F3/F4 部署 gate；T06b 排 T02 后（R-034） |
+| W1-T01c | done（PR #49 已合并） | df7c665（squash） | 54 行；83 passed/96.77%；audit 17/0/11 exit 0；C-01 NI 81；外部安全评审无 blocker | F1/F10 → T01d（R-034） |
 | W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
@@ -70,3 +72,5 @@
 - [ ] `.env.example` 指向 `postgres`，测试需 `cyberlab_test` 的说明
 - [ ] R-015 前端测试栈 phase2 §1.3 增补
 - [ ] T05 范围（EventsRepository 移 T03、仅 users/system_config）写入任务包
+- [ ] T02 任务包增补（R-034）：`pwd` 指纹 claim、change-password 限流（`("change-password", user_id)`、复用 login 限流值）、允许文件加 `api/middleware/rate_limit.py`、新增测试名、预算重估
+- [ ] phase2 v1.9（R-034，architect）：§0.1 claims 增 `pwd`（HMAC-SHA256 前 16 hex）、§5.14 改密后旧 token 立即失效、T06b 限流语义；T02/T06b 代码前完成

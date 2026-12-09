@@ -27,6 +27,7 @@
 | 3 | W1-T01 | login → `/auth/me` 最小链路 |
 | 4 | W1-T04 | ConfigService 读 + LISTEN |
 | 5 | W1-T06 | 登录限流 |
+| 5b | W1-T01d | 安全评审收口：F1 commit 时机 + F10 负向测试（R-034；T02 前） |
 | 6 | W1-T02 | change-password + 密码策略 |
 | 7 | W1-T03（条件） | events types/store/bus；Preflight 依据 phase2 是否要求 T01/T02/T06 发事件决定 |
 | 8 | W1-T09 | bootstrap 管理员工具（不新增 API） |
@@ -155,6 +156,27 @@
 **T01b（T01a 合并后）：login → `/auth/me` 主体**
 - 沿用上方 W1-T01 范围、约束、测试名与 diff ≤600；main_api 仅 auth router import+include（+2），不重复 T01a 的错误处理器/debug 改动。
 - T01b Execute 前不再重复确认（R-032）。
+
+#### T01d 安全评审收口：F1 + F10（R-034，2026-12-09 用户批准）
+
+- **depends_on**：T01c（df7c665）；T06/T01c 已合并。
+- **允许修改**：`backend/src/cyberlab/api/deps.py`（仅 `get_db_session` 依赖注入写法）、`backend/src/cyberlab/api/v1/auth.py`（仅 login 的 `Depends(get_db_session...)` 写法）、`backend/tests/unit/test_auth_jwt.py`、`backend/tests/integration/test_auth_api.py`。
+- **禁止修改**：`main_api.py`、`api/middleware/**`、其他路由、迁移、docs、审计脚本、既有测试期望值。
+- **F1（major）**：`api/v1/auth.py:37`、`api/deps.py:41` 改为 `Depends(get_db_session, scope="function")`，使 commit 在响应发出前完成；commit 抛错时返回 500 `INTERNAL_ERROR`（errors.py:86-90），响应体不得含 `access_token`。不改 `get_db_session` 的 commit/rollback 语义。
+- **F10（minor，8 类）新增测试名**：
+  - `test_auth_jwt.py::test_reject_wrong_signature`（另一密钥签发的合法结构 token）
+  - `::test_reject_tampered_payload`（改动 payload 后原签名失效）
+  - `::test_reject_missing_required_claim`（参数化 exp/sub/role 缺失）
+  - `::test_reject_empty_sub`
+  - `::test_reject_non_string_role`
+  - `test_auth_api.py::test_me_deleted_user_401`
+  - `::test_me_missing_authorization_401`
+  - `::test_login_commit_failure_returns_500_without_token`
+  - `::test_lifespan_bad_jwt_key_fails_startup`（monkeypatch 为过短/占位密钥；在 `ConfigService.start` 前抛 `JwtKeyError`，不连 DB；main_api.py:27）
+- **实现约束**：commit 失败注入方式为 P2，由 builder 取最小实现（monkeypatch 会话工厂或 `commit`），不得为测试在生产代码加开关；坏密钥 lifespan 测试不得依赖数据库。
+- **预算**：≤150 行（Preflight 估算 ≈82：deps 2、jwt 测试 ≈35、api 测试 ≈45）；80% 停点 120；单阶段调用；Preflight 须给按文件估算；超预算先拆，不得先写后拆。
+- **验收**：新增测试全绿；既有 83 passed 不下降；覆盖率不低于既定门槛（`domain/auth` ≥90%，整体 ≥80%）；`contract_audit.py --mode dev` 仍 17/0/11、C-01 NI 81（不预期 NI→PASS，不得为此改脚本/期望）；security-code-reviewer 审查无 blocker/major。
+- **允许技能**：`superpowers:verification-before-completion`、`superpowers:systematic-debugging`、`agent-skills:test-driven-development`；`agent-skills:security-auditor` 仅只读代理。池外禁用。
 
 ### W1-T04 ConfigService 读 + LISTEN
 
