@@ -228,7 +228,7 @@
 ### W1-T06 登录限流
 
 - **depends_on**：W1-T01、W1-T04。
-- **允许修改**：`backend/src/cyberlab/api/middleware/rate_limit.py`（或 `domain/auth/rate_limit.py`）、`backend/tests/unit/test_rate_limit.py`、`backend/tests/contract/test_login_rate_limit.py`、`backend/tests/integration/test_login_rate_limit.py`。
+- **允许修改**：`backend/src/cyberlab/api/middleware/rate_limit.py`（或 `domain/auth/rate_limit.py`）、`backend/src/cyberlab/api/v1/auth.py`（仅 import + 在 login 的 DB/Argon2 前调用限流器，≤6 行；不得改登录业务逻辑）、`backend/tests/unit/test_rate_limit.py`、`backend/tests/contract/test_login_rate_limit.py`、`backend/tests/integration/test_login_rate_limit.py`。
 - **禁止修改**：其他路由、ConfigService update、受保护路径。
 - **新增测试名**：
   - `test_rate_limit.py::test_sliding_window`
@@ -237,9 +237,9 @@
   - `::test_429_does_not_leak_account_existence`
   - `::test_trusted_proxy_ip_only`
   - `::test_rate_limit_logs_mask_username`
-- **内容**：5/min/用户名+IP；进程内滑动窗口；429 `RATE_LIMITED` + `Retry-After`；在 DB 查询/Argon2 之前判定；IP 只信任反向代理注入的客户端地址。
+- **内容**：5/min/用户名+IP；进程内滑动窗口；429 `RATE_LIMITED` + `Retry-After`；在 DB 查询/Argon2 之前判定；IP 只读 `X-Real-IP`（忽略 `X-Forwarded-For`）；缺失/非法头按 `unknown` 单桶，不退回客户端可控头；Nginx（web）必须覆写 `X-Real-IP: $remote_addr`，API 不对外发布；Nginx 配置为部署前 ops 前置（R-033）。
 - **安全验收**：见 §5 T06。
-- **diff 预算**：≤250。
+- **diff 预算**：≤260（R-033 一次性；估算 251；目标 250，不构成先例）。
 
 ### W1-T02 change-password + 密码策略
 
@@ -336,10 +336,10 @@
 
 ### W1-T06
 
-- 说明客户端 IP 取法：只信任反向代理注入的地址；不得盲信客户端 `X-Forwarded-For`。
+- 说明客户端 IP 取法：只读 `X-Real-IP`，忽略客户端 `X-Forwarded-For`；Nginx（web）必须覆写 `X-Real-IP: $remote_addr`，API 不对外发布；缺失/非法头按 `unknown` 单桶，不退回客户端可控头（R-033）。
 - 限流存储位置与进程数一致（v1 单实例进程内；多实例声明不满足）。
 - 429 不泄露账号是否存在（不存在/存在同状态、同 `Retry-After`）。
-- 429 与失败登录日志不得记录完整用户名/原始输入；用户名按 governance §5.3.5 脱敏/哈希（R-021）。
+- 429 与失败登录日志不得记录完整用户名/原始输入；用户名只记 `<redacted>`（R-030/R-031）。
 
 ### W1-T07
 
