@@ -29,6 +29,7 @@
 | 5 | W1-T06 | 登录限流 |
 | 5b | W1-T01d | 安全评审收口：F1 commit 时机 + F10 负向测试（R-034；T02 前） |
 | 6 | W1-T02 | change-password + 密码策略 |
+| 6b | W1-T06b | 限流加固：F2 Argon2 线程池/聚合桶 + F3 per-IP 上限 + F12 IP 规范化（R-034 D3；T02 后、T09/部署前） |
 | 7 | W1-T03（条件） | events types/store/bus；Preflight 依据 phase2 是否要求 T01/T02/T06 发事件决定 |
 | 8 | W1-T09 | bootstrap 管理员工具（不新增 API） |
 | — | W1-A01/A02 | audit 任务，T07 之后串行；不得与 builder 同时写盘 |
@@ -285,6 +286,29 @@
   - `::test_me_token_without_pwd_claim_401`
 - **内容**：旧密码错误 401 `INVALID_CREDENTIALS`；新密码不满足策略 422 `INVALID_PASSWORD`；有效下限 = max(8, `auth.password_min_length`)，上限 128；`password_hash` 为空的用户改密 401 `INVALID_CREDENTIALS`（R-034⑦）；成功后 `must_change_password=false`；D2 旧 token 立即失效。
 - **预算**：≤300（Preflight 估算 290）；80% 停点 240；实际超 300 或超估算 10% 先拆 T02a（D2 `pwd` 指纹 + change-password 核心）/ T02b（限流 + must_change_password 端到端），不得先写后拆。
+- **允许技能**：`superpowers:verification-before-completion`、`superpowers:systematic-debugging`、`agent-skills:test-driven-development`；`agent-skills:security-auditor` 仅只读代理。池外禁用。
+
+### W1-T06b 限流加固：F2 + F3 + F12（R-034 D3，2026-12-09 用户批准）
+
+- **depends_on**：W1-T02（#56）；phase2 v1.10（R-034 D3）已合并。
+- **允许修改**：`backend/src/cyberlab/api/middleware/rate_limit.py`、`backend/src/cyberlab/domain/auth/password.py`、`backend/src/cyberlab/api/v1/auth.py`（仅 login/change-password 的 Argon2 调用改线程池 + Semaphore）、`backend/tests/unit/test_rate_limit.py`、`backend/tests/unit/test_change_password.py`、`backend/tests/integration/test_login_rate_limit.py`、`backend/tests/integration/test_change_password_api.py`、`backend/tests/contract/test_login_rate_limit_contract.py`。
+- **禁止修改**：登录成功/失败语义、错误码、JWT/claims、DB 模型/迁移、配置键（41 键不变）、Nginx/Dockerfile、其他路由、审计脚本；F4/F13 本轮不关闭。
+- **常量（模块级，非配置键）**：`LOGIN_AGGREGATE_PER_IP_PER_WINDOW = 60`、`RATE_LIMIT_MAX_KEYS_PER_IP = 64`、`ARGON2_MAX_CONCURRENCY = 4`；达 key 上限只拒该 IP 新 key，不淘汰活跃桶（R-035）。
+- **内容**：登录键序先 per-IP 聚合桶再 `(username, ip)`；Argon2（含 dummy、hash）`asyncio.to_thread` + Semaphore(4)，覆盖 login 与 change-password；取消全局 max_keys fail-closed；sweep 每窗口最多一次；窗口滚动恢复；IP 规范化（去 `%zone`、IPv4-mapped、`str(ip_address)`），非法/缺失归 `unknown`。
+- **新增测试名**：
+  - `test_rate_limit.py::test_per_ip_aggregate_bucket`
+  - `::test_per_ip_key_cap_and_window_recovery`
+  - `::test_sweep_at_most_once_per_window`
+  - `::test_normalize_ipv6_zone_and_ipv4_mapped`
+  - `test_login_rate_limit.py::test_aggregate_bucket_before_username_bucket`
+  - `::test_argon2_runs_in_thread_with_bounded_concurrency`
+  - `::test_unknown_bucket_does_not_lock_other_ips`
+  - `test_change_password.py::test_change_password_argon2_bounded`
+  - `test_change_password_api.py::test_change_password_rate_limit_still_applies`
+  - `test_login_rate_limit_contract.py::test_per_ip_cap_contract`
+- **预算**：300（估算 294：`rate_limit.py` 80、`password.py` 12、`auth.py` 12、测试 190）；80% 停点 240；实际 >300 或超估算 10% 先拆 T06b1（F2：线程池/聚合桶）/ T06b2（F3+F12），不得先写后拆。
+- **验收**：新增测试全绿；基线 107 passed 不下降；coverage ≥80%、domain/auth ≥90%；audit self-test exit 0、dev 17/0/11（C-01 NI 80 不变）；security-code-reviewer 无 blocker/major；T06 保持 CONDITIONAL，不得写 PASS。
+- **纪律**：T02 越过 80% 停点（240）交付 299/300 已记为一次性例外（R-035），本任务到 240 必须停下报告，不得重复。
 - **允许技能**：`superpowers:verification-before-completion`、`superpowers:systematic-debugging`、`agent-skills:test-driven-development`；`agent-skills:security-auditor` 仅只读代理。池外禁用。
 
 ### W1-T03（条件）events types/store/bus

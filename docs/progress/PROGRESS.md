@@ -74,4 +74,4 @@
 - [ ] `.env.example` 指向 `postgres`，测试需 `cyberlab_test` 的说明
 - [ ] R-015 前端测试栈 phase2 §1.3 增补
 - [ ] T05 范围（EventsRepository 移 T03、仅 users/system_config）写入任务包
-- [ ] T06b 限流语义（F2/F3）phase2 升版（R-034 D3）；T06b 代码前完成（v1.9 仅含 D2/session scope）
+- [ ] T06b 执行（R-035）：phase2 v1.10 已固化限流语义；T06b 完成前 T06 保持 CONDITIONAL
