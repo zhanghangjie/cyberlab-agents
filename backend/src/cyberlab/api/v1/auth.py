@@ -14,11 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.api.deps import get_current_user, get_db_session, to_user_view
 from cyberlab.api.middleware.errors import PlatformError
-from cyberlab.api.middleware.rate_limit import enforce_login_rate_limit
+from cyberlab.api.middleware.rate_limit import enforce_login_rate_limit, enforce_password_change_limit
 from cyberlab.common.db.repositories import UsersRepository
 from cyberlab.domain.auth.jwt import create_access_token, validate_jwt_key
-from cyberlab.domain.auth.models import LoginRequest, LoginResponse, UserView
-from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH, verify_password
+from cyberlab.domain.auth.models import (
+    ChangePasswordRequest, LoginRequest, LoginResponse, PasswordChangeResponse, UserView,
+)
+from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH, hash_password, verify_password
 from cyberlab.domain.auth.policy import is_valid_login_username
 
 logger = logging.getLogger(__name__)
@@ -53,7 +55,8 @@ async def login(
     await repository.update_last_login(user.user_id, datetime.now(timezone.utc))
     expires_in = request.app.state.config_service.get_int("auth.jwt_expires_seconds")
     return LoginResponse(
-        access_token=create_access_token(user.user_id, user.role, expires_in), token_type="bearer",
+        access_token=create_access_token(user.user_id, user.role, expires_in, user.password_hash),
+        token_type="bearer",
         expires_in=expires_in, must_change_password=user.must_change_password,
         user=to_user_view(user),
     )
@@ -62,3 +65,28 @@ async def login(
 @router.get("/auth/me", response_model=UserView)
 async def me(user: UserView = Depends(get_current_user)) -> UserView:
     return user
+
+
+@router.post("/auth/change-password", response_model=PasswordChangeResponse)
+async def change_password(
+    payload: ChangePasswordRequest, request: Request,
+    user: UserView = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session, scope="function"),
+) -> PasswordChangeResponse:
+    """改密（§3.3:1264）：旧密码错误 401；新密码策略 422；成功后指纹变化令旧 token 失效。"""
+    repository = UsersRepository(session)
+    db_user = await repository.get_by_id(user.user_id)
+    if db_user is None:
+        raise PlatformError(401, "UNAUTHENTICATED", "Authentication required")
+    if db_user.password_hash is None:  # OIDC 用户无本地密码（R-034⑦）
+        raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
+    enforce_password_change_limit(request, db_user.user_id)
+    if not verify_password(db_user.password_hash, payload.current_password):
+        raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
+    min_length = max(8, request.app.state.config_service.get_int("auth.password_min_length"))
+    if len(payload.new_password) < min_length:
+        raise PlatformError(422, "INVALID_PASSWORD", "New password does not meet policy",
+                            details={"field": "new_password"})
+    await repository.update_password_hash(
+        db_user.user_id, hash_password(payload.new_password), must_change_password=False)
+    return PasswordChangeResponse(changed=True, must_change_password=False)

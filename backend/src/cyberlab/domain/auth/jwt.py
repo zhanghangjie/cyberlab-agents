@@ -1,6 +1,8 @@
 """JWT HS256 签发/校验（phase2 §0.1；W1-T01b）。密钥来自 CYBERLAB_JWT_KEY 或 /run/secrets/jwt_key。"""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import time
 import uuid
@@ -46,9 +48,22 @@ def validate_jwt_key() -> str:
     return key
 
 
-def create_access_token(user_id: str, role: str, expires_in: int) -> str:
+def password_fingerprint(password_hash: str) -> str:
+    """§0.1：HMAC-SHA256(CYBERLAB_JWT_KEY, password_hash) hex 前 16 字符。"""
+    return hmac.new(validate_jwt_key().encode("utf-8"), password_hash.encode("utf-8"),
+                    hashlib.sha256).hexdigest()[:16]
+
+
+def password_fingerprint_matches(claim: object, password_hash: str) -> bool:
+    """常量时间比对 JWT ``pwd`` 与 DB password_hash 指纹（§0.1/R-034 D2）。"""
+    return isinstance(claim, str) and hmac.compare_digest(
+        claim.encode("utf-8", "surrogatepass"), password_fingerprint(password_hash).encode("ascii"))
+
+
+def create_access_token(user_id: str, role: str, expires_in: int, password_hash: str) -> str:
     now = int(time.time())
-    claims = {"sub": user_id, "role": role, "exp": now + int(expires_in), "jti": uuid.uuid4().hex}
+    claims = {"sub": user_id, "role": role, "exp": now + int(expires_in), "jti": uuid.uuid4().hex,
+              "pwd": password_fingerprint(password_hash)}
     return jwt.encode(claims, validate_jwt_key(), algorithm=JWT_ALGORITHM)
 
 

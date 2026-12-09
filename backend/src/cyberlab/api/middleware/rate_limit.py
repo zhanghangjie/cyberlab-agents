@@ -60,6 +60,16 @@ def client_ip(request: Request) -> str:
     return raw
 
 
+def enforce_password_change_limit(request: Request, user_id: str) -> None:
+    """change-password 的旧密码 Argon2 之前调用；key 为用户全局（R-034 D4）。"""
+    limit = request.app.state.config_service.get_int("rate_limit.login_per_minute")
+    window_seconds = request.app.state.config_service.get_int("rate_limit.window_seconds")
+    retry_after = login_rate_limiter.check(("change-password", user_id), limit, window_seconds)
+    if retry_after:
+        logger.warning("change-password rate limited user_id=%s retry_after=%s", user_id, retry_after)
+        raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "Too many password change attempts", "details": {"retry_after": retry_after}}, headers={"Retry-After": str(retry_after)})
+
+
 def enforce_login_rate_limit(request: Request, username: str) -> None:
     """login 的 DB 查询与 Argon2 之前调用；超限抛 429 RATE_LIMITED（R-033）。"""
     limit = request.app.state.config_service.get_int("rate_limit.login_per_minute")

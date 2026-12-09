@@ -37,3 +37,13 @@ class LoginResponse(ContractModel):
     expires_in: int
     must_change_password: bool
     user: UserView
+
+
+class ChangePasswordRequest(ContractModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class PasswordChangeResponse(ContractModel):
+    changed: bool
+    must_change_password: bool
