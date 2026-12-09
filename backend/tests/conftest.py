@@ -37,6 +37,8 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.engine import URL, make_url
 
+from cyberlab.api.middleware.rate_limit import login_rate_limiter
+
 BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALEMBIC_INI = os.path.join(BACKEND_ROOT, "alembic.ini")
 
@@ -44,6 +46,14 @@ ALEMBIC_INI = os.path.join(BACKEND_ROOT, "alembic.ini")
 @pytest.fixture(autouse=True)
 def _jwt_test_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CYBERLAB_JWT_KEY", "cyberlab-test-jwt-key-0123456789abcdef")
+
+
+# W1-T06：限流单例跨测试共享，逐测试清空（生产为进程级单例）。
+@pytest.fixture(autouse=True)
+def _reset_login_rate_limiter() -> Iterator[None]:
+    login_rate_limiter.reset()
+    yield
+    login_rate_limiter.reset()
 
 
 # 连接参数只在本模块内部使用；禁止在失败消息中输出 repr(URL)（可能含口令）。

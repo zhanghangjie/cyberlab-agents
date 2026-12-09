@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.api.deps import get_current_user, get_db_session, to_user_view
 from cyberlab.api.middleware.errors import PlatformError
+from cyberlab.api.middleware.rate_limit import enforce_login_rate_limit
 from cyberlab.common.db.repositories import UsersRepository
 from cyberlab.domain.auth.jwt import create_access_token, validate_jwt_key
 from cyberlab.domain.auth.models import LoginRequest, LoginResponse, UserView
@@ -35,6 +36,7 @@ def _log_failure(request: Request, reason: str) -> None:
 async def login(
     payload: LoginRequest, request: Request, session: AsyncSession = Depends(get_db_session),
 ) -> LoginResponse:
+    enforce_login_rate_limit(request, payload.username)
     repository = UsersRepository(session)
     user = (await repository.get_by_username(payload.username)
             if is_valid_login_username(payload.username) else None)
