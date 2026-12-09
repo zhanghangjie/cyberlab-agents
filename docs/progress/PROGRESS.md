@@ -17,8 +17,11 @@
 | W1-A03a | done（PR #35 已合并） | e1cad0c（squash） | 271 行；44 self-test PASS；dev 14/0/14；C-24 PASS；reviewer 通过（4 minor） | A03b 推迟至首个跨模块 include/agents/WS 前；full 备份 bf7b250 |
 | W1-T00a | done（PR #40 已合并） | bd6c574（merge） | 145 行；41 passed/98.67%；audit 16/0/12；C-15 PASS；security 1 major→OPS-W1-02 | R-031；OPS-W1-02 已关闭 |
 | OPS-W1-02 | done（PR #41 已合并） | 1ee413b（merge） | 147 行；42 passed/98.27%；audit 14/0/14；security 两轮无 blocker/major | R-031 major 关闭；残余 minor 记录 |
-| W1-T01 | preflight done（R-030/R-032；拆 T01a/T01b） | - | main audit 16/0/12；PR #40 CI backend-tests pass；本地 Docker 不可用 | R-032 docs 合并后 T01a Execute；T01b 再后 |
-| W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02 已合并；T01a 未启动；A03b/T04b 推迟 | - | T04a 290/32；T04c 95/37；A03a 271/44；T00a 145；OPS 147；audit 16/0/12 | **ConfigService 无热加载，W1 配置变更需重启**；A03b 在第二个 router/agents/WS 前；C-18 仅无多授权 |
+| W1-A03b | done（PR #44 已合并） | 41e41d1（merge） | 256 行；self-test 全 PASS；dev 16/0/12；真实 T01b 17/0/11；code-reviewer 无 blocker/major | re-export 一跳/WS 负向 minor 留后续 |
+| W1-T01a | done（PR #43 已合并） | f055c41（merge） | 150 行；49 passed/98.30%；audit 16/0/12；C-15 PASS | T06 需补 429 Retry-After；HTTPException(400) 取舍记录 |
+| W1-T01b | done（PR #45 已合并） | c597715（squash） | 615 行（含 15 安全负向测试例外）；67 passed/96.79%；audit 17/0/11；C-01 NI 81、0 UNRESOLVED；security major closed | T06 前 auth 不得暴露生产；T01c/T06 minor 记录 |
+| W1-T01 | done（T01a #43 + T01b #45；R-030/R-032） | f055c41 + c597715 | T01a 49 passed/98.30%；T01b 67 passed/96.79%；audit 17/0/11 | 未启动 T06/T02/T09；T01c/T06 minor 待办 |
+| W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
 

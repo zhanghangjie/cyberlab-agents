@@ -1,20 +1,20 @@
-# HANDOFF — W1 T01 会商收尾（T00a 启动前换会话）
+# HANDOFF — W1 T01 收尾（T06 启动前换会话）
 
 ## 1. 元信息
-- 日期：2026-12-08｜会话：W1 T01 拆分（T01a 启动前）｜执行者：Claude Code｜模型：deepseek-flash[1m]（R-031/R-032）
-- main HEAD：bd6c574（#40）｜当前分支：docs/r032-t01-split｜本工作区：docs-only PR；主工作区仅未跟踪 `.codex/`、`AGENTS.md`
+- 日期：2026-12-08｜会话：W1 T01 收尾｜执行者：Claude Code｜模型：deepseek-flash[1m]（R-031/R-032）
+- main HEAD：c597715（#45）｜当前分支：docs/t01-wrap｜本工作区：docs-only PR；主工作区仅未跟踪 `.codex/`、`AGENTS.md`
 - 基线：brief v0.3｜phase2 v1.8｜governance v1.4｜CLAUDE.md 68 行
-- 已合并 PR：#28 #34 #32 #33 #35 #29 #30 #31 #26 #27 #36 #37 #38 #39 #40 #41（git log origin/main）
+- 已合并 PR：#28 #34 #32 #33 #35 #29 #30 #31 #26 #27 #36 #37 #38 #39 #40 #41 #42 #43 #44 #45（git log origin/main）
 
 ## 2. 阅读顺序
 1. CLAUDE.md → 2. 本 HANDOFF → 3. PROGRESS 最近一节 → 4. W1 任务包 T01a/T01b 小节 → 5. R-032、R-031、R-030、R-029、R-023、R-024、R-026、R-028；其余按需检索，不通读 phase2（R-032；PROGRESS）。
 
 ## 3. 当前位置
-- 波次：W1；已完成 T05、T04a、T04c、A03a、T00a、OPS-W1-02；T01 Preflight + 会商完成；R-030/R-031/R-032 已裁决；T01 拆 T01a/T01b，均未 Execute。
-- 进行中：本 R-032 docs PR（任务包/HANDOFF/PROGRESS/决策日志）。
-- 下一个动作（唯一）：合并本 docs PR → T01a Execute（R-031 五项前置，≤150 行）。
+- 波次：W1；已完成 T05、T04a、T04c、A03a、T00a、OPS-W1-02、A03b、T01a、T01b；T01 全链路完成（login→/auth/me）。
+- 进行中：本 T01 收尾 docs PR（HANDOFF/PROGRESS）。
+- 下一个动作（唯一）：合并本 docs PR；T06/T02/T09 等用户决定后启动，不自行开始。
 
-**后续计划（非当前动作）**：T01a 审查/合并 → T01b（login→`/auth/me`，≤600 行）→ T06/T02/T09。
+**后续计划（非当前动作）**：T06（登录限流）前 auth 不得暴露生产；T01c 补 conftest 缺键 fail-closed、jti/算法混淆、docstring；T02/T09 另排。
 - 分支保留：`audit/r027-route-parser-full` bf7b250（A03b 合并前保留）；`builder/w1-t04-config-service` b9efc11（T04b 合并前保留）；`audit/r027-route-parser` 与 full 同 SHA，可删（R-028/R-029）。
 - 已合并可删（确认 PR 后）：builder/w1-t04a-config-core、builder/w1-t04c-config-hardening、audit/r027-route-parser-a03a、docs/r024…r028、ops/claude-budget-control、ops/agent-models-permissions、builder/w1-t05、w1-t07、w1-t07b、audit/grants-matrix-db（PR #16/#18/#19/#20/#23/#24/#26/#27/#28/#29/#31/#32/#33/#34/#35）。
 - 历史分支（如 docs/demo-minimal-loop、docs/w1-task-package、docs/phase2-v1.5/v1.6）未逐支核对，默认保留；删除前必须与 main 比对或确认对应 PR，不得因“历史”直接删。
@@ -53,15 +53,15 @@
 > T01 Q1–Q4 已由 R-030 裁决；R-031/R-032 已裁决；P-01～P-11 仍未批准，不得据此执行。
 
 ## 6. 阻塞、已接受残余风险、已知缺口
-- 阻塞：R-032 docs PR 未合并；T01a 未 Execute；本机 Docker Desktop daemon 未运行，pytest 需先启动（R-032）。
-- 残余风险：ConfigService 无热加载，W1 内配置变更需重启（R-026/T04b）；`_connect` 编解码失败连接对象泄漏（R-027/T04b）；改密后旧 JWT 至 exp 前仍有效（R-023/B-08）。
-- 缺口：C-01 因 §3.3 有 83 条未实现路由仍 NI；C-02 无前端仍 NI；A03b 跨模块/WS 解析未做（R-028）；A03a 4 个 minor 解析边界留 A03b。
+- 阻塞：无硬阻塞；T01c/T06 待用户决定启动。
+- 残余风险：ConfigService 无热加载，W1 内配置变更需重启（R-026/T04b）；`_connect` 编解码失败连接对象泄漏（R-027/T04b）；改密后旧 JWT 至 exp 前仍有效（R-023/B-08）；T06 前 auth 不得暴露生产。
+- 缺口：C-01 因 §3.3 有 81 条未实现路由仍 NI；C-02 无前端仍 NI；T01c 补 conftest 缺键 fail-closed、jti/算法混淆测试、main_api docstring；A03b re-export 一跳/WS 负向 minor。
 - 备份：A03 完整 429 行 `audit/r027-route-parser-full` bf7b250；T04 完整 577 行 `builder/w1-t04-config-service` b9efc11（R-028/R-025）。
 
 ## 7. 审计与测试基线
-- `contract_audit.py --self-test` → exit 0；`--mode dev` → `SUMMARY total=28 pass=16 fail=0 not_implemented=12 exit=0`（主 Agent 2026-12-08 实测；C-15/C-07 PASS）。
-- `pytest backend/tests -q`：合并前 PR #40 checks 8/8 pass（backend-tests 41 passed）；本地 Docker daemon 当前不可用，T01a 前需启动后重跑。
-- 下一个预期：T01a 后错误处理器/422/debug 守卫测试通过，C-15 保持 PASS；T01b 后 C-07/C-13 视实现；C-01 仍 NI（83 条）；C-24 保持 PASS（R-032）。
+- `contract_audit.py --self-test` → exit 0；`--mode dev` → `SUMMARY total=28 pass=17 fail=0 not_implemented=11 exit=0`（主 Agent 2026-12-08 实测；C-01 NI 81、0 UNRESOLVED；C-15 PASS）。
+- `pytest backend/tests -q`（临时 PG16）→ **67 passed，line 96.79%**（PR #45 checks 8/8 pass）。
+- 下一个预期：T06 后限流 429/Retry-After；T01c 补安全负向；C-01 仍 NI（81 条）；C-24 保持 PASS。
 
 ## 8. 成本账本（按执行者/模型）
 | 执行者 | 模型 | 已用/估算 | 说明 |
@@ -92,6 +92,6 @@
 
 ## 11. 新会话首条提示词
 ```text
-先确认 R-032 docs PR 已合并、phase2 v1.8 已落盘；未合并则停止。
-然后只读 CLAUDE.md、本 HANDOFF、PROGRESS 最近一节、任务包 T01a/T01b 小节；先做 T01a（R-031 五项前置，≤150 行），T01a 审查/合并后再做 T01b；安全审查必须使用 security-code-reviewer，不得用普通 code-reviewer 替代。
+先确认 T01 已完成（PR #45 合并、main c597715）；未完成则停止。
+然后只读 CLAUDE.md、本 HANDOFF、PROGRESS 最近一节与对应任务包；T06/T02/T09 须用户决定后启动，不得自行开始；T06 前 auth 不得暴露生产；安全审查必须使用 security-code-reviewer。
 ```
