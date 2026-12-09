@@ -24,6 +24,7 @@ from cyberlab.domain.auth.policy import password_change_allowed
 from cyberlab.main_api import create_app
 
 PASSWORD, USER_ID, USERNAME, TTL = "S3cret-passphrase!", "usr_t01b", "0000000001", 28800
+PASSWORD_HASH = hash_password(PASSWORD)  # 常量：签发 pwd 与 DB 哈希必须同源
 
 
 class _FakeConfigService:
@@ -60,7 +61,7 @@ async def auth_api(migrated_database, monkeypatch) -> AsyncIterator[tuple]:
 async def _seed(factory, *, role: str = "student", status: str = "active", must_change_password: bool = False) -> None:
     async with factory() as session:
         session.add(User(
-            user_id=USER_ID, username=USERNAME, password_hash=hash_password(PASSWORD), role=role,
+            user_id=USER_ID, username=USERNAME, password_hash=PASSWORD_HASH, role=role,
             display_name="T01b", status=status, must_change_password=must_change_password,
         ))
         await session.commit()
@@ -92,7 +93,7 @@ async def test_login_success(auth_api) -> None:
     assert body["user"]["username"] == USERNAME and body["user"]["role"] == "student"
     assert "password_hash" not in response.text
     claims = pyjwt.decode(body["access_token"], options={"verify_signature": False})
-    assert set(claims) == {"sub", "role", "exp", "jti"}
+    assert set(claims) == {"sub", "role", "exp", "jti", "pwd"}
     assert await _last_login(factory) is not None
 
 
@@ -160,7 +161,7 @@ async def test_login_disabled_403_after_password(auth_api) -> None:
 async def test_me_uses_db_role(auth_api) -> None:
     client, factory, _ = auth_api
     await _seed(factory, role="student")
-    token = create_access_token(USER_ID, "admin", 300)  # 令牌内 role 仅展示，不授权
+    token = create_access_token(USER_ID, "admin", 300, PASSWORD_HASH)  # 令牌内 role 仅展示，不授权
     response = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 200 and response.json()["role"] == "student"
     assert "password_hash" not in response.text
@@ -168,7 +169,7 @@ async def test_me_uses_db_role(auth_api) -> None:
     none_token = pyjwt.encode(
         {"sub": USER_ID, "role": "student", "exp": int(time.time()) + 60, "jti": "x"}, None,
         algorithm="none")
-    cases = ((create_access_token(USER_ID, "student", -1), "TOKEN_EXPIRED"),
+    cases = ((create_access_token(USER_ID, "student", -1, PASSWORD_HASH), "TOKEN_EXPIRED"),
              (none_token, "UNAUTHENTICATED"), ("not-a-jwt", "UNAUTHENTICATED"))
     for bad_token, code in cases:
         denied = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bad_token}"})
@@ -198,7 +199,7 @@ async def test_password_change_required_blocks_others(auth_api) -> None:
     async def protected(user: UserView = Depends(deps.get_current_user)) -> dict[str, bool]:
         return {"ok": True}
 
-    headers = {"Authorization": f"Bearer {create_access_token(USER_ID, 'student', 300)}"}
+    headers = {"Authorization": f"Bearer {create_access_token(USER_ID, 'student', 300, PASSWORD_HASH)}"}
     me = await client.get("/api/v1/auth/me", headers=headers)
     assert me.status_code == 200 and me.json()["must_change_password"] is True
     blocked = await client.get("/api/v1/protected", headers=headers)
@@ -275,7 +276,7 @@ async def test_logs_do_not_contain_password_or_token(auth_api, caplog, monkeypat
     await _seed(factory)
     monkeypatch.setattr(auth_module.logger, "disabled", False)  # alembic fileConfig 会 disable
     caplog.set_level(logging.DEBUG)
-    token = create_access_token(USER_ID, "student", 300)
+    token = create_access_token(USER_ID, "student", 300, PASSWORD_HASH)
     await _login(client)
     await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     await _login(client, password="wrong-password")

@@ -11,7 +11,7 @@ from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.common.db.repositories import UsersRepository
 from cyberlab.db.models.users import User
 from cyberlab.db.session import SessionFactory
-from cyberlab.domain.auth.jwt import TokenError, decode_access_token
+from cyberlab.domain.auth.jwt import TokenError, decode_access_token, password_fingerprint_matches
 from cyberlab.domain.auth.models import UserView
 from cyberlab.domain.auth.policy import password_change_allowed
 
@@ -52,6 +52,9 @@ async def get_current_user(
         raise PlatformError(401, "UNAUTHENTICATED", "Authentication required")
     if user.status != "active":
         raise PlatformError(403, "USER_DISABLED", "User disabled")
+    if user.password_hash is not None and not password_fingerprint_matches(
+            payload.get("pwd"), user.password_hash):
+        raise PlatformError(401, "UNAUTHENTICATED", "Authentication failed")  # 改密后旧 token 立即失效
     view = to_user_view(user)
     if view.must_change_password and not password_change_allowed(request.url.path):
         raise PlatformError(403, "PASSWORD_CHANGE_REQUIRED", "Password change required")

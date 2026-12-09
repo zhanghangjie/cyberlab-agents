@@ -8,12 +8,14 @@ import pytest
 
 from cyberlab.domain.auth import jwt as auth_jwt
 
+_PASSWORD_HASH = "argon2-hash-fixture"
+
 
 def test_hs256_claims() -> None:
-    token = auth_jwt.create_access_token("usr_t01b", "teacher", 60)
+    token = auth_jwt.create_access_token("usr_t01b", "teacher", 60, _PASSWORD_HASH)
     payload = auth_jwt.decode_access_token(token)
     assert jwt.get_unverified_header(token)["alg"] == auth_jwt.JWT_ALGORITHM
-    assert set(payload) == {"sub", "role", "exp", "jti"}
+    assert set(payload) == {"sub", "role", "exp", "jti", "pwd"}
     assert (payload["sub"], payload["role"]) == ("usr_t01b", "teacher")
     assert int(payload["exp"]) > time.time()
     assert isinstance(payload["jti"], str) and len(payload["jti"]) == 32
@@ -59,7 +61,7 @@ def test_reject_unexpected_algorithm(algorithm: str) -> None:
 
 def test_expired_token() -> None:
     with pytest.raises(auth_jwt.TokenError) as exc_info:
-        auth_jwt.decode_access_token(auth_jwt.create_access_token("usr_t01b", "student", -1))
+        auth_jwt.decode_access_token(auth_jwt.create_access_token("usr_t01b", "student", -1, _PASSWORD_HASH))
     assert exc_info.value.code == "TOKEN_EXPIRED"
 
 
@@ -79,8 +81,8 @@ def test_reject_wrong_signature() -> None:
 
 
 def test_reject_tampered_payload() -> None:
-    first = auth_jwt.create_access_token("usr_first", "student", 60)
-    second = auth_jwt.create_access_token("usr_second", "student", 60)
+    first = auth_jwt.create_access_token("usr_first", "student", 60, _PASSWORD_HASH)
+    second = auth_jwt.create_access_token("usr_second", "student", 60, _PASSWORD_HASH)
     header, _, signature = first.split(".")
     tampered = ".".join((header, second.split(".")[1], signature))
     assert jwt.decode(tampered, options={"verify_signature": False})["sub"] == "usr_second"
