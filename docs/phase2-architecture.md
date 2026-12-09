@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.8 · 2026-12-08 · 状态：契约固化版**（R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.9 · 2026-12-09 · 状态：契约固化版**（R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.8 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.9 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.8 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.9 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -21,8 +21,9 @@
 - 分数 `NUMERIC(5,2)` 0–100；权重 0–1、四位小数；Elo `NUMERIC(7,2)`。
 - REST 前缀 `/api/v1`；SSE `/api/v1/events/stream`；终端 WS `/ws/sandboxes/{sandbox_id}/terminal`；HTTP 靶场 `/range/{sandbox_id}/...`。
 - 成功直接返回资源或 `Page<T>`；失败统一 `ApiError`。
-- 鉴权：`Authorization: Bearer <JWT>`（HS256；claims：`sub=user_id`、`role`（仅展示，不授权）、`exp`、`jti`）。**每次请求必须回查 DB 的 `users.status` 与 `users.role`，授权只用 DB 角色（B-08/遗漏-05）**；禁用立即失效。
+- 鉴权：`Authorization: Bearer <JWT>`（HS256；claims：`sub=user_id`、`role`（仅展示，不授权）、`exp`、`jti`、`pwd`）。`pwd` = HMAC-SHA256(`CYBERLAB_JWT_KEY`, users.password_hash) 的 hex 前 16 个字符。**每次请求必须回查 DB 的 `users.status` 与 `users.role`，授权只用 DB 角色（B-08/遗漏-05）**；禁用立即失效。local 用户（`users.password_hash` 非空）每个请求必须用 DB `users.password_hash` 重算 `pwd` 并与 JWT 比对：缺失或不匹配 → 401 `UNAUTHENTICATED`（不新增错误码）；OIDC 用户 `users.password_hash` 为空则跳过该比对。改密导致 `password_hash` 变化时旧 token 立即失效（R-034 D2，取代 R-023③“改密后旧 token 至 exp 有效”）。
 - JWT 默认 8h 可配（`auth.jwt_expires_seconds=28800`）；v1 无 Refresh Token、无 jti 黑名单；过期返回 401 `TOKEN_EXPIRED`，前端重新登录。
+- 请求级 DB 会话：任何新路由注入 DB session 必须使用 `Depends(get_db_session, scope="function")`，保证事务 commit 在响应发出前完成；不得使用默认 request scope（F1/R-034）。
 - 数据权限：学生仅本人；教师仅本班；管理员全量；越权统一 403，不泄露资源是否存在。
 - 智能体之间禁止直接 import；只经 Dispatcher 任务、黑板、事件三通道（brief §2.2）。API 进程可同步调用单个智能体纯库函数（A-04，见 §1.4）。
 - **所有通往 LLM 网关的请求必须经过 DataSanitizer（fail-closed）**；任何绕过均视为架构缺陷。
@@ -79,6 +80,12 @@
 
 - §5.19 失败登录用户名日志引用修正：删除悬空的 `governance §5.3.5`，改为 governance §5.3 第 5 条与 §5.5，只记 `<redacted>`，不哈希。
 - 新增 `last_login_at` 登录更新语义（见 §3.3 auth 路由注记）。
+
+### 0.9 v1.9 变更摘要（R-034）
+
+- §0.1 鉴权：JWT 增 `pwd` claim（`HMAC-SHA256(CYBERLAB_JWT_KEY, users.password_hash)` hex 前 16 个字符）；local 用户每请求与 DB `users.password_hash` 比对，缺失/不匹配 → 401 `UNAUTHENTICATED`（不新增错误码）；OIDC 用户 `password_hash` 为空则跳过。改密后旧 token 立即失效（取代 R-023③）。
+- §5.14 改密：`must_change_password=false` 且旧 access token 立即失效；`PasswordChangeResponse` 不返回新 token，客户端重新登录。
+- §0.1 会话作用域：任何新路由注入 DB session 必须 `Depends(get_db_session, scope="function")`，事务 commit 在响应发出前完成（F1）。
 
 ---
 
@@ -2726,7 +2733,7 @@ K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）
   - `username` 列含 `E+` 的值（疑似 Excel 科学计数法）：该行 `failed/VALIDATION_ERROR`，提示“疑似 Excel 科学计数法，请将该列设为文本后重新导出”；不得按浮点数解析。
   - 不存在 → 创建 `student` 用户，随机一次性初始密码（≥12 位），只存 Argon2id 哈希，`must_change_password=true`。
 - 响应逐行 `MemberImportRowResult{row_no,student_no,username,status,code,message,initial_password}`；成功创建行的 `initial_password` **仅在本次响应返回一次**，不落库/日志；教师负责当面或安全渠道分发。整体失败（表头错误/超行数）422 `CSV_IMPORT_FAILED`。
-- 首次登录：`LoginResponse.must_change_password=true`；除 `/auth/me`、`/auth/change-password` 外一律 403 `PASSWORD_CHANGE_REQUIRED`；改密成功后置 false。
+- 首次登录：`LoginResponse.must_change_password=true`；除 `/auth/me`、`/auth/change-password` 外一律 403 `PASSWORD_CHANGE_REQUIRED`；改密成功后 `must_change_password=false`，且密码指纹（§0.1 `pwd` claim）变化使旧 access token 立即失效（401 `UNAUTHENTICATED`）；`PasswordChangeResponse` 不返回新 token，客户端重新登录。
 - 管理员建号同样返回一次性 `initial_password`（或管理员显式提供），规则一致（用户名须满足 §5.19；管理员用户名由 T09 CLI 命令行参数传入，不得写死 `admin`）。
 - 测试要求（随 CSV 导入实现，W2+）：UTF-8 BOM 可解析、`0231001` 前导零原样保留、首尾空白行 `VALIDATION_ERROR`、`E+` 拒绝并返回指定提示；均须自动化测试覆盖。
 
@@ -2807,7 +2814,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.8"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.9"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -3043,4 +3050,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.8（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义））。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.9（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope））。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
