@@ -38,7 +38,7 @@ def to_user_view(user: User) -> UserView:
 
 async def get_current_user(
     request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    session: AsyncSession = Depends(get_db_session),
+    session: AsyncSession = Depends(get_db_session, scope="function"),
 ) -> UserView:
     """解析 Bearer JWT 后回查 DB 的 status/role；授权只用 DB 值（B-08）。"""
     if credentials is None:

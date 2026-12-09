@@ -17,7 +17,7 @@ from cyberlab.api.v1 import auth as auth_module
 from cyberlab.common.config import ConfigKeyError
 from cyberlab.common.db.repositories import DuplicateUsernameError
 from cyberlab.db.models.users import User
-from cyberlab.domain.auth.jwt import create_access_token
+from cyberlab.domain.auth.jwt import JwtKeyError, create_access_token
 from cyberlab.domain.auth.models import UserView
 from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH, hash_password
 from cyberlab.domain.auth.policy import password_change_allowed
@@ -226,6 +226,48 @@ async def test_login_failure_rolls_back_last_login_update(auth_api, monkeypatch)
     response = await _login(client)
     assert response.status_code == 500 and _code(response) == "INTERNAL_ERROR"
     assert await _last_login(factory) is None
+
+
+async def test_me_deleted_user_401(auth_api) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    token = (await _login(client)).json()["access_token"]
+    async with factory() as session:
+        user = await session.get(User, USER_ID)
+        assert user is not None
+        await session.delete(user)
+        await session.commit()
+    response = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401 and _code(response) == "UNAUTHENTICATED"
+
+
+async def test_me_missing_authorization_401(auth_api) -> None:
+    client, _, _ = auth_api
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401 and _code(response) == "UNAUTHENTICATED"
+
+
+class _CommitFailingSession(AsyncSession):
+    async def commit(self) -> None:
+        raise RuntimeError("simulated commit failure")
+
+
+async def test_login_commit_failure_returns_500_without_token(auth_api, monkeypatch) -> None:
+    client, factory, _ = auth_api
+    await _seed(factory)
+    failing_factory = async_sessionmaker(factory.kw["bind"], class_=_CommitFailingSession)
+    monkeypatch.setattr(deps, "_session_factory", failing_factory)
+    response = await _login(client)
+    assert response.status_code == 500 and _code(response) == "INTERNAL_ERROR"
+    assert "access_token" not in response.json() and "access_token" not in response.text
+
+
+async def test_lifespan_bad_jwt_key_fails_startup(monkeypatch) -> None:
+    monkeypatch.setenv("CYBERLAB_JWT_KEY", "short-key")
+    app = create_app()
+    with pytest.raises(JwtKeyError):
+        async with app.router.lifespan_context(app):
+            pass
 
 
 async def test_logs_do_not_contain_password_or_token(auth_api, caplog, monkeypatch) -> None:
