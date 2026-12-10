@@ -35,6 +35,7 @@
 | W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
+| W2-docs | 草案待批准 | 见本 PR 提交 | docs-only；本地未执行审计 | R-044/P0 待裁决；T04b Preflight 未启动 |
 
 > 教训（2026-12-07）：CI/工作流变更必须用 PR 路径验证，不能以 main 推送或本地脚本结果代替；import-boundary 缺 fetch-depth 仅在 PR 暴露（PR #3 修复，commit 6b0fe1e）。
 
