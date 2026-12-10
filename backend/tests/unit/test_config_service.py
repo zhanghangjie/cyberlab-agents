@@ -90,7 +90,8 @@ async def test_type_mismatch_fail_fast(invalid) -> None:
     assert conn.closed
 
 
-async def test_reload_invalid_keeps_last_good(caplog) -> None:
+async def test_reload_invalid_keeps_last_good(caplog, monkeypatch) -> None:
+    monkeypatch.setattr("cyberlab.common.config._LOG.disabled", False)
     conn = FakeConnection([*_seeds().items(), ("demo.extra", "secret-value")])
     service = _service(conn)
     await service._reload(conn, 1)

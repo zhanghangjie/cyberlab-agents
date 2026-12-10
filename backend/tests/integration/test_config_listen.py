@@ -12,8 +12,7 @@ async def lab(migrated_database):
     try:
         yield service, writer
     finally:
-        await service.stop()
-        await writer.close()
+        await asyncio.gather(service.stop(), writer.close())
 
 async def _change(writer, value=1, *, event="system.config_updated"):
     await writer.execute("UPDATE system_config SET config_json = $1::jsonb WHERE config_key = 'elo.k_factor'", str(value))
@@ -65,11 +64,11 @@ async def test_stop_cancels_listener(lab):
 @pytest.mark.parametrize("fault", ["reconnect", "incremental_read", "1.0", "1.5", "true"])
 async def test_reconnect_reloads(lab, monkeypatch, caplog, fault):
     service, writer = lab
+    monkeypatch.setattr(config._LOG, "disabled", False)
     await service.start()
     disconnect = fault == "reconnect"
     read_error = disconnect or fault == "incremental_read"
     fetch = asyncpg.Connection.fetch
-
     async def fail_read_once(conn, query):
         monkeypatch.setattr(asyncpg.Connection, "fetch", fetch)
         return await fetch(conn, "SELECT 1 / 0")
