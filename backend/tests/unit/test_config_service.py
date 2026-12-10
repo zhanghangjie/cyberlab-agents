@@ -41,6 +41,12 @@ class FakeConnection:
     async def fetch(self, _query: str) -> list[tuple[str, Any]]:
         return list(self.rows)
 
+    async def add_listener(self, _channel, _callback) -> None:
+        pass
+
+    async def fetchval(self, _query: str) -> int:
+        return 0
+
     async def close(self) -> None:
         self.closed = True
 
@@ -71,9 +77,10 @@ async def test_missing_key_fail_fast() -> None:
     assert conn.closed
 
 
-async def test_type_mismatch_fail_fast() -> None:
+@pytest.mark.parametrize("invalid", ["28800", 1.0, 1.5, True])
+async def test_type_mismatch_fail_fast(invalid) -> None:
     seeds = _seeds()
-    seeds["auth.jwt_expires_seconds"] = "28800"
+    seeds["auth.jwt_expires_seconds"] = invalid
     conn = FakeConnection(list(seeds.items()))
     with pytest.raises(ConfigError) as exc_info:
         await _service(conn).start()
@@ -81,6 +88,19 @@ async def test_type_mismatch_fail_fast() -> None:
     assert "auth.jwt_expires_seconds" in message and "int" in message
     assert "28800" not in message  # 错误信息不含配置值
     assert conn.closed
+
+
+async def test_reload_invalid_keeps_last_good(caplog, monkeypatch) -> None:
+    monkeypatch.setattr("cyberlab.common.config._LOG.disabled", False)
+    conn = FakeConnection([*_seeds().items(), ("demo.extra", "secret-value")])
+    service = _service(conn)
+    await service._reload(conn, 1)
+    assert "demo.extra" not in service.snapshot()
+    assert "demo.extra" in caplog.text and "secret-value" not in caplog.text
+    conn.rows = [(key, value) for key, value in conn.rows if key != "elo.k_factor"]
+    with pytest.raises(ConfigError, match="elo.k_factor"):
+        await service._reload(conn, 2)
+    assert service._cursor == 1 and service.get_int("elo.k_factor") == 32
 
 
 def test_41_keys_match_phase2_table() -> None:

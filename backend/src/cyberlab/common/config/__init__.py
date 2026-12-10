@@ -1,13 +1,14 @@
 """ConfigService：41 键 system_config 类型化只读快照（W1-T04a/T04c；R-024~R-026）。
 
-启动时一次性全量加载并整表校验；LISTEN/热加载归 T04b。不实现 update/emit（W2），
-effect_scope 由消费方解释（phase2 §5.13）。
+启动时整表校验；变更事件触发全量热加载。effect_scope 由消费方解释（phase2 §5.13）。
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import json
+import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
@@ -15,6 +16,9 @@ from typing import Any
 import asyncpg
 
 from cyberlab.db.session import DATABASE_URL
+
+_LOG = logging.getLogger(__name__)
+_POLL_SECONDS = 1
 
 # 键 → 期望类型；严格按 0002 种子字面量推导（R-024 ⑤），值不变。
 CONFIG_SPEC: Mapping[str, type] = MappingProxyType({
@@ -63,13 +67,17 @@ def _config_value_matches(value: Any, expected: type) -> bool:
     return isinstance(value, expected)
 
 
-def _validate(rows: Iterable[tuple[str, Any]]) -> dict[str, Any]:
-    """整表校验后返回新快照；任一缺失/未知/类型不符即 ConfigError，不部分应用。"""
+def _validate(rows: Iterable[tuple[str, Any]], *, startup: bool) -> dict[str, Any]:
     values = {key: copy.deepcopy(value) for key, value in rows}
     missing = [key for key in CONFIG_SPEC if key not in values]
     unknown = [key for key in values if key not in CONFIG_SPEC]
+    if unknown and not startup:
+        _LOG.warning("忽略额外配置键: %s", ", ".join(unknown))
+        values = {key: value for key, value in values.items() if key in CONFIG_SPEC}
+        unknown = []
     invalid = [
-        f"{key} 期望 {CONFIG_SPEC[key].__name__}" for key, value in values.items()
+        f"{key} 期望 {CONFIG_SPEC[key].__name__}" if startup else key
+        for key, value in values.items()
         if key in CONFIG_SPEC and not _config_value_matches(value, CONFIG_SPEC[key])
     ]
     if not missing and not unknown and not invalid:
@@ -91,7 +99,7 @@ def _asyncpg_dsn(dsn: str) -> str:
 
 
 class ConfigService:
-    """启动一次性加载 41 键快照；getter 同步读内存，snapshot 返回只读副本。"""
+    """全量加载并热更新 41 键快照；getter 同步读取内存。"""
 
     def __init__(
         self, dsn: str | None = None, *,
@@ -100,6 +108,10 @@ class ConfigService:
         self._dsn = dsn or DATABASE_URL
         self._connection_factory = connection_factory or self._connect
         self._snapshot: dict[str, Any] = {}
+        self._cursor = 0
+        self._connection: Any = None
+        self._task: asyncio.Task[None] | None = None
+        self._lifecycle = asyncio.Lock()
 
     async def _connect(self) -> Any:
         conn = await asyncpg.connect(_asyncpg_dsn(self._dsn))
@@ -113,18 +125,72 @@ class ConfigService:
         return conn
 
     async def start(self) -> None:
-        """以独立连接全量读取配置，关闭连接后校验；校验失败抛 ConfigError 并保留旧快照。"""
+        """校验首份快照，再以独立监听连接开始热加载。"""
+        async with self._lifecycle:
+            if self._task is None:
+                wake = asyncio.Event()
+                self._connection = await self._listen(wake, startup=True)
+                self._task = asyncio.create_task(self._watch(wake, self._connection))
+
+    async def _listen(self, wake: asyncio.Event, *, startup: bool = False) -> Any:
         conn = await self._connection_factory()
         try:
-            rows = await conn.fetch("SELECT config_key, config_json FROM system_config")
-        finally:
+            await conn.add_listener("cyberlab_events", lambda *_: wake.set())
+            if startup:
+                await self._reload(conn, startup=True)
+        except BaseException:
             with contextlib.suppress(Exception):
                 await conn.close()
-        self._snapshot = _validate((row[0], row[1]) for row in rows)
+            raise
+        return conn
+
+    async def _reload(self, conn: Any, seq: int | None = None, *, startup: bool = False) -> None:
+        if seq is None:
+            # Read configuration in a fresh statement after the committed watermark.
+            seq = await conn.fetchval("SELECT COALESCE(MAX(seq), 0) FROM events")
+        rows = await conn.fetch("SELECT config_key, config_json FROM system_config")
+        self._snapshot = _validate(((row[0], row[1]) for row in rows), startup=startup)
+        self._cursor = seq
+
+    async def _watch(self, wake: asyncio.Event, conn: Any) -> None:
+        needs_full_reload = False
+        delay = 1
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(wake.wait(), _POLL_SECONDS)
+            wake.clear()
+            try:
+                if conn.is_closed():
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 30)
+                    conn = self._connection = await self._listen(wake)
+                    needs_full_reload = True
+                    delay = 1
+                seq = None
+                if not needs_full_reload:
+                    seq = await conn.fetchval(
+                        "SELECT MAX(seq) FROM events WHERE seq > $1 AND event_type = $2",
+                        self._cursor, "system.config_updated",
+                    )
+                if needs_full_reload or seq is not None:
+                    await self._reload(conn, seq)
+                    needs_full_reload = False
+            except ConfigError as exc:
+                _LOG.warning("配置重载失败: %s", exc)
+            except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, ValueError, RecursionError):
+                _LOG.warning("配置监听或数据库读取失败，将重试")
 
     async def stop(self) -> None:
-        """T04a 无后台任务/长连接；保留生命周期接口供 T04b 扩展。"""
-        return None
+        async with self._lifecycle:
+            if self._task is not None:
+                self._task.cancel()
+                try:
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await self._task
+                finally:
+                    with contextlib.suppress(Exception):
+                        await self._connection.close()
+                    self._task = self._connection = None
 
     def get_int(self, key: str) -> int:
         return self._typed(key, int)
