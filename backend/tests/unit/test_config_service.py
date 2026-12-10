@@ -5,7 +5,9 @@ import importlib.util
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
+import asyncpg
 import pytest
 
 from cyberlab.common.config import (
@@ -138,6 +140,24 @@ async def test_start_fetch_failure_closes_connection() -> None:
     with pytest.raises(RuntimeError, match="fetch failed"):
         await _service(conn).start()
     assert conn.closed
+
+
+@pytest.mark.parametrize("close_error", [None, RuntimeError("close failed")])
+async def test_connect_codec_failure_closes_connection(
+    monkeypatch: pytest.MonkeyPatch, close_error: Exception | None,
+) -> None:
+    codec_error = asyncpg.InterfaceError("codec setup failed")
+    conn = AsyncMock(spec=asyncpg.Connection)
+    conn.set_type_codec.side_effect = codec_error
+    conn.close.side_effect = close_error
+    monkeypatch.setattr(asyncpg, "connect", AsyncMock(return_value=conn))
+
+    with pytest.raises(asyncpg.InterfaceError) as exc_info:
+        await ConfigService().start()
+
+    conn.close.assert_awaited_once_with()
+    conn.fetch.assert_not_awaited()
+    assert exc_info.value is codec_error
 
 
 class FakeConfigService:
