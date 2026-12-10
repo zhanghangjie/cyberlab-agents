@@ -25,6 +25,11 @@ class _Repo:
         return type(self).user
     async def update_password_hash(self, user_id: str, password_hash: str, *, must_change_password: bool | None = None) -> None:
         type(self).updated = {"user_id": user_id, "password_hash": password_hash}
+    async def update_password_hash_if_current(
+        self, user_id: str, expected_hash: str, new_hash: str, *,
+        must_change_password: bool | None = None,
+    ) -> bool:
+        return True
 class _Config:
     min_length = 8
     def get_int(self, key: str) -> int:

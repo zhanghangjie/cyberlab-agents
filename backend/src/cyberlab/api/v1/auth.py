@@ -81,15 +81,20 @@ async def change_password(
     db_user = await repository.get_by_id(user.user_id)
     if db_user is None:
         raise PlatformError(401, "UNAUTHENTICATED", "Authentication required")
-    if db_user.password_hash is None:  # OIDC 用户无本地密码（R-034⑦）
+    verified_hash = db_user.password_hash
+    if verified_hash is None:  # OIDC 用户无本地密码（R-034⑦）
         raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
     enforce_password_change_limit(request, db_user.user_id)
-    if not await verify_password(db_user.password_hash, payload.current_password):
+    if not await verify_password(verified_hash, payload.current_password):
         raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
     min_length = max(8, request.app.state.config_service.get_int("auth.password_min_length"))
     if len(payload.new_password) < min_length:
         raise PlatformError(422, "INVALID_PASSWORD", "New password does not meet policy",
                             details={"field": "new_password"})
-    await repository.update_password_hash(
-        db_user.user_id, await hash_password_async(payload.new_password), must_change_password=False)
+    new_hash = await hash_password_async(payload.new_password)
+    changed = await repository.update_password_hash_if_current(
+        db_user.user_id, verified_hash, new_hash, must_change_password=False,
+    )
+    if not changed:
+        raise PlatformError(401, "INVALID_CREDENTIALS", "Invalid current password")
     return PasswordChangeResponse(changed=True, must_change_password=False)
