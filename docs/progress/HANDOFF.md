@@ -3,6 +3,7 @@
 ## 1. 元信息
 - 日期 2026-12-09｜会话序号：W1 收尾/交接｜执行者：Claude Code｜模型 deepseek-flash[1m]
 - main HEAD 以 `git rev-parse --short HEAD` 为准；W1 收尾基线 `1332c27`（PR #70 已合并），tag `w1-complete` 指向 `9c12105`；当前分支 `main`；工作区 clean
+- W1-T02b 热修复基线 `fb6061c`（PR #77 已合并），annotated tag `w1-hotfix.1` 指向该提交。原 tag `w1-complete` 保留在 `9c12105`。
 - 基线：brief v0.3｜phase2 v1.10（R-034/R-035）｜governance v1.4｜CLAUDE.md 68 行
 - 来源：R-039、R-040、PR #67/#68/#69、文件路径均见各节
 
@@ -12,6 +13,7 @@
 ## 3. 当前位置
 - 波次：W1 已完成并打 tag `w1-complete`（R-039）；**W2 未启动**。
 - 已完成：W1 全部任务与审计/运维（PR #16–#41、#43–#69；见 PROGRESS）。
+- W1-T02b 已完成并合并（#77）；R-043 测试替身范围例外见 #76。W2 仍未启动，等待用户明确“进入 W2”后在新会话做 Preflight。
 - 进行中：无；PR #70 已合并（R-040、W3-SEC-PRE 草案、HANDOFF/PROGRESS 更新）。
 - 下一个动作（唯一）：等待用户明确“进入 W2”；未收到指令前不派构建角色、不改代码、不部署。
 - 分支保留：`builder/w1-t04-config-service` b9efc11（T04b）、`audit/r027-route-parser-full` bf7b250（R-029 备份）、tag `backup/r026-before-rebase`；其余 builder/docs/ops/audit 分支对应 PR 已合并，可删（删除前确认 PR，R-028/R-029）。
@@ -57,6 +59,7 @@
 - `contract_audit.py --mode dev`：exit 0，`SUMMARY total=28 pass=17 fail=0 not_implemented=11`；C-01 NI 80。
 - `--self-test`：exit 0，62 用例 + 汇总行。
 - `pytest backend/tests -q`（临时 PG16，库名 `_test`）：122 passed，覆盖率 97.14%；`git diff --check` exit 0。
+- W1-T02b 门禁（PR #77）：后端 124 passed，覆盖率 97.08%；dev 审计 17 PASS / 0 FAIL / 11 NI，exit 0。代码与安全复审均通过，T06 保持 CONDITIONAL，auth 未部署。
 - 下一个预期 NI→PASS：无（W1 范围）；C-04/C-08 等 W3 生成物；C-01 仍 NI。
 
 ## 8. 成本账本（本会话，按角色/模型）
