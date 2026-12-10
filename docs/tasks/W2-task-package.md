@@ -1,0 +1,92 @@
+# W2 任务包与 R-044 契约裁决包
+
+状态：草案，待用户批准。基线：brief v0.3、phase2 v1.10、governance v1.4、main `adcf128`。W1 标签 `w1-complete=9c12105`、`w1-hotfix.1=fb6061c`，T02b 经 #77 合并。
+
+## 1. 入口、顺序与范围
+
+- 串行：**T04b → T03 → admin/users → classes → CSV → weights/quotas**。通用 GET/PUT `/admin/system-config` 作为末尾独立待批阶段。
+- W2 入口须同时满足任务包和 R-044 的文档 PR 已合并、T04b Preflight 已获用户批准。文档批准且合并后才派 builder 做只读 Preflight；Execute 另待明确授权。
+- T04b 先于任何 W2 admin 配置 PUT 与 `system.config_updated` 发射任务。通用配置阶段还依赖 T03 与键级规范固化。
+- T03 在业务事务内先写 `events`，提交后再通知。回滚无通知；通知用于唤醒，数据来自数据库。[phase2 §5.4](../phase2-architecture.md#54-eventbus--sse)
+- R-039 冻结 W0/W1，后续仅追加，既有契约、表、路由、测试和安全语义禁止删除或改写。涉及变更须停止、裁决并升版。
+- 保留 T06 `CONDITIONAL` 和 auth 未部署状态。W3 安全项与 W4 backlog 在 W2 范围外。
+
+## 2. 允许文件、估算与停点
+
+`S` = `backend/src/cyberlab`，`T` = `backend/tests`。各行仅允许所列候选文件，数字为该阶段预计 diff 行数，按新增加删除累计。Preflight 核定文件和估算。
+
+| 阶段 | 允许文件与逐文件估算 | 估算 / 上限 / 80% 停点 |
+|---|---|---:|
+| T04b A：GAP-T04c-02，codec 设置失败关闭连接并抛出，修正 `start()` 文档 | `S/common/config/__init__.py` 40，`T/unit/test_config_service.py` 30 | 70 / 100 / 80 |
+| T04b B：独立 LISTEN、1s 轮询、重连全量加载、保留上次有效快照、停止清理 | `S/common/config/__init__.py` 84，`T/unit/test_config_service.py` 26，`T/integration/test_config_listen.py` 65 | 175 / 250 / 200 |
+| T03 A：49 个事件类型、store、bus | `S/events/types.py` 55，`S/events/store.py` 45，`S/events/bus.py` 30，`T/unit/test_event_types.py` 28，`T/integration/test_event_store_bus.py` 58 | 216 / 275 / 220 |
+| T03 B：`/events/stream`，沿用 session/class scope、可见性与断线重放 | `S/realtime/sse.py` 75，`S/api/v1/events.py` 32，`S/main_api.py` 6，`T/integration/test_events_sse.py` 59 | 172 / 225 / 180 |
+| admin/users：列表、创建、修改、一次性凭据及审计 | `S/api/v1/admin_users.py` 75，`S/api/schemas/admin_users.py` 35，`S/common/db/repositories/users.py` 60，`S/main_api.py` 8，`T/integration/test_admin_users.py` 65 | 243 / 320 / 256 |
+| classes：班级与成员管理 | `S/api/v1/classes.py` 80，`S/api/schemas/classes.py` 50，`S/common/db/repositories/classes.py` 40，`S/main_api.py` 8，`T/integration/test_classes.py` 72 | 250 / 325 / 260 |
+| CSV：班级成员导入和逐行结果 | `S/api/v1/classes.py` 25，`S/domain/classes/csv_import.py` 90，`S/api/schemas/classes.py` 24，`T/integration/test_class_csv_import.py` 70 | 209 / 275 / 220 |
+| weights：班级及全局四维权重 | `S/api/v1/classes.py` 24，`S/api/v1/admin_weights.py` 25，`S/common/db/repositories/weight_configs.py` 45，`S/api/schemas/weights.py` 25，`T/integration/test_weights.py` 60 | 179 / 230 / 184 |
+| quotas：管理员配额读取与更新 | `S/api/v1/admin_quotas.py` 32，`S/domain/quotas/service.py` 55，`S/api/schemas/quotas.py` 28，`S/main_api.py` 8，`T/integration/test_admin_quotas.py` 70 | 193 / 250 / 200 |
+| 通用配置 GET/PUT（待批） | `S/api/v1/admin_system_config.py` 45，`S/common/config/admin.py` 52，`S/common/db/repositories/system_config.py` 26，`S/main_api.py` 20，`T/integration/test_admin_system_config.py` 60 | 203 / 265 / 212 |
+
+- T04b 任务合计 **245 / 350 / 280**，沿用 R-024 与 W1 任务包；禁止 `main_api.py`、admin 路由及配置写入或发射。T03 任务合计 **388 / 500 / 400**，用户已批准总上限由历史 400 调至 500；P0-1 契约固化后须重估；禁止修改 ConfigService 或接入配置事件发射端。
+- 通用禁止路径适用于每个业务任务：允许清单外路径、`docs/`、`scripts/`、`.github/`、`.claude/`、`.codex/`、`docker/`、`config/`、迁移、依赖清单、现有 auth 和限流实现、现有测试期望。允许的 `main_api.py` 差分仅追加路由挂载。
+- `classes` 限班级及成员管理，CSV 限成员导入，T03 B 限现有两种 scope 的 SSE。作业、教师看板、成绩导出、事件历史查询需要另定任务范围。
+- R-028：每阶段单独授权；每完成一个文件执行 `git diff --stat`，计入新增文件；达到阶段或任务任一 80% 停点立即停下报告。主会话核验后再放行下一阶段，估算超限先拆。
+- 验收须运行任务测试、完整后端门禁和 dev 审计，记录真实退出码和逐项审计差分。T04b 预期 C-19/C-24 保持 PASS。按治理要求独立审查；既有 PASS 不下降，NI→PASS 与批准预期一致。
+
+## 3. 拟增测试名
+
+| 阶段 | 测试 |
+|---|---|
+| T04b A | `test_connect_codec_failure_closes_connection` |
+| T04b B | `test_listen_reload`、`test_polling_fallback`、`test_stop_cancels_listener`、`test_reconnect_reloads`、`test_reload_invalid_keeps_last_good` |
+| T03 A | `test_49_event_types`、`test_payload_no_flag_hidden`、`test_store_then_notify_after_commit`、`test_rollback_emits_no_notification` |
+| T03 B | `test_sse_replays_visible_events_after_cursor`、`test_sse_rejects_cross_class_scope` |
+| admin/users | `test_admin_create_user_returns_initial_password_once`、`test_admin_create_invalid_username_returns_400`、`test_admin_create_duplicate_username_returns_409`、`test_non_admin_cannot_manage_users`、`test_admin_user_change_is_audited` |
+| classes | `test_class_members_scoped_to_teacher`、`test_class_member_add_and_remove`、`test_cross_class_member_write_forbidden` |
+| CSV | `test_csv_utf8_bom`、`test_csv_preserves_leading_zero`、`test_csv_boundary_blank_rows_fail`、`test_csv_rejects_scientific_notation`、`test_csv_existing_member_is_skipped` |
+| weights | `test_class_weight_precedes_global`、`test_weight_sum_invalid`、`test_future_weight_activation` |
+| quotas | `test_admin_quota_round_trip`、`test_invalid_quota_update_leaves_config_unchanged`、`test_non_admin_cannot_update_quotas` |
+| 通用配置（待批） | `test_invalid_config_value_leaves_no_row_change_or_event`、`test_config_update_stores_event_before_notification`、`test_config_update_reloads_listener` |
+
+## 4. P0 裁决包
+
+### P0-1 事件游标（阻塞 T04b/T03 相关 Execute）
+
+**逐字证据。** phase2 §2.2 L464 为“`seq BIGSERIAL NOT NULL UNIQUE`”；§3.7 L1752 为“按 `seq > last` 升序重放”，L1753 允许回滚空洞；§5.4 L2403 写明“业务事务内写 `events` → 提交后 `pg_notify('cyberlab_events', seq)`”。§2.6 L946 允许三个角色写事件。R-024 Q6 采用 seq 高水位，热加载细则仍待固化。
+
+**可观察后果。** 事务 A 先拿低 seq，事务 B 后拿高 seq 却先提交；读者推进至高 seq 时，A 还不可见。A 提交后，旧谓词无法再选中 A。同一问题可发生在 SSE 重放与 T04b 配置变更监听，包括通知遗漏后轮询。单靠回滚空洞、客户端去重或等固定时间无法确定低位是否还会提交。
+
+| 影响维度 | A：写入端保证提交顺序 | B：重放契约恢复迟提交事件 |
+|---|---|---|
+| 数据结构与保证 | 保留 `events/seq` 和现有索引。所有写入者在分配 seq 前取得同一事务级锁，持有至提交或回滚。须覆盖 API、worker、sandbox manager 及迁移或混跑期间的写入路径。 | 保留不可变 `events/seq`。候选为新增持久发布映射，独立递增 `delivery_offset`，`event_id` 唯一。发布器串行分配并提交 offset，依靠唯一映射幂等恢复。 |
+| 查询与恢复 | 继续使用 `seq > cursor`。允许回滚空洞；提交后通知即使乱序或丢失，也只影响唤醒，轮询按序查库。T04b 继续复用 seq 高水位。 | 发布器扫描已提交且未映射的事件，不能只按旧 seq 高水位前移。迟提交事件获得更晚的 offset。SSE 以 offset 索引续读，T04b 消费同一持久高水位；回滚无可发布行，重启后继续补齐。 |
+| 性能与运维 | 全局写入串行，会增加长事务下的等待、尾延迟和锁顺序风险。读侧结构成本小，需验证写入吞吐与部署过渡。 | 保留业务事务并行。增加发布延迟、查询、索引、存储和运维依赖；评估待发布积压、重启追平和迁移成本。有限回看窗口无法覆盖任意迟提交。 |
+| 兼容性 | 保留整数 `Last-Event-ID` 的 seq 含义；仍需明确所有写入者的约束与切换方式。 | 既有整数 seq 无法直接当作 offset；须裁决版本化游标或迁移/重同步策略。外部事件身份和已有 seq 保留，追加新结构及语义须另行审批、估算。 |
+
+**用户选择 A 或 B，当前均未定案。** 待改 phase2 §2.2/§2.5/§2.6、§3.7、§5.4、§5.13，使所选保证与 R-024 Q1/Q2/Q4/Q5/Q6 一起固化；B 另固化游标兼容和过渡。验收候选覆盖反序提交条件、回滚空洞、通知遗漏/乱序、重启与断线续读、权限过滤。若选 A，验证并发写者无法形成反序；若选 B，验证迟提交行仍可重放。任何新迁移或写路径变更均另做文件授权与估算。
+
+### P0-2 至 P0-6 后续写接口裁决
+
+| 编号 | 逐字证据与缺口 | 供用户裁决的选项与影响 | 待固化文档 |
+|---|---|---|---|
+| P0-2 · 41 键 | R-024 Q5：“取值范围属 W2 PUT 校验”；phase2 L2734：“422 `INVALID_CONFIG_VALUE`，不落库”。种子与 effect_scope 不能确定完整类型、范围、枚举及嵌套约束。 | 批准完整 41 键表后放行通用 PUT，或延期通用 PUT。须逐键确认 JSON 类型、范围/边界、键内与跨键约束和 422 判定，保留现有种子与生效语义。 | phase2 §2.3.2、§3.3、§5.13 |
+| P0-3 · 用户管理审计 | phase1 US-017 L56：“Then 生效并审计”；phase2 §3.8 现有类型及 payload 无用户管理专用载体。 | 追加 EventBus 审计事件，统一重放与权限过滤但需新类型；或经批准使用独立持久审计载体，增加查询与治理契约。两案均须明确创建/禁用/改角色覆盖、访问者、事务边界及敏感信息排除。 | phase2 §3.3、§3.8、§5.4，独立载体涉及 §2 |
+| P0-4 · 权重选版 | phase2 L376：“解析顺序仅 class > global”；L371–373 每作用域最多一条 active，L1557 有 `effective_from: string \| null`。未来生效前后的选择规则未定。 | 由读取时点解析生效版本，需定义候选、优先级与并发；或由受控切换维护当前 active，需定义切换时机、重试、原子性与延迟。两案均须明确空值及历史快照语义。 | phase2 §2.2、§3.3–§3.5、§5.9 |
+| P0-5 · quotas | phase2 L1404：“`QuotaConfig` → `QuotaConfig`”，列 409/422；未规定跨键一致性或 409 触发。 | 明确整批原子写入及并发冲突返回 409，或明确契约允许的其他冲突处理。须裁决版本/冲突条件、回滚与通知粒度，以及和通用配置并发时的行为。 | phase2 §3.3、§5.4、§5.13 |
+| P0-6 · 通用配置阶段 | phase2 L1405–1406 已登记 GET/PUT；R-026 要求 T04b 在 admin PUT 与事件发射之前。路由存在无法决定波次。 | 批准在 W2 末尾单列（依赖 T04b、T03 与 P0-2），或整体延期。前者纳入上表估算，后者维持本波窄范围。 | 任务包、R-044；接口语义仍由 phase2 固化 |
+
+用户已批准 T03 上限 400→500，方案裁决见 R-044 追加记录。涉及契约的选项由 architect 升版 phase2 后才可实现，T04b/T03 的相关 Execute 仍待授权。
+
+## 5. 只读核查记录与 T04b 待办
+
+| 注册角色与运行标识 | 实际任务与结果 |
+|---|---|
+| `architect` · `/root/r044_architect` | 只读比较事件游标 A/B，核对后续写接口与所需升版章节，两案均待裁决。注入「防幻觉校验（强制）」与仓库角色定义第 45 行一致。 |
+| `contract-consultant` · `/root/r044_contract` | 只读独立核对反序提交、现行读写保障及后续缺口，确认属契约与排期决策。注入「你只找证据，不产生决策」与仓库角色定义第 25 行一致。 |
+
+两角色均实际完成核对。现有产品目标明确，本轮未触发 `requirements-analyst` 调用。
+
+文档批准并合并后，实际启动注册的 `builder` 做只读 T04b Preflight。交付 ≤40 行，包含任务理解、证据、疑问、自查结果、逐文件估算、阶段与任务预算及停点。记录运行标识并交用户批准，Execute 单独授权。
+
+本 PR 预算为本文件约 110 行、决策日志 R-044 +1、PROGRESS +1，合计约 112，上限 150，80% 停点 120。草案和裁决包同存本文件。只允许这三个 docs 文件，保持 Draft，等待用户批准。
