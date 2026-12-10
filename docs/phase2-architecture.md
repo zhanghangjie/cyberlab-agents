@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.10 · 2026-12-09 · 状态：契约固化版**（R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.11 · 2026-12-10 · 状态：契约固化版**（R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.10 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.11 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.10 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.11 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -94,6 +94,11 @@
 - F12：IP 只读 `X-Real-IP`；去 `%zone`、IPv4-mapped 归一、`str(ipaddress.ip_address(...))` 规范串；非法/缺失归 `unknown` 单桶。
 - F4/F13：Nginx `X-Real-IP` 与 API 不对外发布仍为部署 gate，不写成代码已关闭，T06 维持 CONDITIONAL；成功登录计数造成的 NAT 互锁登记残余风险，本轮不改口径。
 - 同步 §3.1 限流行与 §5.18 `PHASE2_VERSION`；41 键表、§5.13 与 `rate_limit.*` 值不变（新增值为模块常量，非配置键）。
+
+### 0.11 v1.11 变更摘要（R-024 / R-044 P0-1）
+
+- §5.13 固化 `ConfigService` 接口、监听、快照校验和游标推进，承接 R-026/R-027。
+- §2.5、§2.6、§3.7、§5.4 固化事件写入顺序、全量切换和分阶段验收。
 
 ---
 
@@ -858,6 +863,7 @@ INSERT INTO system_config (config_key, config_json) VALUES ('rate_limit.code_per
 ### 2.5 事务与并发约定
 
 - 会话/沙箱/任务状态变更与对应 `events` 插入同事务；提交后 `pg_notify('cyberlab_events', seq)`。
+- **事件写入顺序（R-044 P0-1）**：所有 `events` 写入路径须在首次取号或插入前取得同一事务级锁，持有至提交或回滚。禁止提前取号或绕过该锁。保留 §2.2 的事件表和 `BIGSERIAL` 序列。
 - 创建 session 事务内校验（遗漏-02）：`student ∈ class_members(active)`；`assignment.class_id = class_id`；`assignment.scenario_id = scenario_id`；作业 `status='active'` 且在 `[start_at,due_at]` 窗口；已消耗尝试 < `max_attempts`；活动会话数 < `session.max_active_per_student`；否则 403/409/422/429 且不建行。
 - `attempt_no` 事务内 `SELECT COALESCE(max(attempt_no),0)+1 ... FOR UPDATE` 分配；唯一索引冲突返回 409 `ATTEMPT_CONFLICT`，前端重新查询，不自增。
 - 活动会话判定（C-15 最小定义）：`status IN ('provisioning','active','completing')` 计入；按学生加 advisory lock 计数，防并发双击超限。
@@ -945,6 +951,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 3. 矩阵 25×4=100 格：58 格授权、**42 个 `-` 格必须逐格显式 `REVOKE ALL ON TABLE <table> FROM <role>`**（58 授 + 42 撤）；C-18 不解析 REVOKE 语句，42 格的负向验证由 W1-T07 的 `test_matrix_permissions_against_information_schema` 与 `test_negative_denied_operations` 覆盖。
 4. 序列：`events.seq BIGSERIAL`（§2.2 第 10 张表；`0001_create_tables.py` 同）自动生成序列 `events_seq_seq`；对 `events` 有 INSERT 权限的 `cyberlab_api`、`cyberlab_worker`、`cyberlab_sandbox_manager` 三个角色分别授予 `GRANT USAGE, SELECT ON SEQUENCE events_seq_seq TO <role>`；migrate 为 owner。
 5. C-18 在 W1-A02 完成前只能表述“仅证明无多授权”（矩阵外写权限、无权限表被授予、未知角色会 FAIL），不证明“少授权”完整；R-014 条件③的“少授权”检测由 W1-A02 补齐（须带“缺一条 GRANT 即 FAIL”的负向夹具），完成前不得宣称权限矩阵完整。
+6. **事件写入者切换（R-044 P0-1）**：盘点 API、worker、sandbox manager，以及实际写事件的迁移、脚本和运维入口。切换前停用不受 §2.5 约束的旧写入路径并排空在途事务，或证明等效约束已覆盖全部路径。禁止与不受约束的写入者混跑，沿用本节权限矩阵。
 
 ### 2.7 场景规格 `spec_json` JSON Schema（A-01）
 
@@ -1750,6 +1757,7 @@ retry: 3000
 - `scope_type=session`：学生仅本人会话；教师仅本班；管理员任意。`scope_type=class` 仅教师/管理员且需班级归属。
 - 无 `Last-Event-ID`：只推连接建立后的新事件；`GET /events` 查历史。
 - 合法整数 `Last-Event-ID`：按 `seq > last` 升序重放同 scope 内当前主体可见事件，批 500，追平转实时；客户端按 `seq` 去重。
+- 整数 `Last-Event-ID` 继续表示 `events.seq`。游标安全依赖 §2.5 的写入顺序和 §2.6 的切换约束。
 - 非数字：400 `INVALID_LAST_EVENT_ID`；`seq` 允许空洞（事务回滚），不得假设连续。
 - 每 15s `: ping`；连接最长 30 分钟；客户端携带最后 `seq` 重连。
 - 可见性查询层过滤；学生仅 `visibility=student`；教师 `student|teacher`；管理员全部。
@@ -2405,6 +2413,15 @@ sequenceDiagram
 - 事件不可变；`seq` 全局递增；事务回滚产生空洞，客户端按 `seq` 去重。
 - 可见性查询层过滤；payload 禁 flag/hidden/原文；事件是审计与报告证据源，报告只引用 `evt_` ID。
 - 版本兼容见 §3.7/§3.8。
+- 写入采用 §2.5 的事务锁。业务变更与对应事件同事务落库，提交后通知，回滚不通知。通知只用于唤醒，数据库查询与轮询负责补读，包括通知乱序或遗漏的情况。
+
+**分阶段验收（R-024 / R-044 P0-1）**
+
+| 阶段 | 验收范围 |
+|---|---|
+| T04b | 临时数据库夹具验证 §5.13 消费者。覆盖两类重载失败均保留原游标和有效快照、恢复后推进、候选水位前后并发提交及通知遗漏后轮询补读。验证整数 `1` 通过、`1.0`、`1.5` 和 `bool` 被拒绝。 |
+| T03 | 覆盖全部事件写入者。用独立连接阻塞低 `seq` 写入者的事务提交，确认第二个写入者在锁释放前无法取号并提交，并验证释放后顺序可读。覆盖回滚空洞和无回滚通知、通知遗漏和乱序后的补读、旧游标续读和可见性过滤，记录各写入角色覆盖情况及锁等待对吞吐和尾延迟的影响。 |
+| 通用配置阶段 | 验证实际管理员 PUT 写库、事件提交和 `ConfigService` 热加载的完整链路。 |
 
 ### 5.5 Dispatcher 任务调度（D-06：默认实现方案）
 
@@ -2736,6 +2753,19 @@ K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）
 - 镜像/网络不是 `system_config` 键：镜像由 `scenarios.image_ref` 固定 digest（Q-10），网络名由 `sandbox_id` 派生（A-05）。
 - `llm.tier_map` 只存 tier 别名（flash/flash/pro），provider model ID 与 base_url 由 `config_data` 解析；tier 映射与限流阈值均按请求级即时生效。
 
+#### ConfigService 接口与监听（R-024 Q1/Q2/Q4/Q5/Q6，承接 R-026/R-027）
+
+- API lifespan 支持注入 `ConfigService`。启动时 `await start()` 成功后登记到 `app.state.config_service`，关闭时 `await stop()`。生产启动必须加载配置。
+- `CONFIG_SPEC` 的 41 键及期望类型从 §2.3.2 对应的 `0002` 种子派生。测试从 `0002` 种子模块读取并断言键集合完全一致、每个值符合对应类型约束。启动时缺键、类型不符或出现额外键均抛 `ConfigError` 并中止启动。启动校验错误只列键名及适用的期望类型。
+- 运行时缺键或类型不符保留上一份有效快照。额外键忽略。运行期校验日志只记键名。整份快照校验成功后原子替换，`effect_scope` 由消费方按上表执行。
+- `get_int`、`get_float`、`get_bool`、`get_str`、`get_json` 同步读取内存快照。`get_json` 返回深拷贝，`snapshot() -> Mapping[str, Any]` 返回只读隔离副本。未知键与类型不符分别抛内部 `ConfigKeyError` 和 `ConfigTypeError`。
+- `get_int` 仅接受 `int` 并排除 `bool`，拒绝所有 `float`，包括 `1.0` 和 `1.5`。整数键的启动和热加载校验采用同一判定。`get_float` 接受 `int` 和 `float`，排除 `bool`。
+- `LISTEN` 使用独立 `asyncpg` 连接，不占请求连接池。启动及退避重连时先确认 `LISTEN` 生效，再读取最大已提交 `seq` 作为候选水位，然后开启新快照全量加载。
+- 加载成功后安装快照，并将游标推进到候选水位。水位之后的事件由增量查询补读。
+- 通知或 1 秒轮询触发查询 `seq > cursor` 且类型为 `system.config_updated` 的事件。命中后全量重载，成功后仅推进至本轮查询确认的最大匹配 `seq`。
+- 数据库读取失败或快照校验失败时，保留原游标和上一份有效快照，按通知或轮询重试。重连后的全量重载失败时，即使没有新事件，后续轮询仍继续尝试全量重载。
+- `stop()` 取消后台任务并关闭连接。连接编解码器初始化失败时关闭连接后重新抛出异常。验收分工见 §5.4。
+
 ### 5.14 账号创建与 CSV 导入（B-07/C-10）
 
 - v1 关闭自助注册。账号来源：管理员创建；教师在本班 CSV 批量导入自动建号。所有新建用户名必须满足 §5.19（R-021：纯数字字符串 1–15 位）。
@@ -2829,7 +2859,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.10"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.11"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -3065,4 +3095,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.10（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10））。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.11（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
