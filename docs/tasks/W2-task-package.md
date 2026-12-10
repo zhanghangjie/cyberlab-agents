@@ -28,7 +28,7 @@
 | quotas：管理员配额读取与更新 | `S/api/v1/admin_quotas.py` 32，`S/domain/quotas/service.py` 55，`S/api/schemas/quotas.py` 28，`S/main_api.py` 8，`T/integration/test_admin_quotas.py` 70 | 193 / 250 / 200 |
 | 通用配置 GET/PUT（待批） | `S/api/v1/admin_system_config.py` 45，`S/common/config/admin.py` 52，`S/common/db/repositories/system_config.py` 26，`S/main_api.py` 20，`T/integration/test_admin_system_config.py` 60 | 203 / 265 / 212 |
 
-- T04b 任务合计 **245 / 350 / 280**，沿用 R-024 与 W1 任务包；禁止 `main_api.py`、admin 路由及配置写入或发射。T03 任务合计 **388 / 500 / 400**，总上限由历史 400 调至 500 是**拟议、待用户批准**；禁止修改 ConfigService 或接入配置事件发射端。
+- T04b 任务合计 **245 / 350 / 280**，沿用 R-024 与 W1 任务包；禁止 `main_api.py`、admin 路由及配置写入或发射。T03 任务合计 **388 / 500 / 400**，用户已批准总上限由历史 400 调至 500；P0-1 契约固化后须重估；禁止修改 ConfigService 或接入配置事件发射端。
 - 通用禁止路径适用于每个业务任务：允许清单外路径、`docs/`、`scripts/`、`.github/`、`.claude/`、`.codex/`、`docker/`、`config/`、迁移、依赖清单、现有 auth 和限流实现、现有测试期望。允许的 `main_api.py` 差分仅追加路由挂载。
 - `classes` 限班级及成员管理，CSV 限成员导入，T03 B 限现有两种 scope 的 SSE。作业、教师看板、成绩导出、事件历史查询需要另定任务范围。
 - R-028：每阶段单独授权；每完成一个文件执行 `git diff --stat`，计入新增文件；达到阶段或任务任一 80% 停点立即停下报告。主会话核验后再放行下一阶段，估算超限先拆。
@@ -76,7 +76,7 @@
 | P0-5 · quotas | phase2 L1404：“`QuotaConfig` → `QuotaConfig`”，列 409/422；未规定跨键一致性或 409 触发。 | 明确整批原子写入及并发冲突返回 409，或明确契约允许的其他冲突处理。须裁决版本/冲突条件、回滚与通知粒度，以及和通用配置并发时的行为。 | phase2 §3.3、§5.4、§5.13 |
 | P0-6 · 通用配置阶段 | phase2 L1405–1406 已登记 GET/PUT；R-026 要求 T04b 在 admin PUT 与事件发射之前。路由存在无法决定波次。 | 批准在 W2 末尾单列（依赖 T04b、T03 与 P0-2），或整体延期。前者纳入上表估算，后者维持本波窄范围。 | 任务包、R-044；接口语义仍由 phase2 固化 |
 
-待用户一并批准 T03 上限 400→500。R-044 记录裁决；涉及契约的选项由 architect 升版 phase2 后才可实现。裁决包当前批准范围为零，T04b/T03 的相关 Execute 保持阻塞。
+用户已批准 T03 上限 400→500，方案裁决见 R-044 追加记录。涉及契约的选项由 architect 升版 phase2 后才可实现，T04b/T03 的相关 Execute 仍待授权。
 
 ## 5. 只读核查记录与 T04b 待办
 
