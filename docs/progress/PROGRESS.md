@@ -31,6 +31,7 @@
 | W1-OPS-W1-01 | done（PR #67 已合并） | 9e87645（squash；分支 bb080c0） | 313 行；smoke exit 0（roles/migrate 0、/healthz 200、直连 8000 拒绝、401×5→429、api ip≠unknown、web 无 ticket）；audit 17/0/11；code/security 两轮复审 APPROVE | **F4 条件关闭**（仅本 compose 拓扑；api 端口/代理变更需重测）；T06 仍 CONDITIONAL；残余 error_log crit、digest 未钉、w3 worker 接线 |
 | W1 收尾 | done（R-039） | tag `w1-complete` | 最终门禁：pytest 122 passed/97.14%；audit self-test 62 用例 exit 0；dev 17/0/11；git diff --check 0 | 冻结规则与残余见 R-039/HANDOFF；T06 CONDITIONAL、auth 不部署、未进 W2 |
 | 会话收尾 | done（R-040） | docs/session-closeout（删除 `6a5e9eb`） | dev 17/0/11；pytest 122/97.14%；self-test 62 用例 exit 0；diff-check 0 | W3-SEC-PRE 草案待批准；删除根目录过期 Demo 架构/API 草案；分支清理清单见收尾汇报；未进 W2 |
+| W1-T02b | 完成（R-043） | `fb6061c`（#77） | 124 passed / 97.08%；审计 17/0/11 | `w1-hotfix.1`；#76 记录例外；`w1-complete` 保留；W2 未启动 |
 | W1 底座 | T04a/T04c/A03a/T00a/OPS-W1-02/A03b/T01 已合并；T04b 推迟 W2 | - | T01a 615/49；T01b 615/67；A03b 256；audit 17/0/11 | **ConfigService 无热加载，W1 配置变更需重启**；T06 前 auth 不生产；C-18 仅无多授权 |
 | 流程-3 | done（2026-12-05 用户回报通过） | - | - | 无 |
 | R-002 复核 | done（用户复核通过） | - | - | CI Actions SHA 出处已确认；R-007 负向验证已完成（见 T-005） |
