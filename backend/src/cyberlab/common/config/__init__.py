@@ -103,11 +103,17 @@ class ConfigService:
 
     async def _connect(self) -> Any:
         conn = await asyncpg.connect(_asyncpg_dsn(self._dsn))
-        await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+        try:
+            await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+        except BaseException:
+            # 编解码器初始化失败或被取消时，连接仍由此处清理。
+            with contextlib.suppress(Exception):
+                await conn.close()
+            raise
         return conn
 
     async def start(self) -> None:
-        """打开独立连接全量加载并校验；校验失败抛 ConfigError 且不替换旧快照，异常路径仍关闭连接。"""
+        """以独立连接全量读取配置，关闭连接后校验；校验失败抛 ConfigError 并保留旧快照。"""
         conn = await self._connection_factory()
         try:
             rows = await conn.fetch("SELECT config_key, config_json FROM system_config")
