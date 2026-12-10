@@ -12,6 +12,7 @@
 - `backend/src/cyberlab/common/db/repositories/users.py`
 - `backend/tests/integration/test_change_password_api.py`
 - `backend/tests/integration/test_repositories_pg.py`（仅在仓储负向测试放在此处时改动）
+- `backend/tests/unit/test_change_password.py`（R-043 一次性例外，仅为 `_Repo` 追加返回 `True` 的 `update_password_hash_if_current`，保留原有断言）
 
 禁止修改迁移、表结构、phase2、审计脚本或期望、其他业务模块、JWT/pwd claim 和错误码。遵守 R-039 的 W0/W1 冻结规则，保留原仓储方法及既有测试语义。
 
