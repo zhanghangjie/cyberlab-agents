@@ -1,0 +1,102 @@
+import asyncio
+from contextlib import AsyncExitStack
+from time import perf_counter
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from cyberlab.db.models.events import Event
+from cyberlab.events.store import append_event
+
+_SEQUENCES = text("SELECT seq FROM events ORDER BY seq")
+
+
+@pytest.fixture
+async def role_sessions(migrated_database):
+    async with AsyncExitStack() as stack:
+        sessions = {}
+        for name in ("api", "worker", "sandbox_manager", "reader"):
+            role = "api" if name == "reader" else name
+            engine = create_async_engine(migrated_database.role_urls[f"cyberlab_{role}"])
+            stack.push_async_callback(engine.dispose)
+            sessions[name] = await stack.enter_async_context(AsyncSession(engine))
+        yield sessions
+
+
+def _event(event_id):
+    return Event(
+        event_id=f"evt_{event_id}", event_type="system.config_updated",
+        aggregate_type="system", aggregate_id="elo.k_factor", visibility="admin",
+        payload_json=dict(config_key="elo.k_factor", effect_scope="immediate", updated_by="usr_fixture"),
+    )
+
+
+@pytest.mark.parametrize("first, second", [("api", "worker"), ("worker", "sandbox_manager"), ("sandbox_manager", "api")])
+async def test_lock_precedes_sequence_allocation(role_sessions, first, second, record_property):
+    holder, waiter, reader = (role_sessions[role] for role in (first, second, "reader"))
+    await holder.begin()
+    await waiter.begin()
+    holder_pid = await holder.scalar(text("SELECT pg_backend_pid()"))
+    waiter_pid = await waiter.scalar(text("SELECT pg_backend_pid()"))
+    baseline = perf_counter()
+    low = await append_event(holder, _event("low"))
+    record_property("uncontended_append_ms", (perf_counter() - baseline) * 1000)
+
+    async def append_and_commit():
+        high = await append_event(waiter, _event("high"))
+        await waiter.commit()
+        return high
+
+    start = perf_counter()
+    async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        pending = group.create_task(append_and_commit())
+        blocking = text("SELECT :holder = ANY(pg_blocking_pids(:waiter))")
+        while not await reader.scalar(blocking, {"holder": holder_pid, "waiter": waiter_pid}):
+            await asyncio.sleep(0.01)
+        assert not pending.done()
+        assert await reader.scalar(text("SELECT last_value FROM events_seq_seq")) == low
+        assert (await reader.scalars(_SEQUENCES)).all() == []
+        await holder.commit()
+        record_property(f"{first}_blocks_{second}_ms", (perf_counter() - start) * 1000)
+
+    high = pending.result()
+    record_property("contended_append_and_commit_ms", (perf_counter() - start) * 1000)
+    assert high > low and (await reader.scalars(_SEQUENCES)).all() == [low, high]
+    if second != "api":
+        for sql in ("SELECT seq FROM events", "UPDATE events SET seq = 1 WHERE FALSE", "DELETE FROM events WHERE FALSE"):
+            with pytest.raises(DBAPIError) as rejected:
+                async with waiter.begin():
+                    await waiter.execute(text(sql))
+            assert rejected.value.orig.sqlstate == "42501"
+
+
+@pytest.mark.parametrize("commit", [True, False])
+async def test_business_and_event_commit_or_rollback_together(role_sessions, commit):
+    writer, reader = role_sessions["api"], role_sessions["reader"]
+    read = text("SELECT config_json FROM system_config WHERE config_key = 'elo.k_factor'")
+    async with writer.begin() as tx:
+        await writer.execute(text("UPDATE system_config SET config_json = '40' WHERE config_key = 'elo.k_factor'"))
+        seq = await append_event(writer, _event("atomic"))
+        assert await reader.scalar(read) == 32
+        assert (await reader.scalars(_SEQUENCES)).all() == []
+        if not commit:
+            await tx.rollback()
+    assert await reader.scalar(read) == (40 if commit else 32)
+    assert (await reader.scalars(_SEQUENCES)).all() == ([seq] if commit else [])
+    if not commit:
+        async with writer.begin():
+            assert await append_event(writer, _event("after_gap")) == seq + 1
+
+
+async def test_append_rejects_missing_transaction_and_unsafe_payload(role_sessions):
+    writer = role_sessions["api"]
+    event = _event("guard")
+    with pytest.raises(ValueError, match="active transaction"):
+        await append_event(writer, event)
+    event.payload_json["updated_by"] = "fla" "g{fixture}"
+    async with writer.begin():
+        with pytest.raises(ValueError, match="Sensitive event payload"):
+            await append_event(writer, event)
+        assert await writer.scalar(text("SELECT is_called FROM events_seq_seq")) is False
