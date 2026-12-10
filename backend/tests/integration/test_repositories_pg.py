@@ -77,6 +77,28 @@ async def test_users_crud_no_implicit_commit(api_session_factory) -> None:
         assert persisted.must_change_password is False
 
 
+async def test_conditional_password_update_rejects_stale_hash(api_session_factory) -> None:
+    user = _user("usr_t02b_stale", "0000000020")
+    stale_hash = user.password_hash
+    assert stale_hash is not None
+    async with api_session_factory() as session:
+        repo = UsersRepository(session)
+        await repo.add(user)
+        assert await repo.update_password_hash_if_current(user.user_id, stale_hash, "current-hash")
+        await session.commit()
+    async with api_session_factory() as session:
+        repo = UsersRepository(session)
+        assert await repo.update_password_hash_if_current(
+            user.user_id, stale_hash, "rejected-hash", must_change_password=False,
+        ) is False
+        await session.commit()
+    async with api_session_factory() as session:
+        persisted = await UsersRepository(session).get_by_id(user.user_id)
+        assert persisted is not None
+        assert persisted.password_hash == "current-hash"
+        assert persisted.must_change_password is True
+
+
 async def test_system_config_read(api_session_factory) -> None:
     async with api_session_factory() as session:
         repo = SystemConfigRepository(session)

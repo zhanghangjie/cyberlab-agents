@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +37,11 @@ class UsersRepositoryProtocol(Protocol):
         *,
         must_change_password: bool | None = None,
     ) -> User | None: ...
+
+    async def update_password_hash_if_current(
+        self, user_id: str, expected_hash: str, new_hash: str, *,
+        must_change_password: bool | None = None,
+    ) -> bool: ...
 
 
 def _constraint_name(error: IntegrityError) -> str | None:
@@ -97,3 +102,20 @@ class UsersRepository:
             user.must_change_password = must_change_password
         await self._session.flush()
         return user
+
+    async def update_password_hash_if_current(
+        self, user_id: str, expected_hash: str, new_hash: str, *,
+        must_change_password: bool | None = None,
+    ) -> bool:
+        """仅在已验证的哈希仍有效时更新，提交由调用方负责。"""
+        values: dict[str, str | bool] = {"password_hash": new_hash}
+        if must_change_password is not None:
+            values["must_change_password"] = must_change_password
+        statement = (
+            update(User)
+            .where(User.user_id == user_id, User.password_hash == expected_hash)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self._session.execute(statement)
+        return result.rowcount == 1

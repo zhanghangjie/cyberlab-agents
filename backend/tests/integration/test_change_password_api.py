@@ -1,5 +1,6 @@
 """change-password 集成测试（W1-T02/R-034；临时库 + cyberlab_api 真实角色）。"""
 from __future__ import annotations
+import asyncio
 import time
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import pytest
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from cyberlab.api import deps
+from cyberlab.api.v1 import auth
 from cyberlab.db.models.users import User
 from cyberlab.domain.auth.jwt import validate_jwt_key
 from cyberlab.domain.auth.models import UserView
@@ -120,3 +122,29 @@ async def test_change_password_rate_limit_still_applies(api) -> None:
         assert (await attempt()).status_code == 401
     blocked = await attempt()
     assert (blocked.status_code, _code(blocked), int(blocked.headers["Retry-After"])) == (429, "RATE_LIMITED", blocked.json()["error"]["details"]["retry_after"])
+
+
+async def test_concurrent_password_changes_only_one_succeeds(api, monkeypatch) -> None:
+    client, factory, _ = api
+    await _seed(factory, flag=True)
+    token = (await _login(client)).json()["access_token"]
+    both_verified = asyncio.Barrier(2)
+    hash_password_for_update = auth.hash_password_async
+
+    async def hash_after_both_verified(password: str) -> str:
+        # Reaching this point means the request has passed real old-password verification.
+        await asyncio.wait_for(both_verified.wait(), timeout=10)
+        return await hash_password_for_update(password)
+
+    monkeypatch.setattr(auth, "hash_password_async", hash_after_both_verified)
+    passwords = (NEW, "Other-new-passphrase-1")
+    responses = await asyncio.gather(*(_change(client, token, password) for password in passwords))
+    (accepted, winner), (rejected, loser) = sorted(
+        zip(responses, passwords, strict=True), key=lambda attempt: attempt[0].status_code,
+    )
+    assert (accepted.status_code, rejected.status_code) == (200, 401)
+    assert _code(rejected) == "INVALID_CREDENTIALS"
+    assert (await _login(client, winner)).status_code == 200
+    for invalid_password in (OLD, loser):
+        response = await _login(client, invalid_password)
+        assert (response.status_code, _code(response)) == (401, "INVALID_CREDENTIALS")
