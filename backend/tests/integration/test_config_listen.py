@@ -12,7 +12,7 @@ async def lab(migrated_database):
     try:
         yield service, writer
     finally:
-        await asyncio.gather(service.stop(), writer.close())
+        assert await asyncio.gather(service.stop(), writer.close(), return_exceptions=True) == [None, None]
 
 async def _change(writer, value=1, *, event="system.config_updated"):
     await writer.execute("UPDATE system_config SET config_json = $1::jsonb WHERE config_key = 'elo.k_factor'", str(value))
