@@ -32,7 +32,8 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
             _FIELD_ADAPTERS[kind].validate_python(payload.get(name), strict=True)
     except ValidationError:
         raise ValueError("Invalid event payload") from None
-    if event.event_type == "policy.masked" and event.visibility == "student":
+    visibility = EVENT_SCHEMAS[event.event_type][0] if event.visibility is None else event.visibility
+    if event.event_type == "policy.masked" and visibility == "student":
         raise ValueError("Invalid policy.masked visibility")
     values = dict(
         event_id=event.event_id,
@@ -41,7 +42,7 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
         aggregate_id=event.aggregate_id,
         session_id=event.session_id,
         actor_id=event.actor_id,
-        visibility=event.visibility,
+        visibility=visibility,
         payload_json=payload,
     )
     if event.created_at is not None:

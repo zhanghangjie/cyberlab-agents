@@ -116,8 +116,9 @@ async def test_append_accepts_nullable_field(role_sessions, nullable):
     writer = role_sessions["api"]
     event = _event("nullable")
     event.event_type = "artifact.executed"
+    event.visibility = None
     event.payload_json = {"artifact_id": "art_fixture", "duration_ms": 1, **nullable}
     async with writer.begin():
         seq = await append_event(writer, event)
-    read = text("SELECT payload_json FROM events WHERE seq = :seq")
-    assert await writer.scalar(read, {"seq": seq}) == event.payload_json
+    read = text("SELECT payload_json, visibility FROM events WHERE seq = :seq")
+    assert (await writer.execute(read, {"seq": seq})).one() == (event.payload_json, "student")
