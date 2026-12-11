@@ -25,7 +25,9 @@
 | T03 A2-2：提交后通知与故障验收（已合并） | a：`S/events/bus.py` 实际 18；b：`T/integration/test_event_store_bus.py` 实际 36（+34/-2） | 实际 54 / 60 / 48 |
 | T03 B：`/events/stream`，作用域、批次授权与断线重放（预算阻塞） | `S/realtime/sse.py` 100–115，`S/api/v1/events.py` 45–55，`S/main_api.py` 3–5（仅挂载），`T/integration/test_events_sse.py` 125–150 | 273–325 / 225 / 180 |
 | admin/users：列表、创建、修改、一次性凭据及审计 | `S/api/v1/admin_users.py` 75，`S/api/schemas/admin_users.py` 35，`S/common/db/repositories/users.py` 60，`S/main_api.py` 8，`T/integration/test_admin_users.py` 65 | 243 / 320 / 256 |
-| classes：班级与成员管理 | `S/api/v1/classes.py` 80，`S/api/schemas/classes.py` 50，`S/common/db/repositories/classes.py` 40，`S/main_api.py` 8，`T/integration/test_classes.py` 72 | 250 / 325 / 260 |
+| classes PR 1：三条班级与成员读取路由 | `S/api/v1/classes.py` 49，`S/api/schemas/classes.py` 30，`S/common/db/repositories/classes.py` 48，`S/main_api.py` 4，`T/integration/test_classes.py` 61 | 192 / 单 PR 250 |
+| classes PR 2：教师写入、成员事务和验收 | `S/api/v1/classes.py` 65，`S/api/schemas/classes.py` 26，`S/common/db/repositories/classes.py` 51，`T/integration/test_classes.py` 65 | 207 / 单 PR 250 |
+| classes PR 3：管理员写入与审计同批启用 | `S/api/v1/classes.py` 28，`S/common/db/repositories/classes.py` 12，`S/events/types.py` 11，`S/events/store.py` 5，`T/integration/test_classes.py` 54，`T/unit/test_event_types.py` 10；提交钩子如需 `S/api/deps.py` 另估 14 | 120–134 / 单 PR 250 |
 | CSV：班级成员导入和逐行结果 | `S/api/v1/classes.py` 25，`S/domain/classes/csv_import.py` 90，`S/api/schemas/classes.py` 24，`T/integration/test_class_csv_import.py` 70 | 209 / 275 / 220 |
 | weights：班级及全局四维权重 | `S/api/v1/classes.py` 24，`S/api/v1/admin_weights.py` 25，`S/common/db/repositories/weight_configs.py` 45，`S/api/schemas/weights.py` 25，`T/integration/test_weights.py` 60 | 179 / 230 / 184 |
 | quotas：管理员配额读取与更新 | `S/api/v1/admin_quotas.py` 32，`S/domain/quotas/service.py` 55，`S/api/schemas/quotas.py` 28，`S/main_api.py` 8，`T/integration/test_admin_quotas.py` 70 | 193 / 250 / 200 |
@@ -39,6 +41,8 @@
 - `main_api.py` 仅允许追加路由挂载。流内短事务复用鉴权及 LISTEN 启停的接线须在现有允许范围内先行只读核对。
 - 已完成的 A2-2 以 `289944b` 的 phase2 v1.14 为基线，以下为当时的过程预算。A2-2a 实现提交后通知，A2-2b 补集成验收。两段累计按新增与删除行数之和计。每段单独核对差分，首达 A2-2 48 行或 T03 累计 400 行即停下报告，续行另行审批。硬上限分别为 60 行和 500 行。
 - A2-2 两段走同一个 Draft PR。迭代只跑相关定向用例和差分检查；最后一版提交由 CI 跑一轮全量门禁及 dev 审计，随全量套件回归 A2-1，并做独立审查。提交发生实质修改时，以新最终提交为准。
+- Classes 按 phase2 v1.16 的 C-01 至 C-09 验收。三个 PR 累计预计 192、399、519–533 行，现行任务上限/停点仍为 325/260。PR 2 内将触及停点，完成 PR 2 时预计超任务硬上限 74 行，三段合计缺口 194–208 行。累计预算另议，Execute 保持 BLOCKED。单 PR 硬上限 250 行，按新增与删除之和核算。
+- PR 3 追加许可限 `S/events/types.py` 登记班级事件、`S/events/store.py` 约束管理员可见性与关联字段、`T/unit/test_event_types.py` 同步 49→50 的事件注册表计数并验证新增事件。若需要改 `S/api/deps.py` 的提交后通知钩子，先提请单独授权。管理员写入和审计在同一候选提交对外启用。PR 2 可先验收教师写实现；对外启用任何已有管理员权限的写路由须等待 PR 3 的审计接线，不以临时缩减权限完成路由交付。
 - 通用禁止路径适用于每个业务任务：允许清单外路径、`docs/`、`scripts/`、`.github/`、`.claude/`、`.codex/`、`docker/`、`config/`、迁移、依赖清单、现有 auth 和限流实现、现有测试期望。允许的 `main_api.py` 差分仅追加路由挂载。
 - `classes` 限班级及成员管理，CSV 限成员导入，T03 B 限现有两种 scope 的 SSE。作业、教师看板、成绩导出、事件历史查询需要另定任务范围。
 - R-028：每阶段单独授权；每完成一个文件执行 `git diff --stat`，计入新增文件；达到阶段或任务任一 80% 停点立即停下报告。主会话核验后再放行下一阶段，估算超限先拆。
@@ -76,6 +80,8 @@ T03 B 使用迁移后的临时 PostgreSQL、实际 `cyberlab_api` 授权读取�
 - 用真实监听验证提交通知唤醒，并验证漏通知、乱序通知的 1 秒轮询补读，以及断线后以最后 SSE ID 续读。
 
 真实 PUT 到热加载由通用配置阶段验收。
+
+Classes 以迁移后 PostgreSQL、实际 API 数据库角色和真实鉴权验收。PR 1 覆盖两班三角色、同一 403 防枚举、授权范围内 404、role_view 与分页、退班后的列表及详情。PR 2 覆盖整批失败无写、复加与软删除、归档阻写、并发成员变更、携幂等头无写、PATCH 省略与 null、term 的 32/33 字符边界。PR 3 覆盖管理员写与审计同事务、回滚不通知、提交后通知、通知未确认保留持久记录、教师写不产生该管理员事件，以及可见性和载荷约束。现有成员管理和越权用例继续适用。
 
 ## 4. P0 裁决包
 
