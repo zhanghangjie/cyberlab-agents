@@ -20,7 +20,8 @@
 | T04b A：GAP-T04c-02，codec 设置失败关闭连接并抛出，修正 `start()` 文档 | `S/common/config/__init__.py` 40，`T/unit/test_config_service.py` 30 | 70 / 100 / 80 |
 | T04b B：独立 LISTEN、1s 轮询、重连全量加载、保留上次有效快照、停止清理 | `S/common/config/__init__.py` 84，`T/unit/test_config_service.py` 26，`T/integration/test_config_listen.py` 65 | 175 / 250 / 200 |
 | T03 A1：事件类型和 payload 校验 | `S/events/types.py` 54，`T/unit/test_event_types.py` 20 | 74 / 95 / 76 |
-| T03 A2：事务内写入、提交后通知与临时库验收 | `S/events/store.py` 46，`S/events/bus.py` 25，`T/integration/test_event_store_bus.py` 106 | 177 / 180 / 144 |
+| T03 A2-1：事务内写入与临时库验收（已合并） | `S/events/store.py` 实际 54，`T/integration/test_event_store_bus.py` 实际 124 | 实际 178，原 A2 上限/停点 180 / 144 |
+| T03 A2-2：提交后通知与故障验收（单列） | a：`S/events/bus.py` 15–17；b：`T/integration/test_event_store_bus.py` 增量 29–30 | 44–47 / 60 / 48 |
 | T03 B：`/events/stream`，沿用 session/class scope、可见性与断线重放 | `S/realtime/sse.py` 75，`S/api/v1/events.py` 32，`S/main_api.py` 6，`T/integration/test_events_sse.py` 59 | 172 / 225 / 180 |
 | admin/users：列表、创建、修改、一次性凭据及审计 | `S/api/v1/admin_users.py` 75，`S/api/schemas/admin_users.py` 35，`S/common/db/repositories/users.py` 60，`S/main_api.py` 8，`T/integration/test_admin_users.py` 65 | 243 / 320 / 256 |
 | classes：班级与成员管理 | `S/api/v1/classes.py` 80，`S/api/schemas/classes.py` 50，`S/common/db/repositories/classes.py` 40，`S/main_api.py` 8，`T/integration/test_classes.py` 72 | 250 / 325 / 260 |
@@ -29,11 +30,9 @@
 | quotas：管理员配额读取与更新 | `S/api/v1/admin_quotas.py` 32，`S/domain/quotas/service.py` 55，`S/api/schemas/quotas.py` 28，`S/main_api.py` 8，`T/integration/test_admin_quotas.py` 70 | 193 / 250 / 200 |
 | 通用配置 GET/PUT（待批） | `S/api/v1/admin_system_config.py` 45，`S/common/config/admin.py` 52，`S/common/db/repositories/system_config.py` 26，`S/main_api.py` 20，`T/integration/test_admin_system_config.py` 60 | 203 / 265 / 212 |
 
-- T04b 任务合计 **245 / 350 / 280**，沿用 R-024 与 W1 任务包；禁止 `main_api.py`、admin 路由及配置写入或发射。按 phase2 v1.13 重估，T03 A（含 A1 实际 75 行）合计 **252 / 275 / 220**，T03 全任务（含 B 估算 172 行）合计 **424 / 500 / 400**；禁止修改 ConfigService 或接入配置事件发射端。
-- T03 A1 与 A2 分别验收、分别授权。A2 按以下两段执行，集成测试文件两段累计估算 106 行。
-  - **A2-1 事务锁与权限，估算 100 行**。`S/events/store.py` 46 行，`T/integration/test_event_store_bus.py` 增量 54 行。
-  - **A2-2 提交后通知与故障验收，估算 77 行**。`S/events/bus.py` 25 行，同一集成测试文件增量 52 行。
-  - 两段沿用 A2 **180 / 144**、阶段 A **275 / 220** 和 T03 **500 / 400**，累计差分按新增加删除计，分段后继续累计。先达到任一停点即停下报告，续行须另行审批。按当前估算先到 A2 144 行，此时阶段 A 累计 219 行。
+- T04b 任务合计 **245 / 350 / 280**，沿用 R-024 与 W1 任务包；禁止 `main_api.py`、admin 路由及配置写入或发射。按 phase2 v1.14 与 R-044 最新预算裁决，T03 A1 与 A2-1 已用 **253 行**（75 + 178），此前批准的停点例外已计入；原 A2 180/144 与阶段 A 275/220 为既有交付口径。A2-2 单列，不使用原 A2 余额，也不受原阶段 A 停点约束。计入 A2-2 的 44–47 行及 B 的 172 行估算后，T03 预计 **469–472 / 500 / 400**；禁止修改 ConfigService 或接入配置事件发射端。
+- A2-2 以 `289944b` 的 phase2 v1.14 为基线。A2-2a 实现提交后通知，A2-2b 补集成验收。两段累计按新增与删除行数之和计。每段单独核对差分，首达 A2-2 48 行或 T03 累计 400 行即停下报告，续行另行审批。硬上限分别为 60 行和 500 行。
+- A2-2 两段走同一个 Draft PR。迭代只跑相关定向用例和差分检查；最后一版提交由 CI 跑一轮全量门禁及 dev 审计，随全量套件回归 A2-1，并做独立审查。提交发生实质修改时，以新最终提交为准。
 - 通用禁止路径适用于每个业务任务：允许清单外路径、`docs/`、`scripts/`、`.github/`、`.claude/`、`.codex/`、`docker/`、`config/`、迁移、依赖清单、现有 auth 和限流实现、现有测试期望。允许的 `main_api.py` 差分仅追加路由挂载。
 - `classes` 限班级及成员管理，CSV 限成员导入，T03 B 限现有两种 scope 的 SSE。作业、教师看板、成绩导出、事件历史查询需要另定任务范围。
 - R-028：每阶段单独授权；每完成一个文件执行 `git diff --stat`，计入新增文件；达到阶段或任务任一 80% 停点立即停下报告。主会话核验后再放行下一阶段，估算超限先拆。
@@ -46,7 +45,7 @@
 | T04b A | `test_connect_codec_failure_closes_connection` |
 | T04b B | `test_listen_reload`、`test_polling_fallback`、`test_stop_cancels_listener`、`test_reconnect_reloads`、`test_reload_invalid_keeps_last_good` |
 | T03 A1 | `test_49_event_types`、`test_payload_no_flag_hidden` |
-| T03 A2 | `test_store_then_notify_after_commit`、`test_rollback_emits_no_notification`，以及跨角色事务排序和通知失败后保留已提交记录的临时库用例 |
+| T03 A2-2b | `test_store_then_notify_after_commit`、`test_rollback_emits_no_notification`、`test_notification_commit_unconfirmed_keeps_business_and_event` |
 | T03 B | `test_sse_replays_visible_events_after_cursor`、`test_sse_rejects_cross_class_scope` |
 | admin/users | `test_admin_create_user_returns_initial_password_once`、`test_admin_create_invalid_username_returns_400`、`test_admin_create_duplicate_username_returns_409`、`test_non_admin_cannot_manage_users`、`test_admin_user_change_is_audited` |
 | classes | `test_class_members_scoped_to_teacher`、`test_class_member_add_and_remove`、`test_cross_class_member_write_forbidden` |
@@ -55,7 +54,15 @@
 | quotas | `test_admin_quota_round_trip`、`test_invalid_quota_update_leaves_config_unchanged`、`test_non_admin_cannot_update_quotas` |
 | 通用配置（待批） | `test_invalid_config_value_leaves_no_row_change_or_event`、`test_config_update_stores_event_before_notification`、`test_config_update_reloads_listener` |
 
-T03 A2 复用 `migrated_database`，以 API、worker 和 sandbox manager 的实际授权取得独立连接。验证锁在取号前取得并维持至提交或回滚，后续写入者在释放锁后才可取号并提交。事务锁与权限段覆盖顺序可读、事务原子性、回滚空洞和 worker、sandbox manager 表级 INSERT-only，记录各角色覆盖及锁等待对吞吐及尾延迟的影响。提交后通知与故障验收段覆盖通知成功返回 `notified`、回滚无通知、通知未确认返回 `missed` 且仍可查到已提交记录，验证业务未自动重放。SSE 续读及可见性由阶段 B 验收，真实 PUT 到热加载由通用配置阶段验收。
+T03 A2 复用 `migrated_database`，以 API、worker 和 sandbox manager 的实际授权取得独立连接。验证锁在取号前取得并维持至提交或回滚，后续写入者在释放锁后才可取号并提交。事务锁与权限段覆盖顺序可读、事务原子性、回滚空洞和 worker、sandbox manager 表级 INSERT-only，记录各角色覆盖及锁等待对吞吐及尾延迟的影响。
+
+A2-2 的最小验收覆盖三项。
+
+- 用真实监听连接确认业务提交前无通知。业务提交后才调用通知，通知事务获 PostgreSQL 确认后返回 `notified`，监听端收到对应 `seq`。
+- 用最小调用流程参数化业务回滚与业务提交结果未知，断言均未调用通知且未自动重放。实际业务写接口的接入在对应写接口阶段验收。
+- 在通知事务提交确认处注入故障，断言返回 `missed`，并用独立授权连接查证已提交业务行和事件各一份。通知仍可能送达，监听端是否收到通知不影响该测试结论。
+
+SSE 续读及可见性由阶段 B 验收，真实 PUT 到热加载由通用配置阶段验收。
 
 ## 4. P0 裁决包
 
