@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.16 · 2026-12-11 · 状态：契约固化版**（R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.17 · 2026-12-11 · 状态：契约固化版**（R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.16 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.17 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.16 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.17 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -120,6 +120,10 @@
 
 - §3.3–§3.5 固化班级和成员管理的角色范围、错误语义、四条写路由的请求头限制及字段校验。
 - §2.5、§3.8、§5.4 固化管理员班级变更的事务审计、事件载荷、索引使用与验收。同步 §5.18 的契约版本。
+
+### 0.17 v1.17 变更摘要（R-044 Classes-01）
+
+- §3.3.2、§3.4 和 §5.4 统一建班 `term` 的缺省行为、类型与验收。§5.18 更新契约版本，§6.7 关闭 Classes-01。
 
 ---
 
@@ -1477,7 +1481,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | `GET /events` | `session_id`；`after_seq`（int，默认 0）；`event_type`；`visibility` | 可见性强制过滤；与学生 SSE 同源 |
 | `GET /sessions/{session_id}/log-analysis/dataset` | `cursor`；`limit`（日志条目分页，默认 200，最大 500） | 仅 log_analysis 会话 |
 
-### 3.3.2 班级与成员管理（R-044 Classes C-01～C-09）
+### 3.3.2 班级与成员管理（R-044 Classes C-01～C-09、Classes-01）
 
 **读取与授权（C-01～C-03）**
 
@@ -1488,7 +1492,8 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 
 **班级与成员写入（C-04～C-09）**
 
-- `POST /classes` 由教师创建，`teacher_id` 取当前数据库加载的用户身份。PATCH 只应用请求中出现的字段，省略即保留。显式 `term: null` 清空，`name: null` 或 `status: null` 返回 400 `VALIDATION_ERROR`。POST 和 PATCH 的非空 `term` 最多 32 个 Unicode 码点，超限返回 400 `VALIDATION_ERROR`，无写入。
+- `POST /classes` 由教师创建，`teacher_id` 取当前数据库加载的用户身份。省略 `term` 或显式传 `term: null` 时，`classes.term` 均写入 SQL `NULL`，成功响应 `ClassView` 均包含 `"term": null`。运行时 OpenAPI 的 `ClassCreateRequest.required` 不含 `term`，`term` 接受 JSON `null`，其字符串分支的 `maxLength` 为 32。
+- `PATCH /classes/{class_id}` 只应用请求中出现的字段，省略即保留。显式 `term: null` 清空，`name: null` 或 `status: null` 返回 400 `VALIDATION_ERROR`。POST 和 PATCH 的非空 `term` 最多 32 个 Unicode 码点，超限返回 400 `VALIDATION_ERROR`，无写入。
 - 四条写路由为 `POST /classes`、`PATCH /classes/{class_id}`、`POST /classes/{class_id}/members`、`DELETE /classes/{class_id}/members/{student_id}`。身份及路由和班级授权通过后，任一 `Idempotency-Key` 请求头（含空值、重复和不同大小写的头名称）均返回 400 `VALIDATION_ERROR`，错误响应不回显头值，业务与事件均无写入。省略该头时按各接口正常处理。
 - 成员添加以单一事务处理整批。请求中 `student_ids` 重复，或任一 ID 不存在、对应账号角色不是 `student`、账号已禁用，均返回 400 `VALIDATION_ERROR`，整批无写入。首次添加生成 `active` 成员，已 `active` 的成员保持原值。复加 `removed` 成员恢复 `active`，保留首次 `joined_at` 并清空 `removed_at`。
 - 首次移除将成员置为 `removed` 并写入 `removed_at`，返回无响应体的 204。重复移除已有的 `removed` 行仍返回 204，保留原 `joined_at` 和 `removed_at`。在归档班级上添加或移除成员返回 409 `CONFLICT`，无写入。
@@ -1522,8 +1527,8 @@ export interface ChangePasswordRequest { current_password: string; new_password:
 export interface PasswordChangeResponse { changed: boolean; must_change_password: boolean; }
 
 export interface ClassView { class_id: string; name: string; teacher_id: string; term: string | null; status: 'active' | 'archived'; created_at: string; updated_at: string | null; }
-/** 非 null 的 term 至多 32 个 Unicode 码点，见 §3.3.2。 */
-export interface ClassCreateRequest { name: string; term: string | null; }
+/** 省略 term 与显式传 null 等价，非 null 值至多 32 个 Unicode 码点。 */
+export interface ClassCreateRequest { name: string; term?: string | null; }
 /** 省略字段保留原值，term 为 null 时清空，非 null 值至多 32 个 Unicode 码点。 */
 export interface ClassPatchRequest { name?: string; term?: string | null; status?: 'active' | 'archived'; }
 export interface ClassMemberView { class_id: string; student_id: string; student_no: string | null; display_name: string; status: 'active' | 'removed'; joined_at: string; removed_at: string | null; }
@@ -2488,7 +2493,7 @@ sequenceDiagram
 | T03 A2-2 · 提交后通知与故障 | 验证仅在确认业务提交后才发送通知，回滚无通知。PostgreSQL 确认通知操作提交后返回 `notified`。通知提交未获确认时返回 `missed`，由授权连接查证业务变更和事件均已提交，验证业务未自动重放。 |
 | T03 B | 通过实际 SSE API 和真实 PostgreSQL 验收 §3.7，使用 `cyberlab_api` 权限读取，以独立连接写事件或变更授权。覆盖学生、教师、管理员的授权与拒绝，至少两个班级及 `session_id IS NULL` 的事件，学生退班后访问本人既有会话，以及 SQL 在取批前过滤范围和可见性。流内分别触发 JWT 过期、改密、账号禁用、DB 角色变化和范围失权，验证结束流与重连时重新鉴权和授权。覆盖无头初始水位前后并发提交与空表、批量重放与序号空洞，以及合法游标 `0`、前导零、上界、超前和非法游标空值、重复、非 ASCII 数字、负号、空白、位数或数值超界。验证实际通知唤醒、通知遗漏和乱序后的 1s 轮询补读，以及断线携旧游标续读的顺序与完整性。 |
 | Classes 读取 | 用迁移后的 PostgreSQL、实际 API 数据库角色和真实鉴权，验证两班、三角色的列表和详情范围，受限角色外班与未知班同一 403，授权范围内的 404，`role_view` 缺省、匹配、错配、非法和管理员显式传值，字段筛选与分页，退班后的班级列表、详情和本人既有会话读取。 |
-| Classes 教师写入 | 验证成员批处理原子性、现有 active 行不变、复加保留首次加入时间、重复移除保留时间、归档阻写及并发成员变更。验证四路由携任何幂等头均无写且不回显（含空值、重复），PATCH 缺省与显式 null，及 POST/PATCH 非空 `term` 的 32／33 码点边界（含非 BMP 字符）。 |
+| Classes 教师写入 | 验证成员批处理原子性、现有 active 行不变、复加保留首次加入时间、重复移除保留时间、归档阻写及并发成员变更。验证四路由携任何幂等头均无写且不回显（含空值、重复），POST 省略 `term` 和显式传 `term: null` 均成功，查库为 SQL `NULL`，响应包含 `"term": null`。验证 PATCH 省略 `term` 保留原值、显式传 `term: null` 清空，以及 POST/PATCH 非空 `term` 的 32／33 码点边界（含非 BMP 字符）。从运行时 FastAPI OpenAPI 核对 `ClassCreateRequest.required` 不含 `term`，该属性允许 `null`，字符串分支 `maxLength` 为 32。 |
 | Classes 管理员写入与审计 | 逐一验证三条管理员写路径的实际变更与一条事件同事务、失败回滚且无通知、确认提交才通知、通知未确认仍保留已提交记录。验证无变化和教师写入均无管理员事件，以及事件类型、信封、载荷和 admin 可见性校验。 |
 | 通用配置阶段 | 验证实际管理员 PUT 写库、事件提交和 `ConfigService` 热加载的完整链路。 |
 
@@ -2928,7 +2933,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.16"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.17"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -3098,11 +3103,11 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-### 6.7 班级契约待确认问题（R-044 Classes）
+### 6.7 班级契约裁决（R-044 Classes）
 
-| 编号 | 冲突点 | 影响 | 待确认事项 |
-|---|---|---|---|
-| Classes-01 | 建班请求的 `term` 在 §3.4 旧 TS 为必填可空，§3.5 旧 Pydantic 允许省略。C-08 已确定非空长度上限。 | OpenAPI 与前端类型生成对缺省行为可能产生分歧。 | 确认是否允许省略建班 `term`，再同步 TS、Pydantic 和 OpenAPI。 |
+| 编号 | 原冲突 | 裁决与状态 |
+|---|---|---|
+| Classes-01 | 建班 `term` 的旧 TS 定义为必填可空，Pydantic 允许省略。 | **已关闭（v1.17，选项 A）**。建班可省略 `term` 或显式传 `null`，均写入 SQL `NULL` 并返回 `"term": null`。§3.3.2、§3.4 和 §5.4 与 §3.5 的 `default=None` 对齐。 |
 
 ## 7. 阶段三开工前置检查表 (Definition of Ready)
 
@@ -3170,4 +3175,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.16（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.17（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
