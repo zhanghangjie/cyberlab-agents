@@ -2,15 +2,20 @@
 
 from copy import deepcopy
 
+from pydantic import ConfigDict, TypeAdapter, ValidationError
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.db.models.events import Event
-from cyberlab.events.types import validate_payload_safety
+from cyberlab.events.types import EVENT_SCHEMAS, validate_payload_safety
 
 # Reserve the events relation OID in the database's bigint advisory lock key space.
 _LOCK_EVENTS = text("SELECT pg_advisory_xact_lock('public.events'::regclass::oid::bigint)")
 _NEXT_SEQ = text("SELECT nextval('public.events_seq_seq')")
+_FIELD_ADAPTERS = {
+    kind: TypeAdapter(kind, config=ConfigDict(hide_input_in_errors=True))
+    for kind in {kind for _, fields in EVENT_SCHEMAS.values() for kind in fields.values()}
+}
 
 
 async def append_event(tx: AsyncSession, event: Event) -> int:
@@ -19,7 +24,16 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
         raise ValueError("append_event requires an active transaction")
 
     payload = deepcopy(event.payload_json)
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid event payload")
     validate_payload_safety(event.event_type, payload)
+    try:
+        for name, kind in EVENT_SCHEMAS[event.event_type][1].items():
+            _FIELD_ADAPTERS[kind].validate_python(payload.get(name), strict=True)
+    except ValidationError:
+        raise ValueError("Invalid event payload") from None
+    if event.event_type == "policy.masked" and event.visibility == "student":
+        raise ValueError("Invalid policy.masked visibility")
     values = dict(
         event_id=event.event_id,
         event_type=event.event_type,

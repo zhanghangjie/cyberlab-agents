@@ -90,13 +90,34 @@ async def test_business_and_event_commit_or_rollback_together(role_sessions, com
             assert await append_event(writer, _event("after_gap")) == seq + 1
 
 
-async def test_append_rejects_missing_transaction_and_unsafe_payload(role_sessions):
+@pytest.mark.parametrize(("kind", "payload", "error"), [
+    ("artifact.executed", {"artifact_id": "art_fixture"}, "Invalid event payload"),
+    ("artifact.executed", {"artifact_id": "art_fixture", "duration_ms": None}, "Invalid event payload"),
+    ("artifact.executed", {"artifact_id": "art_fixture", "duration_ms": "1"}, "Invalid event payload"),
+    ("artifact.executed", {"artifact_id": "art_fixture", "duration_ms": True}, "Invalid event payload"),
+    ("artifact.executed", {"artifact_id": "fla" "g{fixture}", "duration_ms": 1}, "Sensitive event payload"),
+    ("policy.masked", {"policy_event_id": "pe_fixture", "stage": "post", "rule_category": "fixture"}, "visibility"),
+], ids=["missing", "null", "string", "bool", "sensitive", "student-visibility"])
+async def test_append_rejects_missing_transaction_and_invalid_event(role_sessions, kind, payload, error):
     writer = role_sessions["api"]
     event = _event("guard")
     with pytest.raises(ValueError, match="active transaction"):
         await append_event(writer, event)
-    event.payload_json["updated_by"] = "fla" "g{fixture}"
+    event.event_type, event.payload_json, event.visibility = kind, payload, "student"
     async with writer.begin():
-        with pytest.raises(ValueError, match="Sensitive event payload"):
+        with pytest.raises(ValueError, match=error):
             await append_event(writer, event)
         assert await writer.scalar(text("SELECT is_called FROM events_seq_seq")) is False
+        assert (await writer.scalars(_SEQUENCES)).all() == []
+
+
+@pytest.mark.parametrize("nullable", [{}, {"exit_code": None}, {"exit_code": 0}], ids=["omitted", "null", "value"])
+async def test_append_accepts_nullable_field(role_sessions, nullable):
+    writer = role_sessions["api"]
+    event = _event("nullable")
+    event.event_type = "artifact.executed"
+    event.payload_json = {"artifact_id": "art_fixture", "duration_ms": 1, **nullable}
+    async with writer.begin():
+        seq = await append_event(writer, event)
+    read = text("SELECT payload_json FROM events WHERE seq = :seq")
+    assert await writer.scalar(read, {"seq": seq}) == event.payload_json
