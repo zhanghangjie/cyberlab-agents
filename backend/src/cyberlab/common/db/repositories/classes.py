@@ -7,7 +7,8 @@ from secrets import randbits
 from time import time_ns
 
 from sqlalchemy import Text, any_, bindparam, or_, select
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.db.models.class_members import ClassMember
@@ -114,3 +115,31 @@ class ClassesRepository:
             await self.session.flush()
             return True
         return False
+
+    async def import_accounts(self, student_numbers, usernames):
+        query = select(User).where(or_(
+            User.student_no.in_(student_numbers), User.username.in_(usernames),
+        )).with_for_update(read=True)
+        return (await self.session.scalars(query)).all()
+
+    async def insert_student(self, row, password_hash: str) -> str | None:
+        statement = insert(User).values(
+            user_id=self.new_id("usr_"), student_no=row.student_no, username=row.username,
+            display_name=row.display_name, email=row.email, role="student",
+            password_hash=password_hash, must_change_password=True,
+        ).on_conflict_do_nothing().returning(User.user_id)
+
+        return await self.session.scalar(statement)
+
+    async def insert_students(self, rows, hashes):
+        async def insert_all():
+            return [await self.insert_student(r, h) for r, h in zip(rows, hashes, strict=True)]
+
+        try:
+            async with self.session.begin_nested():
+                return await insert_all()
+        except DBAPIError as exc:
+            # Release earlier unique keys before retrying overlapping batches once.
+            if getattr(exc.orig, "sqlstate", None) != "40P01":
+                raise
+            return await insert_all()
