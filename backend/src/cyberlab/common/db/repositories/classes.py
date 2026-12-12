@@ -41,11 +41,14 @@ class ClassesRepository:
             statement = statement.with_for_update()
         return await self.session.scalar(statement)
 
-    async def create(self, teacher_id: str, name: str, term: str | None) -> Class:
+    @staticmethod
+    def new_id(prefix: str) -> str:
         # ULID combines 48 bits of Unix milliseconds with 80 random bits.
         value = ((time_ns() // 1_000_000) << 80) | randbits(80)
-        ulid = "".join(_ULID_ALPHABET[(value >> (5 * index)) & 31] for index in range(25, -1, -1))
-        row = Class(class_id=f"cls_{ulid}", teacher_id=teacher_id, name=name, term=term)
+        return prefix + "".join(_ULID_ALPHABET[(value >> (5 * index)) & 31] for index in range(25, -1, -1))
+
+    async def create(self, teacher_id: str, name: str, term: str | None) -> Class:
+        row = Class(class_id=self.new_id("cls_"), teacher_id=teacher_id, name=name, term=term)
         self.session.add(row)
         await self.session.flush()
         return row
@@ -90,22 +93,24 @@ class ClassesRepository:
         # The caller holds the class lock until commit, including for absent members.
         members = select(ClassMember).where(ClassMember.class_id == class_id, ClassMember.student_id == targets)
         existing = {row.student_id: row for row in await self.session.scalars(members)}
-        for key in ids:
+        changed = [key for key in ids if key not in existing or existing[key].status == "removed"]
+        for key in changed:
             row = existing.get(key)
             if row is None:
                 self.session.add(ClassMember(class_id=class_id, student_id=key))
             elif row.status == "removed":
                 row.status, row.removed_at = "active", None
         await self.session.flush()
-        return await self.members(class_id, "active", None, None, len(ids), targets=targets)
+        return changed, await self.members(class_id, "active", None, None, len(ids), targets=targets)
 
-    async def remove_member(self, class_id: str, student_id: str) -> bool:
+    async def remove_member(self, class_id: str, student_id: str) -> bool | None:
         if "\0" in student_id:
-            return False
+            return None
         row = await self.session.get(ClassMember, (class_id, student_id))
         if row is None:
-            return False
+            return None
         if row.status == "active":
             row.status, row.removed_at = "removed", datetime.now(UTC)
             await self.session.flush()
-        return True
+            return True
+        return False
