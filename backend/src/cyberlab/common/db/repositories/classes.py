@@ -1,15 +1,18 @@
 """Database-scoped access to classes and their members."""
 
+from __future__ import annotations
+
+from datetime import UTC, datetime
 from secrets import randbits
 from time import time_ns
 
-from sqlalchemy import or_, select
+from sqlalchemy import Text, any_, bindparam, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.db.models.class_members import ClassMember
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.users import User
-
 
 _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -61,14 +64,48 @@ class ClassesRepository:
             statement = statement.where(Class.class_id > after)
         return (await self.session.scalars(statement.order_by(Class.class_id).limit(limit))).all()
 
-    async def members(self, class_id: str, status: str, q: str | None, after: str | None, limit: int):
+    async def members(self, class_id: str, status: str, q: str | None, after: str | None, limit: int, *, targets=None):
         member = ClassMember
         statement = select(member.class_id, member.student_id, User.student_no, User.display_name,
                            member.status, member.joined_at, member.removed_at).join(User, User.user_id == member.student_id)
         statement = statement.where(member.class_id == class_id, member.status == status)
+        if targets is not None:
+            statement = statement.where(member.student_id == targets)
         if q:
             matches = or_(User.student_no.icontains(q, autoescape=True), User.display_name.icontains(q, autoescape=True))
             statement = statement.where(False if "\0" in q else matches)
         if after is not None:
             statement = statement.where(member.student_id > after)
         return (await self.session.execute(statement.order_by(member.student_id).limit(limit))).mappings().all()
+
+    async def add_members(self, class_id: str, ids: list[str]):
+        if len(set(ids)) != len(ids) or any("\0" in key for key in ids):
+            return None
+        targets = any_(bindparam("student_ids", ids, type_=ARRAY(Text)))
+        students = select(User.user_id).where(
+            User.user_id == targets, User.role == "student", User.status == "active",
+        ).with_for_update(read=True)
+        if len((await self.session.scalars(students)).all()) != len(ids):
+            return None
+        # The caller holds the class lock until commit, including for absent members.
+        members = select(ClassMember).where(ClassMember.class_id == class_id, ClassMember.student_id == targets)
+        existing = {row.student_id: row for row in await self.session.scalars(members)}
+        for key in ids:
+            row = existing.get(key)
+            if row is None:
+                self.session.add(ClassMember(class_id=class_id, student_id=key))
+            elif row.status == "removed":
+                row.status, row.removed_at = "active", None
+        await self.session.flush()
+        return await self.members(class_id, "active", None, None, len(ids), targets=targets)
+
+    async def remove_member(self, class_id: str, student_id: str) -> bool:
+        if "\0" in student_id:
+            return False
+        row = await self.session.get(ClassMember, (class_id, student_id))
+        if row is None:
+            return False
+        if row.status == "active":
+            row.status, row.removed_at = "removed", datetime.now(UTC)
+            await self.session.flush()
+        return True
