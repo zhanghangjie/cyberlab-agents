@@ -57,3 +57,7 @@ class ClassMemberView(ContractModel):
     status: MemberStatus
     joined_at: datetime
     removed_at: datetime | None
+
+
+class MemberAddRequest(ContractModel):
+    student_ids: list[str] = Field(min_length=1)

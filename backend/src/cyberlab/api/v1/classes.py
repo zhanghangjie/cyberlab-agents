@@ -10,7 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cyberlab.api.deps import get_current_user, get_db_session
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.classes import (
-    ClassCreateRequest, ClassMemberView, ClassPatchRequest, ClassStatus, ClassView, MemberStatus, Page,
+    ClassCreateRequest,
+    ClassMemberView,
+    ClassPatchRequest,
+    ClassStatus,
+    ClassView,
+    MemberAddRequest,
+    MemberStatus,
+    Page,
 )
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.db.models.classes import Class
@@ -85,6 +92,8 @@ async def create_class(body: ClassCreateRequest, teacher_id: Annotated[str, Depe
 async def _class_for_patch(class_id: str, request: Request, user: CurrentUser, db: Database) -> Class:
     row = await _class(ClassesRepository(db), user, class_id, staff_only=True, for_update=True)
     _reject_idempotency_key(request)
+    if request.method != "PATCH" and row.status == "archived":
+        raise PlatformError(409, "CONFLICT", "Class archived")
     return row
 
 
@@ -107,3 +116,17 @@ async def list_members(class_id: str, user: CurrentUser, db: Database, status: M
     await _class(repo, user, class_id, staff_only=True)
     rows = await repo.members(class_id, status, q, _after(cursor), limit + 1)
     return _page([ClassMemberView.model_validate(row) for row in rows], limit, lambda item: item.student_id)
+
+
+@patch_router.post("/{class_id}/members", response_model=list[ClassMemberView])
+async def add_members(body: MemberAddRequest, row: Annotated[Class, Depends(_class_for_patch)], db: Database) -> list[ClassMemberView]:
+    members = await ClassesRepository(db).add_members(row.class_id, body.student_ids)
+    if members is None:
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters", {"field": "student_ids"})
+    return [ClassMemberView.model_validate(member) for member in members]
+
+
+@patch_router.delete("/{class_id}/members/{student_id}", response_model=None, status_code=204)
+async def remove_member(student_id: str, row: Annotated[Class, Depends(_class_for_patch)], db: Database) -> None:
+    if not await ClassesRepository(db).remove_member(row.class_id, student_id):
+        raise PlatformError(404, "NOT_FOUND", "Member not found")

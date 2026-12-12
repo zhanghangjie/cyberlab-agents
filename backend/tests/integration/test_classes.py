@@ -1,5 +1,6 @@
 """Class API through the real PostgreSQL role and bearer authentication."""
 
+import asyncio
 import re
 
 import httpx
@@ -111,6 +112,8 @@ def test_class_create_openapi_and_patch_isolation():
     spec = create_app().openapi()
     assert "201" in spec["paths"]["/api/v1/classes"]["post"]["responses"]
     assert "patch" not in spec["paths"]["/api/v1/classes/{class_id}"]
+    assert "post" not in spec["paths"]["/api/v1/classes/{class_id}/members"]
+    assert "/api/v1/classes/{class_id}/members/{student_id}" not in spec["paths"]
     schema = spec["components"]["schemas"]["ClassCreateRequest"]
     assert schema["required"] == ["name"]
     assert {"type": "null"} in schema["properties"]["term"]["anyOf"]
@@ -179,3 +182,65 @@ async def test_class_write_errors_leave_database_unchanged(classes_api):
             assert rejected.status_code == status and rejected.json()["error"]["code"] == code
         after = [(await connection.execute(text(query))).all() for query in queries]
         assert after == before
+
+
+async def test_member_errors_leave_database_unchanged(classes_api):
+    _, engine, request = classes_api
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET status='disabled' WHERE user_id='s2'"))
+        await conn.execute(text("INSERT INTO class_members (class_id,student_id,status) "
+                                "VALUES ('b','s1','active'), ('b','s3','removed')"))
+
+    async def snapshot():
+        async with engine.connect() as conn:
+            queries = ("SELECT * FROM classes ORDER BY class_id", "SELECT count(*) FROM events",
+                       "SELECT * FROM class_members ORDER BY class_id,student_id")
+            return [(await conn.execute(text(query))).all() for query in queries]
+
+    before = await snapshot()
+    for invalid in ("s3", "t1", "s2", "unknown"):
+        rejected = await request("POST", "t1", "a/members", json={"student_ids": ["s3", invalid]})
+        assert rejected.status_code == 400 and rejected.json()["error"]["code"] == "VALIDATION_ERROR"
+    headers = [("Idempotency-Key", ""), ("IDEMPOTENCY-KEY", "sensitive-value")]
+    for method, suffix in (("POST", "/members"), ("DELETE", "/members/s1")):
+        body = {"student_ids": ["s3"]} if method == "POST" else None
+        for user, path, status in (("t2", "a", 403), ("t2", "missing", 403), ("s1", "a", 403),
+                                   ("a1", "missing", 404), ("t1", "a", 400), ("a1", "b", 400)):
+            for values in (headers[:1], headers[1:], headers):
+                error = await request(method, user, path + suffix, headers=values, json=body)
+                assert error.status_code == status and "sensitive-value" not in error.text
+                expected = {400: "VALIDATION_ERROR", 403: "FORBIDDEN", 404: "NOT_FOUND"}
+                assert error.json()["error"]["code"] == expected[status]
+    for owner, active in (("t2", "t1"), ("a1", "a1")):
+        missing = await request("DELETE", active, "a/members/missing")
+        assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOUND"
+        for key in ("s1", "s3", "missing"):
+            conflict = await request("DELETE", owner, f"b/members/{key}")
+            assert conflict.status_code == 409 and conflict.json()["error"]["code"] == "CONFLICT"
+        assert (await request("POST", owner, "b/members", json={"student_ids": ["s3"]})).status_code == 409
+    assert await snapshot() == before
+
+
+async def test_member_batch_concurrency_and_timestamps(classes_api):
+    get, _, request = classes_api
+    created = await request("POST", "t1", json={"name": "New"})
+    path = created.json()["class_id"] + "/members"
+
+    async def add():
+        result = await request("POST", "t1", path, json={"student_ids": ["s1", "s2"]})
+        assert result.status_code == 200
+        return {item["student_id"]: item for item in result.json()}
+
+    first, concurrent = await asyncio.gather(add(), add())
+    assert first.keys() == {"s1", "s2"} and first == concurrent == await add()
+    for item in first.values():
+        assert item["status"] == "active" and item["removed_at"] is None
+    for attempt in range(2):
+        result = await request("DELETE", "t1", path + "/s1")
+        assert result.status_code == 204 and not result.content
+        removed = (await get("t1", path, status="removed"))["items"]
+        if not attempt:
+            assert removed[0]["removed_at"] is not None
+            original = [{**first["s1"], "status": "removed", "removed_at": removed[0]["removed_at"]}]
+        assert removed == original
+    assert await add() == first
