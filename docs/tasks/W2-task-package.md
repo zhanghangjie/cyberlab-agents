@@ -1,12 +1,11 @@
 # W2 任务包与 R-044 契约裁决包
 
-状态：草案，待用户批准。基线：brief v0.3、phase2 v1.10、governance v1.4、main `adcf128`。W1 标签 `w1-complete=9c12105`、`w1-hotfix.1=fb6061c`，T02b 经 #77 合并。
+当前基线为 main `31ce081`、phase2 v1.19、governance v1.5。W2 入口已通过。原入口及历次预算、未决选项保留作追溯，以本节、末尾交付表与最新 R-044 为准。
 
 ## 1. 入口、顺序与范围
 
-- 串行：**T04b → T03 → admin/users → classes → CSV → weights/quotas**。通用 GET/PUT `/admin/system-config` 作为末尾独立待批阶段。
-- R-044 顺序例外：T03 B 暂缓期间，本文档 PR 合并后仅 `classes → CSV` 可按该顺序独立开展只读 Preflight。其他任务的原顺序、Execute 授权及通用配置前置条件继续适用。通用配置阶段须完成 T04b 和完整 T03，并固化 P0-2 的 41 键校验表和 P0-5 的共享版本规则。
-- W2 入口须同时满足任务包和 R-044 的文档 PR 已合并、T04b Preflight 已获用户批准。文档批准且合并后才派 builder 做只读 Preflight；Execute 另待明确授权。
+- 已合并 T04b、T03 A、Classes（#101）、CSV（#105、#106）。下一步依次为 T03 B1/B2 → admin/users 与账号恢复 → weights → quotas → 通用配置与恢复 → E01 → E02 → 交接。
+- 本次授权恢复 B1/B2。新增恢复能力是范围决定，具体接口须先由 architect 固化到 phase2。通用配置须完成 T04b、完整 T03、41 键校验表及共享版本规则。配额配置与实际执行分别在 W2 和后续执行阶段验收。
 - T04b 先于任何 W2 admin 配置 PUT 与 `system.config_updated` 发射任务。通用配置阶段还依赖 T03 与键级规范固化。
 - T03 在业务事务内先写 `events`，提交后再通知。回滚无通知；通知用于唤醒，数据来自数据库。[phase2 §5.4](../phase2-architecture.md#54-eventbus--sse)
 - R-039 冻结 W0/W1，后续仅追加，既有契约、表、路由、测试和安全语义禁止删除或改写。涉及变更须停止、裁决并升版。
@@ -23,14 +22,14 @@
 | T03 A1：事件类型和 payload 校验 | `S/events/types.py` 54，`T/unit/test_event_types.py` 20 | 74 / 95 / 76 |
 | T03 A2-1：事务内写入与临时库验收（已合并） | `S/events/store.py` 实际 54，`T/integration/test_event_store_bus.py` 实际 124 | 实际 178，原 A2 上限/停点 180 / 144 |
 | T03 A2-2：提交后通知与故障验收（已合并） | a：`S/events/bus.py` 实际 18；b：`T/integration/test_event_store_bus.py` 实际 36（+34/-2） | 实际 54 / 60 / 48 |
-| T03 B：`/events/stream`，作用域、批次授权与断线重放（预算阻塞） | `S/realtime/sse.py` 100–115，`S/api/v1/events.py` 45–55，`S/main_api.py` 3–5（仅挂载），`T/integration/test_events_sse.py` 125–150 | 273–325 / 225 / 180 |
+| T03 B：`/events/stream`，作用域、批次授权与断线重放（历史估算，见末尾重估） | `S/realtime/sse.py` 100–115，`S/api/v1/events.py` 45–55，`S/main_api.py` 3–5（仅挂载），`T/integration/test_events_sse.py` 125–150 | 273–325 / 225 / 180 |
 | admin/users：列表、创建、修改、一次性凭据及审计 | `S/api/v1/admin_users.py` 75，`S/api/schemas/admin_users.py` 35，`S/common/db/repositories/users.py` 60，`S/main_api.py` 8，`T/integration/test_admin_users.py` 65 | 243 / 320 / 256 |
 | classes PR 1：三条班级与成员读取路由（已合并） | `S/api/v1/classes.py` 49，`S/api/schemas/classes.py` 30，`S/common/db/repositories/classes.py` 48，`S/main_api.py` 4，`T/integration/test_classes.py` 61 | 192 / 单 PR 250 |
 | classes PR 2a：教师建班与隔离 PATCH 验收 | `S/api/v1/classes.py` +39/-3，`S/api/schemas/classes.py` +15/-0，`S/common/db/repositories/classes.py` +24/-1，`T/integration/test_classes.py` +50/-5 | 137 / 单 PR 250 |
 | classes PR 2b：共享成员写入与隔离验收 | `S/api/v1/classes.py` +27/-2，`S/api/schemas/classes.py` +4/-0，`S/common/db/repositories/classes.py` +45/-3，`T/integration/test_classes.py` +66/-2 | 149 / 单 PR 250 |
 | classes PR 3：管理员写入与审计同批启用 | `S/api/v1/classes.py` 28，`S/common/db/repositories/classes.py` 12，`S/events/types.py` 11，`S/events/store.py` 5，`T/integration/test_classes.py` 54，`T/unit/test_event_types.py` 10；提交钩子如需 `S/api/deps.py` 另估 14 | 120–134 / 单 PR 250 |
 | CSV A 解析与逐行结果 | `S/domain/classes/csv_import.py` 62，`S/api/schemas/classes.py` 21，`T/unit/test_class_csv_import.py` 36 | 119 / 150 / 120 |
-| CSV B 导入与审计 | `S/domain/classes/csv_import.py` 54，`S/api/v1/classes.py` 30，`S/common/db/repositories/classes.py` 45，`T/integration/test_class_csv_import.py` 78 | 207 / 250 / 200 |
+| CSV B 导入与审计 | `S/domain/classes/csv_import.py` 54，`S/api/v1/classes.py` 30，`S/common/db/repositories/classes.py` 45，`T/integration/test_class_csv_api.py` 78 | 207 / 250 / 200 |
 | weights：班级及全局四维权重 | `S/api/v1/classes.py` 24，`S/api/v1/admin_weights.py` 25，`S/common/db/repositories/weight_configs.py` 45，`S/api/schemas/weights.py` 25，`T/integration/test_weights.py` 60 | 179 / 230 / 184 |
 | quotas：管理员配额读取与更新 | `S/api/v1/admin_quotas.py` 32，`S/domain/quotas/service.py` 55，`S/api/schemas/quotas.py` 28，`S/main_api.py` 8，`T/integration/test_admin_quotas.py` 70 | 193 / 250 / 200 |
 | 通用配置 GET/PUT（待批） | `S/api/v1/admin_system_config.py` 45，`S/common/config/admin.py` 52，`S/common/db/repositories/system_config.py` 26，`S/main_api.py` 20，`T/integration/test_admin_system_config.py` 60 | 203 / 265 / 212 |
@@ -130,3 +129,49 @@ T03 现行总上限 650 行，80% 停点 520 行，方案裁决见 R-044 最新�
 ### CSV 执行补充（R-044，phase2 v1.19）
 Classes PR3 与本契约合入 main 后按 A → B 推进。两段合计预计 326 行，累计上限 375，停点 300，单 PR 不超过 250。达到任一停点由主会话核对实际差分、余量和验收，均符合时续行。A 仅解析，不启用路由。B 复用班级授权、事务锁和管理员审计。
 保留表中五项验收。A 补表头、坏文件、重复学号、限额与行号。B 用真实 PostgreSQL 验证混合行计数、文件失败零写、身份冲突、退班复加、并发唯一冲突、一次性密码哈希与重试不泄露、跨班防枚举、归档、幂等头拒绝、审计回滚与提交后通知。
+
+
+## 当前交付与退出条件（R-044 追加）
+
+### SSE 重启预算
+
+T03 A 实计 307。下表替代 B 原 225/180 及暂缓记录。T03 累计 650/520，B 合计最多 343。单 PR 最多 250，按增删合计。达到任一停点主会话核对实际差分、后段余量及完整验收，符合即续行。后段按实际余额收紧。
+
+| 阶段 | 许可路径与逐文件复估 | 估算 / 上限 / 停点 | 交付 |
+|---|---|---|---|
+| B1 | `S/realtime/sse.py` 74，`T/integration/test_events_sse.py` 84 | 158 / 180 / 144 | 范围、逐批重验、SQL 可见性、水位和游标，真实库，不挂路由 |
+| B2 | `S/realtime/sse.py` 46，`S/api/v1/events.py` 37，`S/main_api.py` 3，`T/integration/test_events_sse.py` 85 | 171 / 200 / 160 | 挂载、监听、轮询、断线续读、撤权断流、心跳、时限与资源释放 |
+
+保留原 T03 B 五项测试和全部真实库验收。首批授权在 200 前完成，短事务在发帧前结束。通知仅唤醒，持续授权和可见性以数据库为准。
+
+### 新增范围与估算
+
+以下是规划估算，实施前按正式契约复估。每项单独核算，超过单 PR 250 行先拆，优先复用已有夹具。无新增依赖或生产部署授权。
+
+| 归属 | 候选路径与估算 | 合计 / 上限 / 停点 | 最小验收 |
+|---|---|---|---|
+| admin/users 账号恢复 | `S/api/v1/admin_users.py` 25、`S/common/db/repositories/users.py` 20、`S/events/types.py` 10、`T/integration/test_admin_users.py` 50 | 105 / 150 / 120 | 管理员授权后重置并审计，临时密码只返回一次、不记录，强制改密，旧密码和旧令牌失效。拒绝越权，不借恢复启用禁用账号。覆盖 CSV 成功但响应丢失 |
+| 通用配置恢复 | `S/common/config/admin.py` 25、`S/common/db/repositories/system_config.py` 30、`T/integration/test_admin_system_config.py` 55 | 110 / 150 / 120 | 复用版本、有效快照与审计，验证重启后可取得可信恢复来源。按当前规则重验，带版本原子写回为新版本，冲突或非法值无写无通知，提交后按生效范围验证，保留历史 |
+| W2-E01 P0 | `T/integration/test_w2_identity_flow.py` 105、`T/integration/test_w2_config_flow.py` 85 | 190 / 250 / 200 | 对下列五条流程用真实鉴权和迁移后的临时 PostgreSQL 取证，提交后由独立连接核验 |
+| W2-E02 P1 | `T/integration/test_events_sse.py` 30、`T/integration/test_config_listen.py` 25、`T/integration/test_class_csv_api.py` 35、`T/integration/test_classes.py` 20 | 110 / 150 / 120 | 只补证据缺口，性能观测单列环境与结果，不把空转当通过 |
+
+### E01 业务流程
+
+1. 管理员创建教师 → 教师建班 → CSV 建号入班 → 学生首次登录受限 → 改密后访问。
+2. 加入 → 教师查看 → 退班 → 班级可见性更新，保留本人既有会话，其他班仍隔离。
+3. SSE 连接 → 独立事务禁用 → 下一批终止，重新连接拒绝。
+4. 管理员改配额 → 审计与通知 → 配置重载 → 实际读取新值。另验真实通用 PUT 到热加载。
+5. 全局权重 → 班级覆盖 → 未来版本到期 → 按时点选版，已有快照不变。未实现的评价消费者留后续验收。
+
+### E02 稳定性与恢复
+
+- 并行 SSE、断线续读、数据库短暂中断、漏通知轮询、重复启停，记录断点、恢复耗时和连接数，检查无漏读、越权和连接累积。
+- 并发成员变更核验最终状态及审计。用合成数据对接近 500 行的新账号导入实测耗时、内存峰值和失败行数，不记录密码，不降低哈希强度。
+- 每项给出提交、环境、命令、断言与实测结果。复用等价证据，未运行或缺消费者单列，不宣称已验收。
+
+### 工程习惯与交接
+
+- 先查治理 §2.2.1，复用已有结论。普通问题不重复会商。新风险只暂停受影响部分。按依赖顺序批量交付，合并前检查目标为 main。
+- 路由只编排，复用统一鉴权、仓储、事件与配置服务。保持明确事务边界、可读命名、类型和错误语义。不得靠压行、弱化断言或取消负向测试凑预算。
+- 每个模块留可复用接口与真实调用证据。相同提交复用有效结果，迭代定向、最终全量。不为未来假设引入消息集群、独立配置中心、复杂控制台或大规模压测平台。
+- 退出须核对账号管理及恢复、班级导入、权限隔离、事件续读、权重与配额及配置生效和恢复、关键管理员审计、E01/E02 证据、后续波次复用边界。汇总通过、失败、NI 和遗留项，更新交接后结束 W2。
