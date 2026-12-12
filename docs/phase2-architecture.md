@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.18 · 2026-12-12 · 状态：契约固化版**（R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.19 · 2026-12-12 · 状态：契约固化版**（R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.3（已定稿；含契约审查决议增补 §8） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.18 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.3 与本文 v1.19 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.18 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.19 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -128,6 +128,10 @@
 ### 0.18 v1.18 变更摘要（R-044 Classes B01–B04）
 
 - §3.3–§3.5 固化归档班成员移除的错误优先级、建班及改名的长度规则、建班 ID 格式与两条 POST 的成功状态码。§5.4 增补真实 PostgreSQL 验收，§5.18 更新契约版本，§6.7 关闭 B01–B04。
+
+### 0.19 v1.19 变更摘要（R-044 CSV）
+
+- §3.1、§3.3.2、§3.8.2、§5.14 固化 US-011 成员导入的权限、请求头、审计、文件与逐行处理规则。§5.18 同步版本。
 
 ---
 
@@ -1279,7 +1283,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | 鉴权 | `Authorization: Bearer <JWT>`；SSE 用 fetch 携带 Bearer；`/range` 用签名 Cookie；WS 用一次性票据 |
 | 角色 | `student`/`teacher`/`admin`；每请求 DB 回查；资源级归属另校验 |
 | 分页 | `limit` 默认 20、最大 100；`cursor` 不透明；响应 `Page<T>` |
-| 幂等 | 写操作支持 `Idempotency-Key`（班级与成员管理的四条写路由适用 §3.3.2 的请求头规则）；聊天/提示/推演/提交用 `client_seq` |
+| 幂等 | 写操作支持 `Idempotency-Key`（班级与成员管理的五条写路由适用 §3.3.2 的请求头规则）；聊天/提示/推演/提交用 `client_seq` |
 | 限流 | 登录 5/min/(用户名,IP)，前置 per-IP 聚合桶（常量，见 §5.11）；flag 10/min；聊天 20/min；代码 5/min；进程内滑动窗口；超限 429 + `Retry-After`（B-09） |
 | 错误 | 统一 `ApiError`；HTTP 状态与业务错误码分离 |
 | 内容类型 | JSON、`text/event-stream`、`text/csv`、`text/markdown`、`multipart/form-data`（CSV 导入） |
@@ -1327,7 +1331,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | PATCH | `/classes/{class_id}` | 本班教师或管理员 | `ClassPatchRequest` → `ClassView` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 500 INTERNAL_ERROR | US-011, §3.3.2 |
 | GET | `/classes/{class_id}/members` | 本班教师或管理员 | 查询（§3.3.1）→ `Page<ClassMemberView>` | 401, 403 FORBIDDEN, 404 NOT_FOUND | US-011, §3.3.2 |
 | POST | `/classes/{class_id}/members` | 本班教师或管理员 | `MemberAddRequest` → 200 `ClassMemberView[]` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT, 500 INTERNAL_ERROR | US-011, §3.3.2 |
-| POST | `/classes/{class_id}/members/import` | 本班教师/管理员 | `multipart/form-data`（CSV）→ `MemberImportResponse` | 403, 404, 409, 422 CSV_IMPORT_FAILED | US-011, C-10 |
+| POST | `/classes/{class_id}/members/import` | 本班教师/管理员 | `multipart/form-data`（`file`）→ 200 `MemberImportResponse` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT, 422 CSV_IMPORT_FAILED, 500 INTERNAL_ERROR | US-011, C-10, §5.14 |
 | DELETE | `/classes/{class_id}/members/{student_id}` | 本班教师或管理员 | 无 → 204 | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT, 500 INTERNAL_ERROR | US-011, §3.3.2 |
 | GET | `/classes/{class_id}/assignments` | 本班成员/教师 | 查询 → `Page<AssignmentView>` | 403, 404 | US-011 |
 | POST | `/classes/{class_id}/assignments` | 本班教师 | `AssignmentCreateRequest` → `AssignmentView` | 403, 404, 422 | US-011, Q-14 |
@@ -1491,14 +1495,15 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 
 - 角色、账号状态以当前数据库记录为准（§0.1）。班级列表中，教师仅见 `classes.teacher_id` 为本人的班级，学生仅见本人 `class_members.status='active'` 的班级，管理员可见全部。筛选和分页在角色范围内进行。
 - `GET /classes` 省略 `role_view` 时使用数据库角色。教师仅可显式传 `teacher`，学生仅可显式传 `student`。管理员必须省略。角色错配、非法值或管理员传入任一值均返回 400 `VALIDATION_ERROR`。
-- 对 §3.3 的班级详情、班级 PATCH、成员列表、成员添加和成员移除，受限角色访问外班和未知班均返回相同的 403 `FORBIDDEN`，响应无法区分班级是否存在。管理员访问未知班返回 404 `NOT_FOUND`。成员移除的班级状态与成员查询顺序见本节写入规则。
+- 对 §3.3 的班级详情、班级 PATCH、成员列表、成员添加、CSV 导入和成员移除，受限角色访问外班和未知班均返回相同的 403 `FORBIDDEN`，响应无法区分班级是否存在。管理员访问未知班返回 404 `NOT_FOUND`。成员移除的班级状态与成员查询顺序见本节写入规则。
 - 学生退班后，该班级从其列表排除，班级详情返回 403 `FORBIDDEN`。学生仍享有对本人既有会话的读取权限，含 §3.7 的本人会话订阅。
 
 **班级与成员写入（C-04～C-09、Classes-01、B01–B04）**
 
 - `POST /classes` 由教师创建，`teacher_id` 取当前数据库加载的用户身份，`class_id` 由应用层生成，格式为 `cls_{ULID}`（§0.1）。成功返回 201 `ClassView`。省略 `term` 或显式传 `term: null` 时，`classes.term` 均写入 SQL `NULL`，成功响应 `ClassView` 均包含 `"term": null`。运行时 OpenAPI 的 `ClassCreateRequest.required` 不含 `term`，`term` 接受 JSON `null`，其字符串分支的 `maxLength` 为 32。
 - `PATCH /classes/{class_id}` 只应用请求中出现的字段，省略即保留。显式 `term: null` 清空，`status: null` 返回 400 `VALIDATION_ERROR`。POST 的必填 `name` 与 PATCH 提供的 `name` 均接受 1–128 个 Unicode 码点，空字符串、129 个及以上码点或显式 `null` 均返回 400 `VALIDATION_ERROR`，无写入。原样保留空格。POST 和 PATCH 的非空 `term` 最多 32 个 Unicode 码点，超限返回 400 `VALIDATION_ERROR`，无写入。
-- 四条写路由为 `POST /classes`、`PATCH /classes/{class_id}`、`POST /classes/{class_id}/members`、`DELETE /classes/{class_id}/members/{student_id}`。身份及路由和班级授权通过后，任一 `Idempotency-Key` 请求头（含空值、重复和不同大小写的头名称）均返回 400 `VALIDATION_ERROR`，错误响应不回显头值，业务与事件均无写入。省略该头时按各接口正常处理。
+- 五条写路由为 `POST /classes/{class_id}/members/import`、`POST /classes`、`PATCH /classes/{class_id}`、`POST /classes/{class_id}/members`、`DELETE /classes/{class_id}/members/{student_id}`。身份及路由和班级授权通过后，任一 `Idempotency-Key` 请求头（含空值、重复和不同大小写的头名称）均返回 400 `VALIDATION_ERROR`，错误响应不回显头值，业务与事件均无写入。省略该头时按各接口正常处理。
+- CSV 仅本班教师或管理员可导入，学生一律 403。事务内锁班并核验归属，按授权、幂等头、归档、文件校验顺序处理。归档返回 409 `CONFLICT`。拒绝请求不建号、不改成员、不写事件。
 - 成员添加以单一事务处理整批。请求中 `student_ids` 重复，或任一 ID 不存在、对应账号角色不是 `student`、账号已禁用，均返回 400 `VALIDATION_ERROR`，整批无写入。首次添加生成 `active` 成员，已 `active` 的成员保持原值。复加 `removed` 成员恢复 `active`，保留首次 `joined_at` 并清空 `removed_at`。成功时一律返回 200 `ClassMemberView[]`，涵盖首次添加、复加和整批已 `active`。
 - 移除成员时，先完成身份、路由及班级授权，再检查 `Idempotency-Key`，随后判断班级状态。班级归档即返回 409 `CONFLICT`，涵盖已有成员与未知成员，且在查询目标成员前返回。仅在班级 `active` 时查询目标成员，查无此成员返回 404 `NOT_FOUND`。这些错误均无业务或事件写入。
 - 首次移除将成员置为 `removed` 并写入 `removed_at`，返回无响应体的 204。重复移除已有的 `removed` 行仍返回 204，保留原 `joined_at` 和 `removed_at`。在归档班级上添加成员返回 409 `CONFLICT`，无写入。
@@ -1916,6 +1921,7 @@ export type EventType =
 
 - 信封固定为 `event_type='class.admin_mutation'`、`aggregate_type='class'`、`aggregate_id=class_id`、`session_id=null`、`visibility='admin'`。必填的 `actor_id` 取该请求通过数据库鉴权的管理员用户 ID。
 - `operation` 分别对应班级 PATCH、批添加和移除。实际变更的审计事件中 `changed` 恒为 `true`。班级 PATCH 的 `student_ids` 为 `[]`，批添加仅含首次添加或恢复的内部用户 ID，移除仅含本次由 active 转为 removed 的内部用户 ID。载荷只包含表中三个字段，排除班级名、学期、学生姓名、学号、凭据和请求原文。
+- 管理员 CSV 导入按 `members_add` 审计。每批仅一条 `class.admin_mutation`，按文件顺序记录实际新增或恢复的内部 ID（含新建账号入班），零变更或教师导入不写该事件。账号、成员及审计同事务，提交确认后才通知。回滚或提交未确认不通知，通知失败保留持久记录。
 - 共享入口在取号前校验信封、固定可见性和载荷，拒绝不合规的事件。沿用 §2.2 的 `ix_events_type_created`、`ix_events_aggregate` 和 `ix_events_actor_id` 定位审计记录。管理员可见性以数据库鉴权为准。由于 `session_id=null`，事件处于 §3.7 会话和班级 SSE 的订阅范围之外。
 
 ### 3.9 WebSocket 终端契约
@@ -2849,15 +2855,21 @@ K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）
 ### 5.14 账号创建与 CSV 导入（B-07/C-10）
 
 - v1 关闭自助注册。账号来源：管理员创建；教师在本班 CSV 批量导入自动建号。所有新建用户名必须满足 §5.19（R-021：纯数字字符串 1–15 位）。
-- CSV：UTF-8（允许 BOM）、首行表头 `student_no,display_name,username,email`；`student_no`、`display_name` 必填；`username` 缺省取 `student_no`；`username`、`student_no` 一律按字符串读取——不转整数、不 trim、不做 Unicode 归一化，保留前导零；最多 `csv.import_max_rows=500` 行；教师仅本班。
+- CSV：UTF-8（允许 BOM）、首个非空记录为表头 `student_no,display_name,username,email`；`student_no`、`display_name` 必填；`username` 缺省取 `student_no`；`username`、`student_no` 一律按字符串读取——不转整数、不 trim、不做 Unicode 归一化，保留前导零；每次导入读取 `csv.import_max_rows`（默认 500）；教师仅本班。
+- 表单仅接受一个名为 `file` 的文件。严格 UTF-8 解码，允许文件开头一个 BOM。表单缺件或重复、解码错误、CSV 引号结构错误、无表头、表头名称或顺序不符、超行限均整批 422 `CSV_IMPORT_FAILED`，无写入。
+- `row_no` 从 1 按 CSV 逻辑记录编号，带引号的字段内换行不另编号。表头占编号但不计入数据行，表头前后的空白记录均计入并逐条失败，末条记录的终止换行不多算一行。仅表头返回 200 空结果。按原序返回，`total_rows = len(rows) = created + added + skipped + failed`，行限含失败和跳过行。
+- 空白记录、非四列、含 NUL 或长度非法均为 `failed/VALIDATION_ERROR`。按 Unicode 码点计，学号 1–32、姓名 1–64、邮箱 0–128（空值入库为 NULL），空用户名按学号回填后适用 §5.19。缺失学号响应为空字符串，无法取得用户名时为 null。
 - 处理规则：
   - 文件内重复学号：首行处理，后续行 `failed/DUPLICATE_STUDENT_NO`。
   - 已存在用户（按 `student_no` 或 `username` 精确字符串匹配）：若为 `student` 且未禁用 → 加入本班（`added`）；已是成员 → `skipped/ALREADY_MEMBER`；`teacher/admin` 或禁用 → `failed/USER_EXISTS|USER_DISABLED`。
+  - 非空学号按文件顺序首次出现即占位，后续同学号优先判重复。双键命中不同账号、用户名命中另一非空学号、学号命中但显式用户名不符，均 `failed/USER_EXISTS`，不得改写已有账号。缺省用户名不覆盖按学号命中的原用户名。
+  - 已退班学生恢复 active，保留加入时间并清空移除时间，计 `added`。新建账号并入班计 `created`。并发建号唯一冲突仅回滚该行并记 `failed/USER_EXISTS`，其他有效行继续。行失败不得留下账号或成员变更。
   - `username` 缺省值或显式值不满足 §5.19：该行 `failed/VALIDATION_ERROR`，不得静默截断、补零、转整数或改写；`0231001` 导入后必须原样保留前导零。
   - CSV 首尾空白行：按 `failed/VALIDATION_ERROR` 记录，不静默忽略。
   - `username` 列含 `E+` 的值（疑似 Excel 科学计数法）：该行 `failed/VALIDATION_ERROR`，提示“疑似 Excel 科学计数法，请将该列设为文本后重新导出”；不得按浮点数解析。
   - 不存在 → 创建 `student` 用户，随机一次性初始密码（≥12 位），只存 Argon2id 哈希，`must_change_password=true`。
 - 响应逐行 `MemberImportRowResult{row_no,student_no,username,status,code,message,initial_password}`；成功创建行的 `initial_password` **仅在本次响应返回一次**，不落库/日志；教师负责当面或安全渠道分发。整体失败（表头错误/超行数）422 `CSV_IMPORT_FAILED`。
+- 仅 `created` 行返回本次初始密码，其余行一律 null。响应设置 `Cache-Control: no-store`，不缓存、不重放凭据。重试重新匹配，已有账号不重置密码。验收涵盖跨班拒绝、重试、并发冲突、混合行计数、管理员审计和回滚。
 - 首次登录：`LoginResponse.must_change_password=true`；除 `/auth/me`、`/auth/change-password` 外一律 403 `PASSWORD_CHANGE_REQUIRED`；改密成功后 `must_change_password=false`，且密码指纹（§0.1 `pwd` claim）变化使旧 access token 立即失效（401 `UNAUTHENTICATED`）；`PasswordChangeResponse` 不返回新 token，客户端重新登录。
 - 管理员建号同样返回一次性 `initial_password`（或管理员显式提供），规则一致（用户名须满足 §5.19；管理员用户名由 T09 CLI 命令行参数传入，不得写死 `admin`）。
 - 测试要求（随 CSV 导入实现，W2+）：UTF-8 BOM 可解析、`0231001` 前导零原样保留、首尾空白行 `VALIDATION_ERROR`、`E+` 拒绝并返回指定提示；均须自动化测试覆盖。
@@ -2939,7 +2951,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.18"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.19"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -3185,4 +3197,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.18（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.19（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
