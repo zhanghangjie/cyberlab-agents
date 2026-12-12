@@ -171,7 +171,11 @@ class Docs:
             if dflt.strip().startswith("Field("):
                 return "default" in dflt or "default_factory" in dflt
             return "..." not in dflt
-        for m in re.finditer(r"class (\w+)\((\w+)\):(.*?)(?=\nclass |\Z)", py_all, re.S):
+        # Retain the model base for inherited fields and recognize Generic[T] as a mixin.
+        for m in re.finditer(
+            r"class (\w+)\((\w+)(?:,\s*Generic\[\w+(?:\s*,\s*\w+)*\])?\):(.*?)(?=\nclass |\Z)",
+            py_all, re.S,
+        ):
             name, base, body = m.group(1), m.group(2), m.group(3)
             fields = [(fm.group(1), fm.group(2).strip(), _py_optional(fm.group(3)))
                       for fm in re.finditer(r"(?:^|[\n;])\s*(\w+)\s*:\s*([^=#;\n]+?)\s*(?:=\s*([^;\n]+))?(?=;|$)", body, re.M)]
@@ -1647,6 +1651,14 @@ def self_test() -> int:
              code_extra={"cyberlab/api_models.py": "from pydantic import BaseModel\nclass LoginRequest(BaseModel):\n    username: str\n    password: str\n    token: str\n"})
     run_case("missing_model_field", 2, {"C-07"},
              code_extra={"cyberlab/api_models.py": "from pydantic import BaseModel\nclass LoginRequest(BaseModel):\n    username: str\n"})
+    page_declaration = "class Page(ContractModel, Generic[T]): items: list[T]; next_cursor: str | None\n"
+    page_code = "class Page(ContractModel, Generic[T]):\n    items: list[T]\n    next_cursor: str | None\n"
+    run_case("registered_generic_page", 0, expect_status={"C-07": "PASS"},
+             py_models=BASE_PY + page_declaration,
+             code_extra={"cyberlab/api_models.py": page_code})
+    run_case("generic_page_extra_field", 1, {"C-07"},
+             py_models=BASE_PY + page_declaration,
+             code_extra={"cyberlab/api_models.py": page_code + "    extra: str\n"})
     run_case("unregistered_error", 2, {"C-13"},
              code_extra={"cyberlab/api_errors.py": "from fastapi import HTTPException\nraise HTTPException(status_code=400, detail=\"UNREGISTERED_CODE\")\n"})
     run_case("duplicate_error", 2, {"C-14"},
