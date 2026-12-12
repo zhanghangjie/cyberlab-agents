@@ -61,3 +61,22 @@ class ClassMemberView(ContractModel):
 
 class MemberAddRequest(ContractModel):
     student_ids: list[str] = Field(min_length=1)
+
+
+class MemberImportRowResult(ContractModel):
+    row_no: int
+    student_no: str
+    username: str | None
+    status: Literal["created", "added", "skipped", "failed"]
+    code: str | None
+    message: str | None
+    initial_password: str | None = Field(repr=False)
+
+
+class MemberImportResponse(ContractModel):
+    total_rows: int
+    created: int
+    added: int
+    skipped: int
+    failed: int
+    rows: list[MemberImportRowResult]
