@@ -1,4 +1,7 @@
-"""Database-scoped reads for classes and their members."""
+"""Database-scoped access to classes and their members."""
+
+from secrets import randbits
+from time import time_ns
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cyberlab.db.models.class_members import ClassMember
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.users import User
+
+
+_ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 
 class ClassesRepository:
@@ -24,10 +30,28 @@ class ClassesRepository:
             return statement.where(membership.exists())
         return statement.where(role == "admin")
 
-    async def get(self, user_id: str, role: str, class_id: str) -> Class | None:
+    async def get(self, user_id: str, role: str, class_id: str, *, for_update: bool = False) -> Class | None:
         if "\0" in class_id:
             return None
-        return await self.session.scalar(self._visible(user_id, role).where(Class.class_id == class_id))
+        statement = self._visible(user_id, role).where(Class.class_id == class_id)
+        if for_update:
+            statement = statement.with_for_update()
+        return await self.session.scalar(statement)
+
+    async def create(self, teacher_id: str, name: str, term: str | None) -> Class:
+        # ULID combines 48 bits of Unix milliseconds with 80 random bits.
+        value = ((time_ns() // 1_000_000) << 80) | randbits(80)
+        ulid = "".join(_ULID_ALPHABET[(value >> (5 * index)) & 31] for index in range(25, -1, -1))
+        row = Class(class_id=f"cls_{ulid}", teacher_id=teacher_id, name=name, term=term)
+        self.session.add(row)
+        await self.session.flush()
+        return row
+
+    async def patch(self, row: Class, changes: dict[str, str | None]) -> Class:
+        for field, value in changes.items():
+            setattr(row, field, value)
+        await self.session.flush()
+        return row
 
     async def list(self, user_id: str, role: str, status: str | None, after: str | None, limit: int):
         statement = self._visible(user_id, role)

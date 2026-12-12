@@ -3,6 +3,8 @@
 from datetime import datetime
 from typing import Generic, Literal, TypeVar
 
+from pydantic import Field, field_validator
+
 from cyberlab.domain.auth.models import ContractModel
 
 ClassStatus = Literal["active", "archived"]
@@ -13,6 +15,28 @@ T = TypeVar("T")
 class Page(ContractModel, Generic[T]):
     items: list[T]
     next_cursor: str | None
+
+
+def _reject_nul(value: str | None) -> str | None:
+    if value is not None and "\0" in value:
+        raise ValueError("PostgreSQL text cannot contain NUL")
+    return value
+
+
+class ClassCreateRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=128)
+    term: str | None = Field(default=None, max_length=32)
+
+    _validate_class_text = field_validator("name", "term")(_reject_nul)
+
+
+class ClassPatchRequest(ContractModel):
+    # Missing name and status are omitted from updates; explicit null is invalid.
+    name: str = Field(default_factory=lambda: None, min_length=1, max_length=128)
+    term: str | None = Field(default=None, max_length=32)
+    status: ClassStatus = Field(default_factory=lambda: None)
+
+    _validate_class_text = field_validator("name", "term")(_reject_nul)
 
 
 class ClassView(ContractModel):
