@@ -29,7 +29,8 @@
 | classes PR 2a：教师建班与隔离 PATCH 验收 | `S/api/v1/classes.py` +39/-3，`S/api/schemas/classes.py` +15/-0，`S/common/db/repositories/classes.py` +24/-1，`T/integration/test_classes.py` +50/-5 | 137 / 单 PR 250 |
 | classes PR 2b：共享成员写入与隔离验收 | `S/api/v1/classes.py` +27/-2，`S/api/schemas/classes.py` +4/-0，`S/common/db/repositories/classes.py` +45/-3，`T/integration/test_classes.py` +66/-2 | 149 / 单 PR 250 |
 | classes PR 3：管理员写入与审计同批启用 | `S/api/v1/classes.py` 28，`S/common/db/repositories/classes.py` 12，`S/events/types.py` 11，`S/events/store.py` 5，`T/integration/test_classes.py` 54，`T/unit/test_event_types.py` 10；提交钩子如需 `S/api/deps.py` 另估 14 | 120–134 / 单 PR 250 |
-| CSV：班级成员导入和逐行结果 | `S/api/v1/classes.py` 25，`S/domain/classes/csv_import.py` 90，`S/api/schemas/classes.py` 24，`T/integration/test_class_csv_import.py` 70 | 209 / 275 / 220 |
+| CSV A 解析与逐行结果 | `S/domain/classes/csv_import.py` 62，`S/api/schemas/classes.py` 21，`T/unit/test_class_csv_import.py` 36 | 119 / 150 / 120 |
+| CSV B 导入与审计 | `S/domain/classes/csv_import.py` 54，`S/api/v1/classes.py` 30，`S/common/db/repositories/classes.py` 45，`T/integration/test_class_csv_import.py` 78 | 207 / 250 / 200 |
 | weights：班级及全局四维权重 | `S/api/v1/classes.py` 24，`S/api/v1/admin_weights.py` 25，`S/common/db/repositories/weight_configs.py` 45，`S/api/schemas/weights.py` 25，`T/integration/test_weights.py` 60 | 179 / 230 / 184 |
 | quotas：管理员配额读取与更新 | `S/api/v1/admin_quotas.py` 32，`S/domain/quotas/service.py` 55，`S/api/schemas/quotas.py` 28，`S/main_api.py` 8，`T/integration/test_admin_quotas.py` 70 | 193 / 250 / 200 |
 | 通用配置 GET/PUT（待批） | `S/api/v1/admin_system_config.py` 45，`S/common/config/admin.py` 52，`S/common/db/repositories/system_config.py` 26，`S/main_api.py` 20，`T/integration/test_admin_system_config.py` 60 | 203 / 265 / 212 |
@@ -125,3 +126,7 @@ T03 现行总上限 650 行，80% 停点 520 行，方案裁决见 R-044 最新�
 文档批准并合并后，实际启动注册的 `builder` 做只读 T04b Preflight。交付 ≤40 行，包含任务理解、证据、疑问、自查结果、逐文件估算、阶段与任务预算及停点。记录运行标识并交用户批准，Execute 单独授权。
 
 本 PR 预算为本文件约 110 行、决策日志 R-044 +1、PROGRESS +1，合计约 112，上限 150，80% 停点 120。草案和裁决包同存本文件。只允许这三个 docs 文件，保持 Draft，等待用户批准。
+
+### CSV 执行补充（R-044，phase2 v1.19）
+Classes PR3 与本契约合入 main 后按 A → B 推进。两段合计预计 326 行，累计上限 375，停点 300，单 PR 不超过 250。达到任一停点由主会话核对实际差分、余量和验收，均符合时续行。A 仅解析，不启用路由。B 复用班级授权、事务锁和管理员审计。
+保留表中五项验收。A 补表头、坏文件、重复学号、限额与行号。B 用真实 PostgreSQL 验证混合行计数、文件失败零写、身份冲突、退班复加、并发唯一冲突、一次性密码哈希与重试不泄露、跨班防枚举、归档、幂等头拒绝、审计回滚与提交后通知。
