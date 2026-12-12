@@ -1,11 +1,14 @@
 """Class and member API (phase2 §3.3.2)."""
 
 from base64 import b64decode, urlsafe_b64encode
+from collections import Counter
 from collections.abc import Callable
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException
 
 from cyberlab.api.deps import get_current_user, get_db_session
 from cyberlab.api.middleware.errors import PlatformError
@@ -16,6 +19,8 @@ from cyberlab.api.schemas.classes import (
     ClassStatus,
     ClassView,
     MemberAddRequest,
+    MemberImportResponse,
+    MemberImportRowResult,
     MemberStatus,
     Page,
 )
@@ -23,6 +28,7 @@ from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.models import UserView
+from cyberlab.domain.classes.csv_import import InvalidCSV, import_students, parse_csv
 from cyberlab.events import bus
 from cyberlab.events.store import append_event
 
@@ -152,3 +158,30 @@ async def remove_member(student_id: str, row: Annotated[Class, Depends(_class_fo
         raise PlatformError(404, "NOT_FOUND", "Member not found")
     if changed:
         await _audit(db, tasks, user, row, "member_remove", [student_id])
+
+
+_CSV_FORM = {"type": "object", "required": ["file"], "properties": {"file": {"type": "string", "format": "binary"}}}
+
+
+@router.post("/{class_id}/members/import", response_model=MemberImportResponse, openapi_extra={
+    "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": _CSV_FORM}}},
+})
+async def import_members(request: Request, response: Response, row: Annotated[Class, Depends(_class_for_patch)],
+                         db: Database, user: CurrentUser, tasks: BackgroundTasks) -> MemberImportResponse:
+    limit = request.app.state.config_service.get_int("csv.import_max_rows")
+    try:
+        async with request.form(max_files=1, max_fields=0) as form:
+            upload = form.get("file")
+            if not isinstance(upload, UploadFile):
+                raise InvalidCSV
+            records = parse_csv(await upload.read(), limit)
+    except (ValueError, HTTPException):
+        raise PlatformError(422, "CSV_IMPORT_FAILED", "Invalid CSV import") from None
+    changed = await import_students(ClassesRepository(db), row.class_id, records)
+    if changed:
+        await _audit(db, tasks, user, row, "members_add", changed)
+    response.headers["Cache-Control"] = "no-store"
+    results = [MemberImportRowResult.model_validate(record, from_attributes=True) for record in records]
+    counts = Counter(record.status for record in results)
+    return MemberImportResponse(total_rows=len(results), rows=results, created=counts["created"],
+                                added=counts["added"], skipped=counts["skipped"], failed=counts["failed"])
