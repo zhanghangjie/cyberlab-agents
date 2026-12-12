@@ -9,9 +9,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyberlab.api import deps
-from cyberlab.api.v1.classes import patch_router
+from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.jwt import create_access_token
 from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH
+from cyberlab.events import bus
+from cyberlab.events.store import append_event
 from cyberlab.main_api import create_app
 
 
@@ -33,7 +35,7 @@ async def classes_api(migrated_database, monkeypatch):
             await connection.execute(text("INSERT INTO class_members (class_id,student_id,status) "
                                           "VALUES ('a','s1','active'), ('a','s2','active'), ('a','s3','removed')"))
         app = create_app()
-        app.include_router(patch_router, prefix="/api/v1")
+        monkeypatch.setattr(bus, "SessionFactory", deps._session_factory)
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
             async def request(method, user_id, path="", *, headers=(), **kwargs):
@@ -108,12 +110,12 @@ _NAME = " " + "\U0001f642" * 126 + " "
 _TERM = "\U0001f642" * 32
 
 
-def test_class_create_openapi_and_patch_isolation():
+def test_class_create_and_shared_routes_openapi():
     spec = create_app().openapi()
     assert "201" in spec["paths"]["/api/v1/classes"]["post"]["responses"]
-    assert "patch" not in spec["paths"]["/api/v1/classes/{class_id}"]
-    assert "post" not in spec["paths"]["/api/v1/classes/{class_id}/members"]
-    assert "/api/v1/classes/{class_id}/members/{student_id}" not in spec["paths"]
+    assert "patch" in spec["paths"]["/api/v1/classes/{class_id}"]
+    assert "post" in spec["paths"]["/api/v1/classes/{class_id}/members"]
+    assert "delete" in spec["paths"]["/api/v1/classes/{class_id}/members/{student_id}"]
     schema = spec["components"]["schemas"]["ClassCreateRequest"]
     assert schema["required"] == ["name"]
     assert {"type": "null"} in schema["properties"]["term"]["anyOf"]
@@ -244,3 +246,47 @@ async def test_member_batch_concurrency_and_timestamps(classes_api):
             original = [{**first["s1"], "status": "removed", "removed_at": removed[0]["removed_at"]}]
         assert removed == original
     assert await add() == first
+
+async def test_admin_mutations(classes_api, monkeypatch):
+    _, engine, request = classes_api
+    calls = []
+    async with engine.connect() as reader:
+        async def missed(seq):
+            calls.append(await reader.scalar(text("SELECT seq FROM events WHERE seq=:n"), {"n": seq}))
+            return "missed"
+
+        monkeypatch.setattr(bus, "notify_committed", missed)
+        assert (await request("PATCH", "t1", "a", json={"term": "T"})).status_code == 200
+        for method, path, body in (("PATCH", "a", {"name": "N"}), ("POST", "a/members", {"student_ids": ["s1", "s3"]}),
+                                   ("DELETE", "a/members/s1", None)):
+            for _ in range(2):
+                assert (await request(method, "a1", path, json=body)).is_success
+        rows = (await reader.execute(text("SELECT * FROM events ORDER BY seq"))).all()
+        assert calls == [row.seq for row in rows] and len(rows) == 3
+        for row, (op, ids) in zip(rows, [("class_patch", []), ("members_add", ["s3"]), ("member_remove", ["s1"])], strict=True):
+            assert (row.event_type, row.visibility, row.actor_id) == ("class.admin_mutation", "admin", "a1")
+            assert (row.aggregate_type, row.aggregate_id, row.session_id) == ("class", "a", None)
+            assert row.payload_json == {"operation": op, "changed": True, "student_ids": ids}
+        async with deps._session_factory.begin() as tx:
+            with pytest.raises(ValueError):
+                await append_event(tx, Event(event_type=row.event_type, aggregate_type="class", aggregate_id="a",
+                                         actor_id="a1", visibility="teacher", payload_json=row.payload_json))
+
+
+@pytest.mark.parametrize("committed", [True, False])
+async def test_admin_commit_failure(classes_api, monkeypatch, committed):
+    _, engine, request = classes_api
+    calls = []
+    monkeypatch.setattr(bus, "notify_committed", calls.append)
+    class FaultSession(deps._session_factory.class_):
+        async def commit(self):
+            if committed:
+                await super().commit()
+            raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(deps, "_session_factory", async_sessionmaker(engine, class_=FaultSession))
+    with pytest.raises(RuntimeError, match="commit failed"):
+        await request("PATCH", "a1", "a", json={"name": "N"})
+    async with engine.connect() as reader:
+        assert not calls and await reader.scalar(text("SELECT count(*) FROM events")) == int(committed)
+        assert await reader.scalar(text("SELECT name FROM classes WHERE class_id='a'")) == ("N" if committed else "Class A")

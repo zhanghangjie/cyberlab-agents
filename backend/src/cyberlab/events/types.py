@@ -51,6 +51,8 @@ EVENT_SCHEMAS = {  # Phase2 §3.8
     "terminal.close": ("teacher", dict(terminal_session_id=str, reason=str, duration_ms=int)),
     "blackboard.updated": ("admin", dict(session_id=str, namespace=str, keys=list[str], version=int, actor_kind=str)),
     "system.config_updated": ("admin", dict(config_key=str, effect_scope=str, updated_by=str)),
+    "class.admin_mutation": ("admin", {"operation": Literal["class_patch", "members_add", "member_remove"],
+                                           "changed": bool, "student_ids": list[str]}),
     "system.reconciled": ("admin", dict(reaped_count=int, missing_count=int, adopted_count=int, orphan_networks_reclaimed=int)),
 }
 _SENSITIVE = compile(r'flag\{|"(?:flag|hidden|prompt|full_prompt|raw_input|raw_student_input)"\s*:', IGNORECASE)
@@ -62,3 +64,10 @@ def validate_payload_safety(event_type: str, payload: dict[str, object]) -> None
         raise ValueError("Invalid event payload fields")
     if _SENSITIVE.search(dumps(payload, ensure_ascii=False, allow_nan=False)):
         raise ValueError("Sensitive event payload")
+    if event_type == "class.admin_mutation":
+        ids, op = payload.get("student_ids"), payload.get("operation")
+        if (payload.get("changed") is not True or not isinstance(ids, list)
+                or not all(isinstance(item, str) and item for item in ids) or len(set(ids)) != len(ids)
+                or not (op == "class_patch" and not ids or op == "members_add" and ids
+                        or op == "member_remove" and len(ids) == 1)):
+            raise ValueError("Invalid class audit payload")

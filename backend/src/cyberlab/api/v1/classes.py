@@ -4,7 +4,7 @@ from base64 import b64decode, urlsafe_b64encode
 from collections.abc import Callable
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.api.deps import get_current_user, get_db_session
@@ -21,11 +21,12 @@ from cyberlab.api.schemas.classes import (
 )
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.db.models.classes import Class
+from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.models import UserView
+from cyberlab.events import bus
+from cyberlab.events.store import append_event
 
 router = APIRouter(prefix="/classes")
-# Mount in production with the same-transaction administrator audit (PR3).
-patch_router = APIRouter(prefix="/classes")
 CurrentUser = Annotated[UserView, Depends(get_current_user)]
 Database = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -97,10 +98,23 @@ async def _class_for_patch(class_id: str, request: Request, user: CurrentUser, d
     return row
 
 
-@patch_router.patch("/{class_id}", response_model=ClassView)
+async def _audit(db: Database, tasks: BackgroundTasks, user: UserView, row: Class, operation: str, ids: list[str]):
+    if user.role == "admin":
+        event = Event(event_id=ClassesRepository.new_id("evt_"), event_type="class.admin_mutation",
+                      actor_id=user.user_id, aggregate_type="class", aggregate_id=row.class_id,
+                      visibility="admin", session_id=None,
+                      payload_json={"operation": operation, "changed": True, "student_ids": ids})
+        # Function-scoped database dependencies commit before response background tasks.
+        tasks.add_task(bus.notify_committed, await append_event(db, event))
+
+
+@router.patch("/{class_id}", response_model=ClassView)
 async def patch_class(body: ClassPatchRequest, row: Annotated[Class, Depends(_class_for_patch)],
-                      db: Database) -> ClassView:
-    row = await ClassesRepository(db).patch(row, body.model_dump(exclude_unset=True))
+                      db: Database, user: CurrentUser, tasks: BackgroundTasks) -> ClassView:
+    changes = body.model_dump(exclude_unset=True)
+    if any(getattr(row, key) != value for key, value in changes.items()):
+        row = await ClassesRepository(db).patch(row, changes)
+        await _audit(db, tasks, user, row, "class_patch", [])
     return ClassView.model_validate(row)
 
 
@@ -118,15 +132,23 @@ async def list_members(class_id: str, user: CurrentUser, db: Database, status: M
     return _page([ClassMemberView.model_validate(row) for row in rows], limit, lambda item: item.student_id)
 
 
-@patch_router.post("/{class_id}/members", response_model=list[ClassMemberView])
-async def add_members(body: MemberAddRequest, row: Annotated[Class, Depends(_class_for_patch)], db: Database) -> list[ClassMemberView]:
+@router.post("/{class_id}/members", response_model=list[ClassMemberView])
+async def add_members(body: MemberAddRequest, row: Annotated[Class, Depends(_class_for_patch)],
+                      db: Database, user: CurrentUser, tasks: BackgroundTasks) -> list[ClassMemberView]:
     members = await ClassesRepository(db).add_members(row.class_id, body.student_ids)
     if members is None:
         raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters", {"field": "student_ids"})
+    changed, members = members
+    if changed:
+        await _audit(db, tasks, user, row, "members_add", changed)
     return [ClassMemberView.model_validate(member) for member in members]
 
 
-@patch_router.delete("/{class_id}/members/{student_id}", response_model=None, status_code=204)
-async def remove_member(student_id: str, row: Annotated[Class, Depends(_class_for_patch)], db: Database) -> None:
-    if not await ClassesRepository(db).remove_member(row.class_id, student_id):
+@router.delete("/{class_id}/members/{student_id}", response_model=None, status_code=204)
+async def remove_member(student_id: str, row: Annotated[Class, Depends(_class_for_patch)],
+                        db: Database, user: CurrentUser, tasks: BackgroundTasks) -> None:
+    changed = await ClassesRepository(db).remove_member(row.class_id, student_id)
+    if changed is None:
         raise PlatformError(404, "NOT_FOUND", "Member not found")
+    if changed:
+        await _audit(db, tasks, user, row, "member_remove", [student_id])
