@@ -1,20 +1,24 @@
-"""Read-only class and member API (phase2 §3.3.2)."""
+"""Class and member API (phase2 §3.3.2)."""
 
 from base64 import b64decode, urlsafe_b64encode
 from collections.abc import Callable
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.api.deps import get_current_user, get_db_session
 from cyberlab.api.middleware.errors import PlatformError
-from cyberlab.api.schemas.classes import ClassMemberView, ClassStatus, ClassView, MemberStatus, Page
+from cyberlab.api.schemas.classes import (
+    ClassCreateRequest, ClassMemberView, ClassPatchRequest, ClassStatus, ClassView, MemberStatus, Page,
+)
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.db.models.classes import Class
 from cyberlab.domain.auth.models import UserView
 
 router = APIRouter(prefix="/classes")
+# Mount in production with the same-transaction administrator audit (PR3).
+patch_router = APIRouter(prefix="/classes")
 CurrentUser = Annotated[UserView, Depends(get_current_user)]
 Database = Annotated[AsyncSession, Depends(get_db_session, scope="function")]
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -37,8 +41,11 @@ def _page[T](items: list[T], limit: int, key: Callable[[T], str]) -> Page[T]:
     return Page(items=items[:limit], next_cursor=cursor)
 
 
-async def _class(repo: ClassesRepository, user: UserView, class_id: str, *, members: bool = False) -> Class:
-    row = await repo.get(user.user_id, user.role, class_id) if not (members and user.role == "student") else None
+async def _class(repo: ClassesRepository, user: UserView, class_id: str, *,
+                 staff_only: bool = False, for_update: bool = False) -> Class:
+    row = None
+    if not staff_only or user.role in {"teacher", "admin"}:
+        row = await repo.get(user.user_id, user.role, class_id, for_update=for_update)
     if row is not None:
         return row
     if user.role == "admin":
@@ -56,6 +63,38 @@ async def list_classes(user: CurrentUser, db: Database, status: ClassStatus | No
     return _page([ClassView.model_validate(row) for row in rows], limit, lambda item: item.class_id)
 
 
+def _reject_idempotency_key(request: Request) -> None:
+    if any(name.lower() == b"idempotency-key" for name, _ in request.headers.raw):
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters", {"field": "Idempotency-Key"})
+
+
+async def _class_creator(request: Request, user: CurrentUser) -> str:
+    if user.role != "teacher":
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    _reject_idempotency_key(request)
+    return user.user_id
+
+
+@router.post("", response_model=ClassView, status_code=201)
+async def create_class(body: ClassCreateRequest, teacher_id: Annotated[str, Depends(_class_creator)],
+                       db: Database) -> ClassView:
+    row = await ClassesRepository(db).create(teacher_id, body.name, body.term)
+    return ClassView.model_validate(row)
+
+
+async def _class_for_patch(class_id: str, request: Request, user: CurrentUser, db: Database) -> Class:
+    row = await _class(ClassesRepository(db), user, class_id, staff_only=True, for_update=True)
+    _reject_idempotency_key(request)
+    return row
+
+
+@patch_router.patch("/{class_id}", response_model=ClassView)
+async def patch_class(body: ClassPatchRequest, row: Annotated[Class, Depends(_class_for_patch)],
+                      db: Database) -> ClassView:
+    row = await ClassesRepository(db).patch(row, body.model_dump(exclude_unset=True))
+    return ClassView.model_validate(row)
+
+
 @router.get("/{class_id}", response_model=ClassView)
 async def get_class(class_id: str, user: CurrentUser, db: Database) -> ClassView:
     return ClassView.model_validate(await _class(ClassesRepository(db), user, class_id))
@@ -65,6 +104,6 @@ async def get_class(class_id: str, user: CurrentUser, db: Database) -> ClassView
 async def list_members(class_id: str, user: CurrentUser, db: Database, status: MemberStatus = "active",
                        q: str | None = None, limit: Limit = 20, cursor: str | None = None) -> Page[ClassMemberView]:
     repo = ClassesRepository(db)
-    await _class(repo, user, class_id, members=True)
+    await _class(repo, user, class_id, staff_only=True)
     rows = await repo.members(class_id, status, q, _after(cursor), limit + 1)
     return _page([ClassMemberView.model_validate(row) for row in rows], limit, lambda item: item.student_id)

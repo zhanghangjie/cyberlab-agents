@@ -1,4 +1,6 @@
-"""Class reads through the real API PostgreSQL role and bearer authentication."""
+"""Class API through the real PostgreSQL role and bearer authentication."""
+
+import re
 
 import httpx
 import pytest
@@ -6,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyberlab.api import deps
+from cyberlab.api.v1.classes import patch_router
 from cyberlab.domain.auth.jwt import create_access_token
 from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH
 from cyberlab.main_api import create_app
@@ -28,17 +31,24 @@ async def classes_api(migrated_database, monkeypatch):
                                           "VALUES ('a','Class A','t1','active'), ('b','Class B','t2','archived')"))
             await connection.execute(text("INSERT INTO class_members (class_id,student_id,status) "
                                           "VALUES ('a','s1','active'), ('a','s2','active'), ('a','s3','removed')"))
-        transport = httpx.ASGITransport(app=create_app())
+        app = create_app()
+        app.include_router(patch_router, prefix="/api/v1")
+        transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            async def get(user_id, path="", *, expected=200, **params):
-                claims_role = "student" if user_id == "a1" else "admin"
-                token = create_access_token(user_id, claims_role, 300, DUMMY_PASSWORD_HASH)
+            async def request(method, user_id, path="", *, headers=(), **kwargs):
+                if user_id is not None:
+                    claims_role = "student" if user_id == "a1" else "admin"
+                    token = create_access_token(user_id, claims_role, 300, DUMMY_PASSWORD_HASH)
+                    headers = [("Authorization", f"Bearer {token}"), *headers]
                 url = "/api/v1/classes" + (f"/{path}" if path else "")
-                response = await client.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
+                return await client.request(method, url, headers=headers, **kwargs)
+
+            async def get(user_id, path="", *, expected=200, **params):
+                response = await request("GET", user_id, path, params=params)
                 assert response.status_code == expected
                 return response.json()
 
-            yield get, engine
+            yield get, engine, request
     finally:
         await engine.dispose()
 
@@ -48,7 +58,7 @@ def _ids(page, key="class_id"):
 
 
 async def test_class_reads_scoped_to_db_role(classes_api):
-    get, engine = classes_api
+    get, engine, _ = classes_api
     for user, view in (("t1", "teacher"), ("s1", "student"), ("a1", None)):
         expected = ["a", "b"] if user == "a1" else ["a"]
         assert _ids(await get(user)) == expected
@@ -72,7 +82,7 @@ async def test_class_reads_scoped_to_db_role(classes_api):
 
 
 async def test_class_members_scoped_to_teacher(classes_api):
-    get, _ = classes_api
+    get, _, _ = classes_api
     for user, paths in (("t1", ("b", "b/members")), ("s1", ("b", "a/members", "b/members"))):
         for path in paths:
             unknown = "missing/members" if path.endswith("/members") else "missing"
@@ -91,3 +101,81 @@ async def test_class_members_scoped_to_teacher(classes_api):
     assert _ids(await get("t1", "a/members", q="%"), "student_id") == []
     removed = await get("t1", "a/members", status="removed", q="aro")
     assert _ids(removed, "student_id") == ["s3"]
+
+
+_NAME = " " + "\U0001f642" * 126 + " "
+_TERM = "\U0001f642" * 32
+
+
+def test_class_create_openapi_and_patch_isolation():
+    spec = create_app().openapi()
+    assert "201" in spec["paths"]["/api/v1/classes"]["post"]["responses"]
+    assert "patch" not in spec["paths"]["/api/v1/classes/{class_id}"]
+    schema = spec["components"]["schemas"]["ClassCreateRequest"]
+    assert schema["required"] == ["name"]
+    assert {"type": "null"} in schema["properties"]["term"]["anyOf"]
+    assert {"type": "string", "maxLength": 32} in schema["properties"]["term"]["anyOf"]
+
+
+async def test_class_create_persists_teacher_and_nullable_term(classes_api):
+    _, engine, request = classes_api
+    for body in ({"name": "A"}, {"name": _NAME, "term": None}, {"name": "B", "term": _TERM}):
+        response = await request("POST", "t1", json=body)
+        assert response.status_code == 201
+        created = response.json()
+        class_id = created["class_id"]
+        assert re.fullmatch(r"cls_[0-7][0-9A-HJKMNP-TV-Z]{25}", class_id)
+        expected = (body["name"], "t1", body.get("term"), "active")
+        assert tuple(created[key] for key in ("name", "teacher_id", "term", "status")) == expected
+        async with engine.connect() as connection:
+            stored = await connection.execute(
+                text("SELECT name,teacher_id,term,status FROM classes WHERE class_id=:id"), {"id": class_id}
+            )
+            assert tuple(stored.one()) == expected
+
+
+async def test_class_patch_preserves_omitted_fields_and_clears_term(classes_api):
+    _, engine, request = classes_api
+    cases = (
+        ("t1", {"name": "A", "term": _TERM}, ("A", _TERM, "active")),
+        ("t1", {"name": _NAME}, (_NAME, _TERM, "active")),
+        ("a1", {"status": "archived"}, (_NAME, _TERM, "archived")),
+        ("t1", {"term": None}, (_NAME, None, "archived")),
+    )
+    for user_id, body, expected in cases:
+        response = await request("PATCH", user_id, "a", json=body)
+        assert response.status_code == 200
+        assert tuple(response.json()[key] for key in ("name", "term", "status")) == expected
+        async with engine.connect() as connection:
+            stored = await connection.execute(text("SELECT name,term,status FROM classes WHERE class_id='a'"))
+            assert tuple(stored.one()) == expected
+
+
+async def test_class_write_errors_leave_database_unchanged(classes_api):
+    _, engine, request = classes_api
+    async with engine.connect() as connection:
+        queries = ("SELECT * FROM classes ORDER BY class_id", "SELECT count(*) FROM events")
+        before = [(await connection.execute(text(query))).all() for query in queries]
+        for method, path in (("POST", ""), ("PATCH", "a")):
+            valid = {"name": "Renamed"}
+            for headers in ([("Idempotency-Key", "")], [("IDEMPOTENCY-KEY", "sensitive-value")],
+                            [("iDeMpOtEnCy-KeY", ""), ("Idempotency-Key", "sensitive-value")]):
+                rejected = await request(method, "t1", path, json=valid, headers=headers)
+                assert rejected.status_code == 400 and rejected.json()["error"]["code"] == "VALIDATION_ERROR"
+                assert "sensitive-value" not in rejected.text
+            for body in ({"name": ""}, {"name": None}, {"name": _NAME + "x"},
+                         {**valid, "term": _TERM + "x"}, {**valid, "status": None},
+                         {"name": "A\0B"}, {**valid, "term": "A\0B"}):
+                rejected = await request(method, "t1", path, json=body)
+                assert rejected.status_code == 400 and rejected.json()["error"]["code"] == "VALIDATION_ERROR"
+        headers = [("Idempotency-Key", "")]
+        for method, user_id, path, status, code in (
+            ("POST", None, "", 401, "UNAUTHENTICATED"), ("POST", "a1", "", 403, "FORBIDDEN"),
+            ("POST", "s1", "", 403, "FORBIDDEN"), ("PATCH", "s1", "a", 403, "FORBIDDEN"),
+            ("PATCH", "t1", "b", 403, "FORBIDDEN"), ("PATCH", "t1", "missing", 403, "FORBIDDEN"),
+            ("PATCH", "a1", "missing", 404, "NOT_FOUND"),
+        ):
+            rejected = await request(method, user_id, path, json=valid, headers=headers)
+            assert rejected.status_code == status and rejected.json()["error"]["code"] == code
+        after = [(await connection.execute(text(query))).all() for query in queries]
+        assert after == before
