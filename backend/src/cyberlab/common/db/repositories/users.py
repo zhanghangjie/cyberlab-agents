@@ -8,9 +8,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from cyberlab.db.models.users import User
 
@@ -119,3 +120,17 @@ class UsersRepository:
         )
         result = await self._session.execute(statement)
         return result.rowcount == 1
+
+    async def list_users(self, role: str | None, status: str | None, q: str | None, after: str | None, limit: int):
+        query = select(User).options(defer(User.password_hash, raiseload=True))
+        if role is not None:
+            query = query.where(User.role == role)
+        if status is not None:
+            query = query.where(User.status == status)
+        if after is not None:
+            query = query.where(User.user_id > after)
+        if q:
+            fields = (User.username, User.student_no, User.display_name)
+            matches = or_(*(field.icontains(q, autoescape=True) for field in fields))
+            query = query.where(False if "\0" in q else matches)
+        return (await self._session.scalars(query.order_by(User.user_id).limit(limit))).all()
