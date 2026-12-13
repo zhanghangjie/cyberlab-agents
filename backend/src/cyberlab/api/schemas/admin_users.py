@@ -1,0 +1,26 @@
+from typing import Literal
+
+from pydantic import Field, field_validator
+
+from cyberlab.domain.auth.models import ContractModel, UserView
+
+
+class UserCreateRequest(ContractModel):
+    username: str = Field(min_length=1, max_length=15, pattern=r"^[0-9]{1,15}$")
+    display_name: str = Field(min_length=1, max_length=64)
+    role: Literal["student", "teacher", "admin"]
+    student_no: str | None = Field(default=None, min_length=1, max_length=32)
+    email: str | None = Field(default=None, min_length=1, max_length=128)
+    initial_password: str | None = Field(default=None, min_length=8, max_length=128, repr=False)
+
+    @field_validator("display_name", "student_no", "email")
+    @classmethod
+    def reject_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\0" in value:
+            raise ValueError("Invalid text")
+        return value
+
+
+class UserCreatedResponse(ContractModel):
+    user: UserView
+    initial_password: str | None = Field(repr=False)
