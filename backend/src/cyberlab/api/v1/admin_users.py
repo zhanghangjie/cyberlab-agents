@@ -116,3 +116,20 @@ async def patch_user(user_id: str, body: UserPatchRequest, request: Request, db:
         setattr(user, key, value)
     await save_and_audit(db, tasks, actor, user, "patch", tuple(changes))
     return to_user_view(user)
+
+
+@router.post("/{user_id}/reset-password", response_model=UserCreatedResponse)
+async def reset_password(user_id: str, request: Request, response: Response, db: Database,
+                         actor: Admin, tasks: BackgroundTasks) -> UserCreatedResponse:
+    previous = await UsersRepository(db).get_by_id(user_id) if "\0" not in user_id else None
+    # Capture before populate_existing refreshes the identity map under the lock.
+    expected = previous.password_hash if previous else None
+    user = await locked_target(request, db, actor, user_id)
+    if user_id == actor.user_id or user.auth_provider != "local" or user.password_hash != expected:
+        raise PlatformError(409, "CONFLICT", "Password reset unavailable")
+    digest, temporary = await credentials(request)
+    user.password_hash = digest
+    user.must_change_password = True
+    await save_and_audit(db, tasks, actor, user, "reset_password")
+    response.headers["Cache-Control"] = "no-store"
+    return UserCreatedResponse(user=to_user_view(user), initial_password=temporary)
