@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyberlab.api import deps
+from cyberlab.common.db.repositories.users import UsersRepository
 from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.jwt import create_access_token
 from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH
@@ -290,3 +291,65 @@ async def test_admin_commit_failure(classes_api, monkeypatch, committed):
     async with engine.connect() as reader:
         assert not calls and await reader.scalar(text("SELECT count(*) FROM events")) == int(committed)
         assert await reader.scalar(text("SELECT name FROM classes WHERE class_id='a'")) == ("N" if committed else "Class A")
+
+
+@pytest.mark.parametrize("restore", [True, False])
+async def test_role_change_serializes_with_class_creation(classes_api, monkeypatch, restore):
+    _, engine, request = classes_api
+    barrier = asyncio.Barrier(2)
+    lock = UsersRepository.lock_users
+
+    async def race(self, *ids):
+        await barrier.wait()
+        return await lock(self, *ids)
+
+    monkeypatch.setattr(UsersRepository, "lock_users", race)
+    token = create_access_token("a1", "admin", 300, DUMMY_PASSWORD_HASH)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://test") as client:
+        create, change = await asyncio.wait_for(asyncio.gather(
+            request("PATCH", "a1", "b", json={"status": "active"}) if restore
+            else request("POST", "t2", json={"name": "Race"}),
+            client.patch("/api/v1/admin/users/t2", headers={"Authorization": f"Bearer {token}"},
+                         json={"role": "student"}),
+        ), 10)
+    outcomes = {(200, 409), (409, 200)} if restore else {(201, 409), (403, 200)}
+    assert (create.status_code, change.status_code) in outcomes
+    async with engine.connect() as conn:
+        role = await conn.scalar(text("SELECT role FROM users WHERE user_id='t2'"))
+        count = await conn.scalar(text("SELECT count(*) FROM classes WHERE teacher_id='t2' AND status='active'"))
+        assert (role, count) in {("student", 0), ("teacher", 1)}
+
+
+async def test_class_restore_after_teacher_role_change(classes_api):
+    _, engine, request = classes_api
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET role='student' WHERE user_id='t2'"))
+    result = await request("PATCH", "a1", "b", json={"status": "active"})
+    assert result.status_code == 409 and result.json()["error"]["code"] == "CONFLICT"
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT status FROM classes WHERE class_id='b'")) == "archived"
+        assert await conn.scalar(text("SELECT count(*) FROM events")) == 0
+
+
+@pytest.mark.parametrize("role,status,rotated,code", [
+    ("teacher", "active", False, 403), ("admin", "disabled", False, 403), ("admin", "active", True, 401),
+])
+async def test_restore_rechecks_actor_after_lock(classes_api, monkeypatch, role, status, rotated, code):
+    _, engine, request = classes_api
+    acquiring = asyncio.Event()
+    lock = UsersRepository.lock_users
+
+    async def observe(self, *ids):
+        acquiring.set()
+        return await lock(self, *ids)
+
+    monkeypatch.setattr(UsersRepository, "lock_users", observe)
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE users SET role=:role,status=:status,password_hash=:digest WHERE user_id='a1'"),
+                             {"role": role, "status": status, "digest": "rotated" if rotated else DUMMY_PASSWORD_HASH})
+        task = asyncio.create_task(request("PATCH", "a1", "b", json={"status": "active"}))
+        await asyncio.wait_for(acquiring.wait(), 5)
+    assert (await asyncio.wait_for(task, 5)).status_code == code
+    async with engine.connect() as reader:
+        assert await reader.scalar(text("SELECT status FROM classes WHERE class_id='b'")) == "archived"
+        assert await reader.scalar(text("SELECT count(*) FROM events")) == 0

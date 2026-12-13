@@ -40,6 +40,11 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
         or event.session_id is not None or not event.actor_id
     ):
         raise ValueError("Invalid class audit envelope")
+    if event.event_type == "user.admin_mutation" and (
+        visibility != "admin" or event.aggregate_type != "user" or not event.aggregate_id
+        or event.session_id is not None or not event.actor_id
+    ):
+        raise ValueError("Invalid user audit envelope")
     values = dict(
         event_id=event.event_id,
         event_type=event.event_type,
