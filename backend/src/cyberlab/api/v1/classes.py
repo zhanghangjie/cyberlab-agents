@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 
+from cyberlab.api import deps
 from cyberlab.api.deps import get_current_user, get_db_session
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.classes import (
@@ -25,6 +26,7 @@ from cyberlab.api.schemas.classes import (
     Page,
 )
 from cyberlab.common.db.repositories.classes import ClassesRepository
+from cyberlab.common.db.repositories.users import UsersRepository
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.models import UserView
@@ -82,7 +84,11 @@ def _reject_idempotency_key(request: Request) -> None:
         raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters", {"field": "Idempotency-Key"})
 
 
-async def _class_creator(request: Request, user: CurrentUser) -> str:
+async def _class_creator(request: Request, user: CurrentUser, db: Database) -> str:
+    if user.role != "teacher":
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    await UsersRepository(db).lock_users(user.user_id)
+    user = await get_current_user(request, await deps._bearer(request), db)
     if user.role != "teacher":
         raise PlatformError(403, "FORBIDDEN", "Forbidden")
     _reject_idempotency_key(request)
@@ -118,6 +124,10 @@ async def _audit(db: Database, tasks: BackgroundTasks, user: UserView, row: Clas
 async def patch_class(body: ClassPatchRequest, row: Annotated[Class, Depends(_class_for_patch)],
                       db: Database, user: CurrentUser, tasks: BackgroundTasks) -> ClassView:
     changes = body.model_dump(exclude_unset=True)
+    if row.status == "archived" and changes.get("status") == "active":
+        locked = await UsersRepository(db).lock_users(user.user_id, row.teacher_id)
+        if locked[row.teacher_id].role != "teacher":
+            raise PlatformError(409, "CONFLICT", "Class owner is no longer a teacher")
     if any(getattr(row, key) != value for key, value in changes.items()):
         row = await ClassesRepository(db).patch(row, changes)
         await _audit(db, tasks, user, row, "class_patch", [])

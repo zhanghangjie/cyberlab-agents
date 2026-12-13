@@ -8,7 +8,11 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from cyberlab.api import deps
 from cyberlab.api.deps import get_current_user, to_user_view
 from cyberlab.api.middleware.errors import PlatformError
-from cyberlab.api.schemas.admin_users import UserCreatedResponse, UserCreateRequest
+from cyberlab.api.schemas.admin_users import (
+    UserCreatedResponse,
+    UserCreateRequest,
+    UserPatchRequest,
+)
 from cyberlab.api.schemas.classes import Page
 from cyberlab.api.v1.classes import Database, Limit, _after, _page
 from cyberlab.common.db.repositories.classes import ClassesRepository
@@ -85,3 +89,30 @@ async def create_user(request: Request, response: Response, body: UserCreateRequ
     await save_and_audit(db, tasks, actor, user, "create")
     response.headers["Cache-Control"] = "no-store"
     return UserCreatedResponse(user=to_user_view(user), initial_password=temporary)
+
+
+async def locked_target(request: Request, db: Database, actor: UserView, user_id: str) -> User:
+    targets = () if "\0" in user_id else (user_id,)
+    locked = await lock_and_recheck(request, db, actor, *targets)
+    if user_id not in locked:
+        raise PlatformError(404, "NOT_FOUND", "User not found")
+    return locked[user_id]
+
+
+@router.patch("/{user_id}", response_model=UserView)
+async def patch_user(user_id: str, body: UserPatchRequest, request: Request, db: Database,
+                     actor: Admin, tasks: BackgroundTasks) -> UserView:
+    user = await locked_target(request, db, actor, user_id)
+    changes = {key: value for key, value in body.model_dump(exclude_unset=True).items()
+               if getattr(user, key) != value}
+    if not changes:
+        return to_user_view(user)
+    # The locked active actor remains an administrator, including during concurrent demotions.
+    if actor.user_id == user_id and ("role" in changes or "status" in changes):
+        raise PlatformError(409, "CONFLICT", "Cannot revoke own access")
+    if "role" in changes and await UsersRepository(db).has_active_assignment(user):
+        raise PlatformError(409, "CONFLICT", "User has an active class association")
+    for key, value in changes.items():
+        setattr(user, key, value)
+    await save_and_audit(db, tasks, actor, user, "patch", tuple(changes))
+    return to_user_view(user)

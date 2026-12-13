@@ -1,5 +1,6 @@
 """US-017. Real API role, authentication and administrator directory."""
 
+import asyncio
 import secrets
 
 import httpx
@@ -8,6 +9,7 @@ from sqlalchemy import text
 from test_classes import classes_api as classes_api  # noqa: PLC0414 - register the shared fixture
 
 from cyberlab.common.config import ConfigService
+from cyberlab.common.db.repositories.users import UsersRepository
 from cyberlab.domain.auth.jwt import create_access_token
 from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH, verify_password
 from cyberlab.events import bus
@@ -138,3 +140,75 @@ async def test_admin_user_change_is_audited(manage, classes_api, monkeypatch):
     async with engine.connect() as conn:
         assert not calls and await conn.scalar(text("SELECT count(*) FROM users")) == 6
         assert await conn.scalar(text("SELECT count(*) FROM events")) == 0
+
+
+async def test_admin_patch_actual_changes_only(manage, classes_api):
+    _, engine, _ = classes_api
+    body = {"status": "disabled", "display_name": "Alice", "email": "test@example.org"}
+    updated = await manage(method="PATCH", path="/s1", json=body)
+    assert updated.status_code == 200 and updated.json()["student_no"] == "0231001"
+    assert updated.json()["status"] == "disabled"
+    for unchanged in ({}, body):
+        assert (await manage(method="PATCH", path="/s1", json=unchanged)).json() == updated.json()
+    cleared = await manage(method="PATCH", path="/s1", json={"email": None, "student_no": None})
+    assert cleared.json()["email"] is None and cleared.json()["student_no"] is None
+    assert (await manage(method="PATCH", path="/s3", json={"role": "teacher"})).json()["role"] == "teacher"
+    async with engine.connect() as conn:
+        rows = (await conn.execute(text("SELECT * FROM events ORDER BY seq"))).all()
+        assert [r.aggregate_id for r in rows] == ["s1", "s1", "s3"]
+        assert [r.payload_json for r in rows] == [
+            {"operation": "patch", "changed_fields": fields}
+            for fields in (["email", "status"], ["email", "student_no"], ["role"])
+        ]
+
+
+async def test_admin_patch_rejections(manage, classes_api):
+    _, engine, _ = classes_api
+    body = {"role": "teacher"}
+    assert (await manage("t1", "PATCH", "/unknown", json=body)).status_code == 403
+    assert (await manage(method="PATCH", path="/unknown", json=body)).status_code == 404
+    for key in ("role", "display_name", "status", "username", "password_hash", "auth_provider"):
+        assert (await manage(method="PATCH", path="/s1", json={key: None})).status_code == 400
+    for invalid in ({"email": "a\0b"}, {"student_no": ""}, {"display_name": "a" * 65}):
+        assert (await manage(method="PATCH", path="/s1", json=invalid)).status_code == 400
+    for path, conflict in [("/s1", body), ("/t1", {"role": "student"}), ("/a1", body),
+                           ("/a1", {"status": "disabled"}), ("/s1", {"student_no": "0231003"})]:
+        assert (await manage(method="PATCH", path=path, json=conflict)).status_code == 409
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM events")) == 0
+        assert await conn.scalar(text("SELECT status FROM users WHERE user_id='a1'")) == "active"
+
+
+@pytest.mark.parametrize("change", [{"role": "teacher"}, {"status": "disabled"}])
+async def test_admin_rechecks_after_mutual_revocation(manage, classes_api, monkeypatch, change):
+    _, engine, _ = classes_api
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET role='admin' WHERE user_id='s3'"))
+    lock = UsersRepository.lock_users
+    barrier = asyncio.Barrier(2)
+
+    async def race(self, *ids):
+        await barrier.wait()
+        return await lock(self, *ids)
+
+    monkeypatch.setattr(UsersRepository, "lock_users", race)
+    responses = await asyncio.wait_for(asyncio.gather(
+        manage("a1", "PATCH", "/s3", json=change), manage("s3", "PATCH", "/a1", json=change),
+    ), 10)
+    assert sorted(r.status_code for r in responses) == [200, 403]
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM events")) == 1
+        assert await conn.scalar(text("SELECT count(*) FROM users WHERE role='admin' AND status='active'")) == 1
+
+
+async def test_role_change_serializes_with_member_add(manage, classes_api):
+    _, engine, request = classes_api
+    add, change = await asyncio.wait_for(asyncio.gather(
+        request("POST", "t1", "a/members", json={"student_ids": ["s3"]}),
+        manage(method="PATCH", path="/s3", json={"role": "teacher"}),
+    ), 10)
+    assert (add.status_code, change.status_code) in {(200, 409), (400, 200)}
+    async with engine.connect() as conn:
+        row = await conn.execute(text("SELECT u.role, m.status FROM users u JOIN class_members m "
+                                      "ON u.user_id=m.student_id WHERE m.student_id='s3' AND m.class_id='a'"))
+        assert tuple(row.one()) in {("teacher", "removed"), ("student", "active")}
