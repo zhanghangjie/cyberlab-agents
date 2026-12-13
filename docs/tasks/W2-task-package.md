@@ -188,3 +188,14 @@ T03 A 实计 307。下表替代 B 原 225/180 及暂缓记录。T03 累计 675/5
 | U4 恢复 | api/v1/admin_users.py 28、api/schemas/admin_users.py 6、common/db/repositories/users.py 8、integration/test_admin_users.py 72 | 114 | CSV 丢失凭据恢复、旧密码及 JWT 失效、强制改密、禁用不解禁、自重置与 OIDC 拒绝、并发和回滚 |
 
 保留既有验收。管理员事件按 §3.8.3 登记，事件计数 50→51。读取权限负向验收在现有事件查询接口实现时接入，W2 验证两种 SSE 范围均排除用户事件，不把未实现的历史查询计为通过。
+
+### 权重选版与写入（R-044 P0-4，phase2 v1.21）
+
+原 179 行估算未涵盖审计、并发及历史选版，改为两段，累计 500，停点 400，单 PR ≤250。每段到 200 先核对剩余量。S 和 T 沿用上文。契约与本任务包单独交付，phase2 50、任务包 10、R-044 2、PROGRESS 2，上限 150。
+
+| 阶段 | 逐文件估算 | 必验 |
+|---|---|---|
+| WT1 选版与模型 187 | S/api/schemas/weights.py 40、S/common/db/repositories/weight_configs.py 92、T/integration/test_weights.py 55 | 复用真实迁移与种子，同快照班级优先、未来生效、同刻排序、旧版本保留、并发串行 |
+| WT2 路由与事件 233 | S/events/types.py 15、S/events/store.py 8、T/unit/test_event_types.py 20、S/api/v1/classes.py 22、S/api/v1/admin_weights.py 54、S/main_api.py 2、T/integration/test_weights.py 112 | 保留前表测试名，锁后权限、跨班、归档、幂等头、非法总和无写、重复写、审计回滚与提交后通知、敏感字段拒绝 |
+
+未接入评价消费者前不得宣称评估链路已验收。E01 复用实际读取入口验证生效，不回写既有快照。
