@@ -109,3 +109,34 @@ async def test_csv_audit_atomicity(classes_api, monkeypatch):
         assert await reader.scalar(text("SELECT count(*) FROM class_members WHERE status='active'")) == 2
         assert (await send(request, b"090,A,,")).json()["created"] == 1
         assert len(calls) == 1 and calls[0] is not None
+
+
+async def test_csv_near_limit_new_accounts(classes_api):
+    _, engine, request = classes_api
+    size = 490
+    numbers = [f"8800{i:04d}" for i in range(size)]
+    data = "".join(f"{number},Synthetic {i},,\n" for i, number in enumerate(numbers)).encode()
+    started = asyncio.get_running_loop().time()
+    response = await send(request, data)
+    elapsed = asyncio.get_running_loop().time() - started
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    result = response.json()
+    counts = [result[key] for key in ("total_rows", "created", "added", "skipped", "failed")]
+    print(f"CSV rows={counts[0]} created={counts[1]} failed={counts[4]} elapsed_s={elapsed:.3f}")
+    assert counts == [size, size, 0, 0, 0]
+    statuses = [(row["student_no"], row["status"]) for row in result["rows"]]
+    assert statuses == [(number, "created") for number in numbers]
+    async with engine.connect() as reader:
+        persisted = await reader.execute(text("""
+            SELECT u.user_id, u.student_no FROM users u JOIN class_members m ON u.user_id=m.student_id
+            WHERE u.role='student' AND u.status='active' AND u.must_change_password
+              AND u.password_hash LIKE '$argon2id$%' AND u.student_no=ANY(CAST(:numbers AS text[]))
+              AND m.class_id='a' AND m.status='active' ORDER BY u.student_no
+        """), {"numbers": numbers})
+        rows = persisted.all()
+        assert len(rows) == size and [row.student_no for row in rows] == numbers
+        audit = (await reader.execute(text("""
+            SELECT payload_json FROM events WHERE event_type='class.admin_mutation'
+              AND aggregate_id='a' AND actor_id='a1' AND visibility='admin'
+        """))).scalar_one()
+        assert audit == {"operation": "members_add", "student_ids": [row.user_id for row in rows], "changed": True}
