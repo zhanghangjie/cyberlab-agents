@@ -83,3 +83,24 @@ async def test_reconnect_reloads(lab, monkeypatch, caplog, fault):
         await _change(writer, event=None)
     await _wait_for(lambda: service.get_int("elo.k_factor") == 1)
     assert service._cursor == (seq or 0)
+
+
+async def test_restart_after_listener_disconnect(lab):
+    service, writer = lab
+    count = "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND usename=current_user"
+    baseline = await writer.fetchval(count)
+    clock = asyncio.get_running_loop().time
+    for value in (21, 22):
+        await service.start()
+        assert await writer.fetchval(count) == baseline + 1
+        started = clock()
+        service._connection.terminate()
+        seq = await _change(writer, value)
+        await _wait_for(lambda: service._cursor == seq)
+        elapsed = clock() - started
+        assert service.get_int("elo.k_factor") == value
+        await service.stop()
+        async with asyncio.timeout(3):
+            while (remaining := await writer.fetchval(count)) != baseline:
+                await asyncio.sleep(0.02)
+        print(f"Config seq={seq} recovery_ms={elapsed*1000:.1f} connections={baseline}->{remaining}")
