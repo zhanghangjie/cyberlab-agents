@@ -1,6 +1,6 @@
 """§2.6 数据驱动矩阵 vs 真实 PostgreSQL 逐格比对（R-019）。
 
-夹具见 conftest.contract_database：隔离临时库、角色真实 DSN、Alembic 至 0003。
+夹具见 conftest.contract_database：隔离临时库、角色真实 DSN、Alembic 至 0003 及新增的 0004。
 断言允许权限存在、矩阵外权限不存在；覆盖 events/evaluation_revisions/
 learning_signals/terminal_tickets/policy_events 关键格。
 """
@@ -97,8 +97,13 @@ def test_matrix_matches_information_schema(contract_database: ContractDatabase) 
         "pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()) "
         "AS db_owner, (SELECT pg_get_userbyid(nspowner) FROM pg_namespace "
         "WHERE nspname = 'public') AS schema_owner", True)[0]
-    assert (meta["version"], meta["db_owner"], meta["schema_owner"]) == (
-        "0003", "cyberlab_migrate", "cyberlab_migrate")
+    if contract_database.revision == "0003":
+        assert (meta["version"], meta["db_owner"], meta["schema_owner"]) == (
+            "0003", "cyberlab_migrate", "cyberlab_migrate")
+    else:
+        assert contract_database.revision == "0004"
+        assert (meta["version"], meta["db_owner"], meta["schema_owner"]) == (
+            "0004", "cyberlab_migrate", "cyberlab_migrate")
     sequence = _sql(
         admin, "SELECT c.relkind::text AS kind, pg_get_userbyid(c.relowner) AS owner FROM "
         "pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' "
