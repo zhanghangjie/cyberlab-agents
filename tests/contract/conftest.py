@@ -1,7 +1,7 @@
 """tests/contract 自包含 PG 夹具（R-019；不 import backend/tests/conftest.py）。
 
 护栏（无覆盖开关）：库名以 _test 结尾、host 仅回环/CI 服务名、集群无其他库；随机口令不恢复；
-临时库 owner=migrate；migrate 真实 DSN 跑 Alembic 至 0003；业务角色真实 DSN；结束 DROP；
+临时库 owner=migrate；migrate 真实 DSN 跑 Alembic 至 0003 及新增的 0004；业务角色真实 DSN；结束 DROP；
 不 DROP 预存角色；错误消息不含口令。
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ import asyncpg
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import URL, make_url
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -33,6 +34,7 @@ ConnectKwargs = dict[str, object]
 
 @dataclass(frozen=True)
 class ContractDatabase:
+    revision: str
     role_kwargs: Mapping[str, ConnectKwargs] = field(repr=False)
     admin_kwargs: ConnectKwargs = field(repr=False)
 
@@ -123,13 +125,13 @@ def _temp_name(base: str) -> str:
     return f"{stem[: 63 - len(suffix)]}{suffix}"
 
 
-def _alembic_upgrade(db_url: str) -> None:
+def _alembic_upgrade(db_url: str, target: str) -> None:
     config = Config(str(ALEMBIC_INI))
     config.set_main_option("sqlalchemy.url", db_url)
     previous = os.environ.get("CYBERLAB_DATABASE_URL")
     os.environ["CYBERLAB_DATABASE_URL"] = db_url
     try:
-        command.upgrade(config, "head")
+        command.upgrade(config, target)
     finally:
         if previous is None:
             os.environ.pop("CYBERLAB_DATABASE_URL", None)
@@ -137,9 +139,19 @@ def _alembic_upgrade(db_url: str) -> None:
             os.environ["CYBERLAB_DATABASE_URL"] = previous
 
 
-@pytest.fixture(scope="session")
-def contract_database() -> Iterator[ContractDatabase]:
-    """护栏 → 角色 → 建库（owner=migrate）→ Alembic 0003 → 结束 DROP。"""
+def _matrix_revisions() -> tuple[str, ...]:
+    scripts = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+    head = scripts.get_current_head()
+    if head == "0003":
+        return ("0003",)
+    if head != "0004" or scripts.get_revision(head).down_revision != "0003":
+        raise RuntimeError("未登记的权限矩阵迁移版本")
+    return ("0003", "0004")
+
+
+@pytest.fixture(scope="session", params=_matrix_revisions())
+def contract_database(request: pytest.FixtureRequest) -> Iterator[ContractDatabase]:
+    """护栏 → 角色 → 建库（owner=migrate）→ Alembic 指定版本 → 结束 DROP。"""
     raw = os.environ.get("CYBERLAB_DATABASE_URL", "").strip()
     if not raw:
         pytest.fail("CYBERLAB_DATABASE_URL 未设置：tests/contract DB 测试需要隔离 PG16 "
@@ -173,10 +185,12 @@ def contract_database() -> Iterator[ContractDatabase]:
         asyncio.run(_run_sql(temp_admin, "ALTER SCHEMA public OWNER TO cyberlab_migrate"))
         try:
             _alembic_upgrade(
-                _url_for(url, "cyberlab_migrate", passwords["cyberlab_migrate"], name))
+                _url_for(url, "cyberlab_migrate", passwords["cyberlab_migrate"], name),
+                "head" if request.param == _matrix_revisions()[-1] else request.param)
         except Exception as exc:  # noqa: BLE001 - 只输出异常类型
-            pytest.fail(f"Alembic upgrade head 失败：{type(exc).__name__}", pytrace=False)
+            pytest.fail(f"Alembic upgrade {request.param} 失败：{type(exc).__name__}", pytrace=False)
         yield ContractDatabase(
+            request.param,
             {role: _kwargs(make_url(_url_for(url, role, passwords[role], name)))
              for role in BUSINESS_ROLES}, temp_admin)
     finally:
