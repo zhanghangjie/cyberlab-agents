@@ -24,3 +24,17 @@ class UserCreateRequest(ContractModel):
 class UserCreatedResponse(ContractModel):
     user: UserView
     initial_password: str | None = Field(repr=False)
+
+
+class UserPatchRequest(ContractModel):
+    # Missing non-nullable attributes are ignored by model_dump(exclude_unset=True).
+    display_name: str = Field(default_factory=lambda: None, min_length=1, max_length=64)
+    role: Literal["student", "teacher", "admin"] = Field(default_factory=lambda: None)
+    status: Literal["active", "disabled"] = Field(default_factory=lambda: None)
+    student_no: str | None = Field(default=None, min_length=1, max_length=32)
+    email: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("display_name", "student_no", "email")
+    @classmethod
+    def reject_nul(cls, value: str | None) -> str | None:
+        return UserCreateRequest.reject_nul(value)

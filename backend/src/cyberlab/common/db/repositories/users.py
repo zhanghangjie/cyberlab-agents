@@ -13,6 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from cyberlab.db.models.class_members import ClassMember
+from cyberlab.db.models.classes import Class
 from cyberlab.db.models.users import User
 
 USERNAME_UNIQUE_CONSTRAINT = "ux_users_username"
@@ -150,3 +152,14 @@ class UsersRepository:
                 raise
             return False
         return True
+
+    async def has_active_assignment(self, user: User) -> bool:
+        if user.role == "teacher":
+            bound = select(Class.class_id).where(Class.teacher_id == user.user_id, Class.status == "active")
+        elif user.role == "student":
+            bound = select(ClassMember.class_id).where(
+                ClassMember.student_id == user.user_id, ClassMember.status == "active",
+            )
+        else:
+            return False
+        return bool(await self._session.scalar(select(bound.exists())))
