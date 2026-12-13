@@ -111,6 +111,7 @@ class TempDatabase:
     """
 
     name: str
+    target: str
     url: str = field(repr=False)
     connect_kwargs: ConnectKwargs = field(repr=False)
     admin_url: str = field(repr=False)
@@ -364,10 +365,15 @@ def cluster_roles(configured_database_url: str) -> ClusterRoles:
 
 
 @pytest.fixture()
+def migration_target() -> str:
+    return "head"
+
+
+@pytest.fixture()
 def migrated_database(
-    configured_database_url: str, cluster_roles: ClusterRoles
+    configured_database_url: str, cluster_roles: ClusterRoles, migration_target: str
 ) -> Iterator[TempDatabase]:
-    """创建唯一临时库；migrate 角色跑 ``alembic upgrade head``（至 0003）；结束 DROP。"""
+    """创建唯一临时库；migrate 角色跑 ``alembic upgrade head``（或指定 0003）；结束 DROP。"""
     admin_url = make_url(configured_database_url)
     assert admin_url.database is not None  # configured_database_url 已校验
     config_name = admin_url.database
@@ -387,9 +393,10 @@ def migrated_database(
         role_urls = {
             role: cluster_roles.url_for(role, temp_name) for role in BUSINESS_ROLES
         }
-        run_alembic(migrate_url, "upgrade", "head")
+        run_alembic(migrate_url, "upgrade", migration_target)
         yield TempDatabase(
             name=temp_name,
+            target=migration_target,
             url=migrate_url,
             connect_kwargs=_connect_kwargs(make_url(migrate_url)),
             admin_url=admin_url.set(database=temp_name).render_as_string(
