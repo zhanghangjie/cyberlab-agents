@@ -178,13 +178,13 @@ T03 A 实计 307。下表替代 B 原 225/180 及暂缓记录。T03 累计 675/5
 
 ### US-017 用户管理与账号恢复（R-044，phase2 v1.20）
 
-替代原 admin/users 单段 320 行估算。U1–U3 累计 525/420，U4 独立 150/120。单 PR ≤250。每次达到停点复核增删量、余量和必要验收，条件满足即续行。复用已有授权和管理员可见 EventBus，禁止将一次性凭据写入日志、审计或重放缓存。
+替代原 admin/users 单段 320 行估算。U1–U3 累计 550/440，U4 独立 150/120。单 PR ≤250。每次达到停点复核增删量、余量和必要验收，条件满足即续行。复用已有授权和管理员可见 EventBus，禁止将一次性凭据写入日志、审计或重放缓存。
 
 | 阶段 | 许可与逐文件估算（相对 S，测试相对 T） | 合计 | 必验 |
 |---|---|---:|---|
 | U1 查询 | api/v1/admin_users.py 30、common/db/repositories/users.py 17、main_api.py 2、integration/test_admin_users.py 48 | 97 | DB 角色、分页、组合筛选和敏感字段排除 |
 | U2 创建 | api/v1/admin_users.py 65、api/schemas/admin_users.py 23、common/db/repositories/users.py 30、events/types.py 13、events/store.py 6、unit/test_event_types.py 15、integration/test_admin_users.py 62 | 214 | 生成与指定密码、唯一冲突、拒幂等头、事务回滚、通知和载荷限制 |
-| U3 修改 | api/v1/admin_users.py 38、api/schemas/admin_users.py 20、common/db/repositories/users.py 25、integration/test_admin_users.py 70、api/v1/classes.py 10、integration/test_classes.py 25 | 188 | null、禁用与改角色、锁后复核、并发互降权、教师建班与改角色串行、拒绝及无变化无事件 |
+| U3 修改 | api/v1/admin_users.py 38、api/schemas/admin_users.py 20、common/db/repositories/users.py 25、integration/test_admin_users.py 70、api/v1/classes.py 10、integration/test_classes.py 25 | 188 | null、禁用与改角色、锁后复核、并发互降权、教师建班、归档班恢复与改角色串行、拒绝及无变化无事件 |
 | U4 恢复 | api/v1/admin_users.py 28、api/schemas/admin_users.py 6、common/db/repositories/users.py 8、integration/test_admin_users.py 72 | 114 | CSV 丢失凭据恢复、旧密码及 JWT 失效、强制改密、禁用不解禁、自重置与 OIDC 拒绝、并发和回滚 |
 
 保留既有验收。管理员事件按 §3.8.3 登记，事件计数 50→51。读取权限负向验收在现有事件查询接口实现时接入，W2 验证两种 SSE 范围均排除用户事件，不把未实现的历史查询计为通过。

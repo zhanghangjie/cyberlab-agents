@@ -1332,7 +1332,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | GET | `/classes` | 登录，按数据库角色裁剪 | 查询（§3.3.1）→ `Page<ClassView>` | 400 VALIDATION_ERROR, 401, 403 | US-011, US-012, §3.3.2 |
 | POST | `/classes` | 教师 | `ClassCreateRequest` → 201 `ClassView` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN | US-011, §3.3.2 |
 | GET | `/classes/{class_id}` | 本班教师、active 成员学生或管理员 | 无 → `ClassView` | 401, 403 FORBIDDEN, 404 NOT_FOUND | US-011, §3.3.2 |
-| PATCH | `/classes/{class_id}` | 本班教师或管理员 | `ClassPatchRequest` → `ClassView` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 500 INTERNAL_ERROR | US-011, §3.3.2 |
+| PATCH | `/classes/{class_id}` | 本班教师或管理员 | `ClassPatchRequest` → `ClassView` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT, 500 INTERNAL_ERROR | US-011, §3.3.2、§3.3.3 |
 | GET | `/classes/{class_id}/members` | 本班教师或管理员 | 查询（§3.3.1）→ `Page<ClassMemberView>` | 401, 403 FORBIDDEN, 404 NOT_FOUND | US-011, §3.3.2 |
 | POST | `/classes/{class_id}/members` | 本班教师或管理员 | `MemberAddRequest` → 200 `ClassMemberView[]` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT, 500 INTERNAL_ERROR | US-011, §3.3.2 |
 | POST | `/classes/{class_id}/members/import` | 本班教师/管理员 | `multipart/form-data`（`file`）→ 200 `MemberImportResponse` | 400 VALIDATION_ERROR, 401, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT, 422 CSV_IMPORT_FAILED, 500 INTERNAL_ERROR | US-011, C-10, §5.14 |
@@ -1522,6 +1522,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 - PATCH 省略字段保持原值，仅 email、student_no 可显式传 null 清空。空对象或同值返回 200 原视图，不写事件。不得修改用户名、凭据与认证源。禁止自禁用、自降权或移除最后一个 active 管理员。教师仍负责 active 班级或学生仍是 active 成员时，不得改为其他角色。以上状态冲突返回 409 `CONFLICT`，不自动迁移班级或删除历史。禁用、改角色提交后按现有 §0.1、§3.7 重新鉴权。
 - 重置仅限其他 local 账号，自重置或目标为 oidc 返回 409 `CONFLICT`。不修改角色、班级、账号状态，disabled 账号重置后仍禁用。每次成功重置均轮换密码，禁止自动重试。提交后旧密码和旧 JWT 立即失效，活动流按 §3.7 在下一批终止。验收须覆盖 CSV 建号响应丢失后由管理员恢复、并发撤权和回滚无泄漏。
 - 教师建班与管理员修改该教师角色在同一 `users` 行上串行化，锁持有至事务结束。建班取得锁后重新核验凭据、账号状态和教师角色，失权按鉴权规则拒绝。改角色取得锁后按最新已提交状态检查 active 班级，已有任教班级则拒绝改离教师角色（409 `CONFLICT`）。
+- 班级 PATCH 将 archived 恢复为 active 时，与负责人角色变更在该班 `teacher_id` 对应的同一 `users` 行上串行化，锁持有至事务结束。锁后复核负责人仍为教师，否则返回 409 `CONFLICT`，整次请求无变更、不写审计事件。
 - 重置在请求授权后、申请行锁前读取目标当前密码哈希，锁后以数据库最新值比对。等待期间密码发生变化时返回 409 `CONFLICT`，不覆盖新凭据、不写审计事件、不通知。重置只由服务端按 §5.14 安全随机生成新密码，长度为 max(12, `auth.password_min_length`) 至 128 位（含边界），策略无法满足时返回 422 `INVALID_PASSWORD`，无写入。
 
 ### 3.4 核心 TypeScript 契约（前端唯一来源，含 A-09 补齐）
