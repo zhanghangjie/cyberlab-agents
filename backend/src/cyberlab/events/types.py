@@ -51,6 +51,8 @@ EVENT_SCHEMAS = {  # Phase2 §3.8
     "terminal.close": ("teacher", dict(terminal_session_id=str, reason=str, duration_ms=int)),
     "blackboard.updated": ("admin", dict(session_id=str, namespace=str, keys=list[str], version=int, actor_kind=str)),
     "system.config_updated": ("admin", dict(config_key=str, effect_scope=str, updated_by=str)),
+    "user.admin_mutation": ("admin", {"operation": Literal["create", "patch", "reset_password"],
+                                      "changed_fields": list[str]}),
     "class.admin_mutation": ("admin", {"operation": Literal["class_patch", "members_add", "member_remove"],
                                            "changed": bool, "student_ids": list[str]}),
     "system.reconciled": ("admin", dict(reaped_count=int, missing_count=int, adopted_count=int, orphan_networks_reclaimed=int)),
@@ -71,3 +73,10 @@ def validate_payload_safety(event_type: str, payload: dict[str, object]) -> None
                 or not (op == "class_patch" and not ids or op == "members_add" and ids
                         or op == "member_remove" and len(ids) == 1)):
             raise ValueError("Invalid class audit payload")
+    if event_type == "user.admin_mutation":
+        fields, op = payload.get("changed_fields"), payload.get("operation")
+        allowed = ("display_name", "email", "role", "status", "student_no")
+        if (not isinstance(fields, list) or any(f not in allowed for f in fields)
+                or fields != sorted(set(fields))
+                or not (op == "patch" and fields or op in ("create", "reset_password") and not fields)):
+            raise ValueError("Invalid user audit payload")

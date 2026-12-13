@@ -134,3 +134,19 @@ class UsersRepository:
             matches = or_(*(field.icontains(q, autoescape=True) for field in fields))
             query = query.where(False if "\0" in q else matches)
         return (await self._session.scalars(query.order_by(User.user_id).limit(limit))).all()
+
+    async def lock_users(self, *ids: str) -> dict[str, User]:
+        statement = (select(User).where(User.user_id.in_(ids)).order_by(User.user_id)
+                     .with_for_update().execution_options(populate_existing=True))
+        return {user.user_id: user for user in await self._session.scalars(statement)}
+
+    async def save_managed_user(self, user: User) -> bool:
+        """False only on identity collision. Caller must abort that transaction."""
+        self._session.add(user)
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            if _constraint_name(exc) not in (USERNAME_UNIQUE_CONSTRAINT, "ux_users_student_no"):
+                raise
+            return False
+        return True
