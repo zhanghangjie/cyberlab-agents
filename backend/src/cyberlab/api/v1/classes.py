@@ -192,7 +192,10 @@ async def import_members(request: Request, response: Response, row: Annotated[Cl
             records = parse_csv(await upload.read(), limit)
     except (ValueError, HTTPException):
         raise PlatformError(422, "CSV_IMPORT_FAILED", "Invalid CSV import") from None
-    changed = await import_students(ClassesRepository(db), row.class_id, records)
+    minimum = request.app.state.config_service.get_int("auth.password_min_length")
+    if minimum > 128:
+        raise PlatformError(422, "INVALID_PASSWORD", "Password policy unavailable")
+    changed = await import_students(ClassesRepository(db), row.class_id, records, minimum)
     if changed:
         await _audit(db, tasks, user, row, "members_add", changed)
     response.headers["Cache-Control"] = "no-store"

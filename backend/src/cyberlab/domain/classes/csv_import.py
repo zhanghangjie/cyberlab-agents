@@ -85,7 +85,9 @@ def parse_csv(data: bytes, max_rows: int) -> list[ImportRow]:
     return rows
 
 
-async def import_students(repo: ClassesRepository, class_id: str, rows: list[ImportRow]) -> list[str]:
+async def import_students(
+    repo: ClassesRepository, class_id: str, rows: list[ImportRow], minimum_password_length: int,
+) -> list[str]:
     valid = [row for row in rows if row.code is None]
     accounts = await repo.import_accounts([r.student_no for r in valid], [r.username for r in valid])
     numbers = {user.student_no: user for user in accounts}
@@ -109,7 +111,8 @@ async def import_students(repo: ClassesRepository, class_id: str, rows: list[Imp
             targets[account.user_id] = row
 
     new.sort(key=lambda row: row.username)  # Stable for repeated usernames.
-    passwords = [secrets.token_urlsafe(18) for _ in new]
+    length = max(24, minimum_password_length)
+    passwords = [secrets.token_urlsafe(96)[:length] for _ in new]
     hashes = await asyncio.gather(*(hash_password_async(value) for value in passwords))
     ids = await repo.insert_students(new, hashes) if new else []
     for row, password, student_id in zip(new, passwords, ids, strict=True):
