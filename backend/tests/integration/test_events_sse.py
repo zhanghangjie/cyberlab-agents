@@ -187,3 +187,39 @@ async def test_sse_future_cursor_ping_and_timeout(lab):
     batches = stream.batches(asyncio.Event(), ticks.__next__)
     assert await anext(batches) == []
     assert await anext(batches, None) is None
+
+
+async def test_parallel_replay_after_disconnect(lab, monkeypatch, migrated_database):
+    engine, _ = lab
+    monkeypatch.setattr(events, "DATABASE_URL", migrated_database.role_urls["cyberlab_api"])
+    app = create_app(lambda: ConfigService(events.DATABASE_URL))
+    path = "/api/v1/events/stream"
+    clock = asyncio.get_running_loop().time
+
+    async def read(user, scope, target, cursor, expected):
+        incoming, sent = asyncio.Queue(), asyncio.Queue()
+        headers = subscribe(user, scope, target, (str(cursor).encode(),)).request.scope["headers"]
+        query = f"scope_type={scope}&scope_id={target}".encode()
+        request = dict(type="http", method="GET", path=path, headers=headers, query_string=query)
+        task = asyncio.create_task(app(request, incoming.get, sent.put))
+        try:
+            assert (await sent.get())["status"] == 200
+            for seq in expected:
+                assert (await sent.get())["body"].startswith(f"id: {seq}\n".encode())
+        finally:
+            await incoming.put({"type": "http.disconnect"})
+            await task
+
+    async with app.router.lifespan_context(app), asyncio.timeout(12):
+        cursor = 0
+        for index in range(3):
+            async with engine.begin() as writer:
+                await emit(writer, f"outside{index}", "sb")
+                staff = await emit(writer, f"teacher{index}", vis="teacher")
+                shared = await emit(writer, f"shared{index}")
+            started = clock()
+            await asyncio.gather(read("t1", "class", "a", cursor, [staff, shared]),
+                                 read("s3", "session", "sa", cursor, [shared]))
+            print(f"SSE cursor={cursor}->{shared} replay_ms={(clock()-started)*1000:.1f} checked_out={engine.pool.checkedout()}")
+            assert not app.state.subscribers and engine.pool.checkedout() == 0
+            cursor = shared

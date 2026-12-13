@@ -353,3 +353,24 @@ async def test_restore_rechecks_actor_after_lock(classes_api, monkeypatch, role,
     async with engine.connect() as reader:
         assert await reader.scalar(text("SELECT status FROM classes WHERE class_id='b'")) == "archived"
         assert await reader.scalar(text("SELECT count(*) FROM events")) == 0
+
+
+async def test_concurrent_admin_membership_audit(classes_api):
+    _, engine, request = classes_api
+    started = asyncio.get_running_loop().time()
+    async with asyncio.timeout(10):
+        for method, suffix, body, status in (("POST", "", {"student_ids": ["s3"]}, 200),
+                                              ("DELETE", "/s3", None, 204)):
+            writes = [request(method, "a1", "a/members" + suffix, json=body) for _ in range(2)]
+            responses = await asyncio.gather(*writes)
+            assert [response.status_code for response in responses] == [status, status]
+    async with engine.connect() as reader:
+        row = await reader.execute(text("SELECT status, removed_at FROM class_members WHERE class_id='a' AND student_id='s3'"))
+        state, removed_at = row.one()
+        assert state == "removed" and removed_at is not None
+        events = (await reader.execute(text("SELECT * FROM events ORDER BY seq"))).all()
+        for event, op in zip(events, ["members_add", "member_remove"], strict=True):
+            assert (event.event_type, event.actor_id, event.aggregate_id) == ("class.admin_mutation", "a1", "a")
+            assert event.payload_json == {"operation": op, "changed": True, "student_ids": ["s3"]}
+        elapsed = asyncio.get_running_loop().time() - started
+        print(f"Membership writes=4 mutations={len(events)} elapsed_ms={elapsed*1000:.1f}")
