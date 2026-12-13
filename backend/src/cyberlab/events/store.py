@@ -35,6 +35,11 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
     visibility = EVENT_SCHEMAS[event.event_type][0] if event.visibility is None else event.visibility
     if event.event_type == "policy.masked" and visibility == "student":
         raise ValueError("Invalid policy.masked visibility")
+    if event.event_type == "weight.admin_mutation" and (
+        visibility != "admin" or event.aggregate_type != "weight_config" or not event.aggregate_id
+        or event.session_id is not None or not event.actor_id
+    ):
+        raise ValueError("Invalid weight audit envelope")
     if event.event_type == "class.admin_mutation" and (
         visibility != "admin" or event.aggregate_type != "class" or not event.aggregate_id
         or event.session_id is not None or not event.actor_id
