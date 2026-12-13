@@ -329,3 +329,27 @@ async def test_class_restore_after_teacher_role_change(classes_api):
     async with engine.connect() as conn:
         assert await conn.scalar(text("SELECT status FROM classes WHERE class_id='b'")) == "archived"
         assert await conn.scalar(text("SELECT count(*) FROM events")) == 0
+
+
+@pytest.mark.parametrize("role,status,rotated,code", [
+    ("teacher", "active", False, 403), ("admin", "disabled", False, 403), ("admin", "active", True, 401),
+])
+async def test_restore_rechecks_actor_after_lock(classes_api, monkeypatch, role, status, rotated, code):
+    _, engine, request = classes_api
+    acquiring = asyncio.Event()
+    lock = UsersRepository.lock_users
+
+    async def observe(self, *ids):
+        acquiring.set()
+        return await lock(self, *ids)
+
+    monkeypatch.setattr(UsersRepository, "lock_users", observe)
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE users SET role=:role,status=:status,password_hash=:digest WHERE user_id='a1'"),
+                             {"role": role, "status": status, "digest": "rotated" if rotated else DUMMY_PASSWORD_HASH})
+        task = asyncio.create_task(request("PATCH", "a1", "b", json={"status": "active"}))
+        await asyncio.wait_for(acquiring.wait(), 5)
+    assert (await asyncio.wait_for(task, 5)).status_code == code
+    async with engine.connect() as reader:
+        assert await reader.scalar(text("SELECT status FROM classes WHERE class_id='b'")) == "archived"
+        assert await reader.scalar(text("SELECT count(*) FROM events")) == 0

@@ -121,11 +121,14 @@ async def _audit(db: Database, tasks: BackgroundTasks, user: UserView, row: Clas
 
 
 @router.patch("/{class_id}", response_model=ClassView)
-async def patch_class(body: ClassPatchRequest, row: Annotated[Class, Depends(_class_for_patch)],
+async def patch_class(request: Request, body: ClassPatchRequest, row: Annotated[Class, Depends(_class_for_patch)],
                       db: Database, user: CurrentUser, tasks: BackgroundTasks) -> ClassView:
     changes = body.model_dump(exclude_unset=True)
     if row.status == "archived" and changes.get("status") == "active":
         locked = await UsersRepository(db).lock_users(user.user_id, row.teacher_id)
+        user = await get_current_user(request, await deps._bearer(request), db)
+        if user.role != "admin" and not (user.role == "teacher" and row.teacher_id == user.user_id):
+            raise PlatformError(403, "FORBIDDEN", "Forbidden")
         if locked[row.teacher_id].role != "teacher":
             raise PlatformError(409, "CONFLICT", "Class owner is no longer a teacher")
     if any(getattr(row, key) != value for key, value in changes.items()):
