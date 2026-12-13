@@ -50,6 +50,7 @@ EVENT_SCHEMAS = {  # Phase2 §3.8
     "terminal.open": ("teacher", dict(sandbox_id=str, session_id=str, terminal_session_id=str)),
     "terminal.close": ("teacher", dict(terminal_session_id=str, reason=str, duration_ms=int)),
     "blackboard.updated": ("admin", dict(session_id=str, namespace=str, keys=list[str], version=int, actor_kind=str)),
+    "weight.admin_mutation": ("admin", {"scope": Literal["class", "global"], "version": int}),
     "system.config_updated": ("admin", dict(config_key=str, effect_scope=str, updated_by=str)),
     "user.admin_mutation": ("admin", {"operation": Literal["create", "patch", "reset_password"],
                                       "changed_fields": list[str]}),
@@ -66,6 +67,10 @@ def validate_payload_safety(event_type: str, payload: dict[str, object]) -> None
         raise ValueError("Invalid event payload fields")
     if _SENSITIVE.search(dumps(payload, ensure_ascii=False, allow_nan=False)):
         raise ValueError("Sensitive event payload")
+    if event_type == "weight.admin_mutation":
+        version = payload.get("version")
+        if payload.get("scope") not in ("class", "global") or type(version) is not int or version < 1:
+            raise ValueError("Invalid weight audit payload")
     if event_type == "class.admin_mutation":
         ids, op = payload.get("student_ids"), payload.get("operation")
         if (payload.get("changed") is not True or not isinstance(ids, list)

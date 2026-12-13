@@ -25,8 +25,10 @@ from cyberlab.api.schemas.classes import (
     MemberStatus,
     Page,
 )
+from cyberlab.api.schemas.weights import WeightConfigUpsert, WeightConfigView
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.users import UsersRepository
+from cyberlab.common.db.repositories.weight_configs import WeightConfigsRepository
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.models import UserView
@@ -198,3 +200,49 @@ async def import_members(request: Request, response: Response, row: Annotated[Cl
     counts = Counter(record.status for record in results)
     return MemberImportResponse(total_rows=len(results), rows=results, created=counts["created"],
                                 added=counts["added"], skipped=counts["skipped"], failed=counts["failed"])
+
+
+async def read_weights(db: Database, class_id: str | None) -> WeightConfigView:
+    row = await WeightConfigsRepository(db).current(class_id)
+    if row is None:
+        raise PlatformError(404, "NOT_FOUND", "Weights not found")
+    return WeightConfigView.model_validate(row).model_copy(update={"is_active": True})
+
+
+async def save_weights(request: Request, body: WeightConfigUpsert, db: Database, actor: UserView,
+                       tasks: BackgroundTasks, class_id: str | None) -> WeightConfigView:
+    if not body.valid_numbers(await request.body()):
+        raise PlatformError(422, "INVALID_CONFIG_VALUE", "Invalid weights")
+    row, created, wins = await WeightConfigsRepository(db).save_locked(
+        class_id, actor.user_id, body.config_json.model_dump(), body.effective_from,
+    )
+    if created and actor.role == "admin":
+        event = Event(event_id=ClassesRepository.new_id("evt_"), event_type="weight.admin_mutation",
+                      actor_id=actor.user_id, aggregate_type="weight_config", aggregate_id=row.weight_config_id,
+                      visibility="admin", session_id=None, payload_json={"scope": row.scope, "version": row.version})
+        tasks.add_task(bus.notify_committed, await append_event(db, event))
+    return WeightConfigView.model_validate(row).model_copy(update={"is_active": wins})
+
+
+@router.get("/{class_id}/weights")
+async def get_class_weights(class_id: str, user: CurrentUser, db: Database) -> WeightConfigView:
+    await _class(ClassesRepository(db), user, class_id, staff_only=True)
+    return await read_weights(db, class_id)
+
+
+async def _weight_editor(class_id: str, request: Request, user: CurrentUser, db: Database) -> UserView:
+    row = await _class(ClassesRepository(db), user, class_id, staff_only=True, for_update=True)
+    await UsersRepository(db).lock_users(user.user_id)
+    actor = await get_current_user(request, await deps._bearer(request), db)
+    if actor.role != "admin" and not (actor.role == "teacher" and row.teacher_id == actor.user_id):
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    _reject_idempotency_key(request)
+    if row.status == "archived":
+        raise PlatformError(409, "CONFLICT", "Class archived")
+    return actor
+
+
+@router.put("/{class_id}/weights")
+async def put_class_weights(class_id: str, request: Request, body: WeightConfigUpsert, db: Database,
+                            actor: Annotated[UserView, Depends(_weight_editor)], tasks: BackgroundTasks) -> WeightConfigView:
+    return await save_weights(request, body, db, actor, tasks, class_id)
