@@ -1,13 +1,17 @@
 """Short-lived authorization snapshots for the event stream (§3.7)."""
+import asyncio
 import re
 from dataclasses import dataclass
+from time import monotonic
 from typing import Literal
 
+import asyncpg
 from fastapi import Request
 from sqlalchemy import func, select, text
 
 from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
+from cyberlab.common.config import _asyncpg_dsn
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.events import Event
 from cyberlab.db.models.sessions import Session
@@ -64,3 +68,47 @@ class Subscription:
                 return []
             query = query.where(Event.seq > self.cursor, Event.visibility.in_(_VISIBLE[self.role]))
             return list(await db.scalars(query.order_by(Event.seq).limit(500)))
+
+
+    async def batches(self, wake: asyncio.Event, clock=monotonic):
+        start = last_ping = clock()
+        while clock() - start < 1800:
+            wake.clear()
+            try:
+                events = await self.read()
+            except PlatformError:
+                return
+            if clock() - start >= 1800:
+                return
+            if events:
+                self.cursor = events[-1].seq
+                yield events
+            if clock() - last_ping >= 15:
+                yield []
+                last_ping = clock()
+            if len(events) < 500:
+                try:
+                    await asyncio.wait_for(wake.wait(), 1)
+                except TimeoutError:
+                    pass
+
+
+async def listen(dsn: str, subscribers: set[asyncio.Event]):
+    """One dedicated connection per API process. Reads continue during reconnects."""
+    def notify(*_):
+        for wake in subscribers:
+            wake.set()
+
+    while True:
+        try:
+            conn = await asyncpg.connect(_asyncpg_dsn(dsn))
+            try:
+                closed = asyncio.Event()
+                conn.add_termination_listener(lambda _, signal=closed: signal.set())
+                await conn.add_listener("cyberlab_events", notify)
+                await closed.wait()
+            finally:
+                await conn.close(timeout=2)
+        except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+            pass
+        await asyncio.sleep(1)
