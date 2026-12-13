@@ -67,6 +67,7 @@ async def manage(classes_api, migrated_database):
                 return await client.request(method, "/api/v1/admin/users" + path,
                                             headers=[("Authorization", f"Bearer {token}"), *headers], **kwargs)
 
+            request.client = client
             yield request
     finally:
         await service.stop()
@@ -212,3 +213,98 @@ async def test_role_change_serializes_with_member_add(manage, classes_api):
         row = await conn.execute(text("SELECT u.role, m.status FROM users u JOIN class_members m "
                                       "ON u.user_id=m.student_id WHERE m.student_id='s3' AND m.class_id='a'"))
         assert tuple(row.one()) in {("teacher", "removed"), ("student", "active")}
+
+
+async def test_reset_csv_account(manage, classes_api):
+    _, engine, _ = classes_api
+    client = manage.client
+    teacher = create_access_token("t1", "teacher", 300, DUMMY_PASSWORD_HASH)
+    csv = b"student_no,display_name,username,email\n009813,A,,"
+    imported = await client.post("/api/v1/classes/a/members/import", files={"file": ("members.csv", csv)},
+                                 headers={"Authorization": f"Bearer {teacher}"})
+    old = imported.json()["rows"][0]["initial_password"]
+
+    async def login(secret):
+        return await client.post("/api/v1/auth/login", json={"username": "009813", "password": secret})
+
+    before = (await login(old)).json()
+    async with engine.connect() as conn:
+        target = await conn.scalar(text("SELECT user_id FROM users WHERE student_no='009813'"))
+    reset = await manage(path=f"/{target}/reset-password")
+    assert reset.status_code == 200 and reset.headers["cache-control"] == "no-store"
+    temporary = reset.json()["initial_password"]
+    assert len(temporary) >= 12 and temporary != old
+    assert (await login(old)).status_code == 401
+    stale = {"Authorization": "Bearer " + before["access_token"]}
+    assert (await client.get("/api/v1/auth/me", headers=stale)).status_code == 401
+    current = (await login(temporary)).json()
+    assert current["must_change_password"]
+    headers = {"Authorization": "Bearer " + current["access_token"]}
+    blocked = await client.get("/api/v1/classes", headers=headers)
+    assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "PASSWORD_CHANGE_REQUIRED"
+    async with engine.connect() as conn:
+        event = (await conn.execute(text("SELECT * FROM events"))).one()
+        assert event.aggregate_id == target and event.actor_id == "a1"
+        assert event.payload_json == {"operation": "reset_password", "changed_fields": []}
+        digest = await conn.scalar(text("SELECT password_hash FROM users WHERE user_id=:id"), {"id": target})
+        assert digest.startswith("$argon2id$") and verify_password(digest, temporary)
+
+
+async def test_reset_policy(manage, classes_api, monkeypatch):
+    _, engine, _ = classes_api
+    async with engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET auth_provider='oidc', password_hash=NULL WHERE user_id='s3'"))
+        await conn.execute(text("UPDATE users SET status='disabled' WHERE user_id='s1'"))
+    path = "/s1/reset-password"
+    for actor, target, status in [("t1", "unknown", 403), ("a1", "unknown", 404), ("a1", "a1", 409), ("a1", "s3", 409)]:
+        assert (await manage(actor, path=f"/{target}/reset-password")).status_code == status
+    assert (await manage(path=path, headers=[("Idempotency-Key", "")])).status_code == 400
+    with monkeypatch.context() as policy:
+        policy.setattr(ConfigService, "get_int", lambda *_: 129)
+        assert (await manage(path=path)).status_code == 422
+    response = await manage(path=path)
+    assert response.status_code == 200 and response.json()["user"]["status"] == "disabled"
+    async with engine.connect() as conn:
+        assert await conn.scalar(text("SELECT count(*) FROM events")) == 1
+        assert await conn.scalar(text("SELECT status FROM users WHERE user_id='s1'")) == "disabled"
+
+
+@pytest.mark.parametrize("actor_change,expected", [(True, 403), (False, 409)])
+async def test_reset_after_concurrent_change(manage, classes_api, monkeypatch, actor_change, expected):
+    _, engine, _ = classes_api
+    lock = UsersRepository.lock_users
+    pending = asyncio.Event()
+
+    async def observe(self, *ids):
+        pending.set()
+        return await lock(self, *ids)
+
+    monkeypatch.setattr(UsersRepository, "lock_users", observe)
+    async with engine.begin() as writer:
+        if actor_change:
+            await writer.execute(text("UPDATE users SET role='teacher' WHERE user_id='a1'"))
+        else:
+            await writer.execute(text("UPDATE users SET password_hash='rotated' WHERE user_id='s1'"))
+        task = asyncio.create_task(manage(path="/s1/reset-password"))
+        await asyncio.wait_for(pending.wait(), 5)
+    assert (await asyncio.wait_for(task, 5)).status_code == expected
+    async with engine.connect() as conn:
+        digest = await conn.scalar(text("SELECT password_hash FROM users WHERE user_id='s1'"))
+        assert digest == (DUMMY_PASSWORD_HASH if actor_change else "rotated")
+        assert await conn.scalar(text("SELECT count(*) FROM events")) == 0
+
+
+async def test_reset_audit_rollback(manage, classes_api, monkeypatch):
+    _, engine, _ = classes_api
+    calls = []
+
+    async def reject(*_):
+        raise RuntimeError("audit unavailable")
+
+    monkeypatch.setattr(bus, "notify_committed", calls.append)
+    monkeypatch.setattr("cyberlab.api.v1.admin_users.append_event", reject)
+    with pytest.raises(RuntimeError, match="audit unavailable"):
+        await manage(path="/s1/reset-password")
+    async with engine.connect() as conn:
+        assert not calls and await conn.scalar(text("SELECT count(*) FROM events")) == 0
+        assert await conn.scalar(text("SELECT password_hash FROM users WHERE user_id='s1'")) == DUMMY_PASSWORD_HASH
