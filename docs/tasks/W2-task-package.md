@@ -207,3 +207,19 @@ T03 A 实计 307。下表替代 B 原 225/180 及暂缓记录。T03 累计 675/5
 W2 退出前核验以下两项。
 - 配置写入继续暂缓。解禁前由 architect 固化最小共享版本规则。配额、单键与恢复共用校验及事务，按固定顺序锁定受影响和关联键，比较读取版本，冲突 409、非法 422，失败无写无通知。仅保存恢复所需的初值和已提交版本，恢复按当前约束重验后追加新版本。沿用 PostgreSQL 和现有审计及提交后通知。不提前建设通用版本框架、配置中心或新消息服务。
 - E01 按五条真实流程逐条关联入口、权限拒绝、独立连接核验和审计证据。先复用已验身份与班级流程，再补跨入口旧版本冲突、重启恢复与热加载。E02 记录断流恢复及并发结果。未接入消费者单列，不能用模块测试代替整链验收。
+
+### R-044 配置交付（用户解除暂缓，phase2 v1.22）
+
+本节取代前文配置暂停与旧估算。保留原验收及逐阶段停点，按既有 S、T 根目录计。每阶段到 80% 核对，按依赖批次提交，单 PR 不超过 500 行。文档 phase2 约 150、任务包 20、R-044 4、进度 2，上限 250。
+
+| 阶段 | 逐文件估算 | 上限 / 停点 |
+|---|---|---|
+| V 校验 | common/config/validation.py 165、unit/test_config_validation.py 90 | 330 / 264 |
+| C CSV 兼容 | api/v1/classes.py 6、domain/classes/csv_import.py 10、integration/test_class_csv_api.py 26 | 60 / 48 |
+| M 历史来源 | backend/alembic/versions/0004_config_history.py 50、test_migrations.py 14、test_grants.py 24、conftest.py 12、integration/test_config_history.py 60 | 210 / 168 |
+| W 版本和审计 | common/db/repositories/system_config.py 90、common/config/admin.py 115、events/types.py 18、events/store.py 10、unit/test_event_types.py 20、integration/test_config_writes.py 65 | 400 / 320 |
+| Q 配额 | api/v1/admin_quotas.py 38、domain/quotas/service.py 55、api/schemas/quotas.py 28、main_api.py 3、integration/test_admin_quotas.py 90 | 280 / 224 |
+| G 通用与恢复 | api/v1/admin_system_config.py 80、api/schemas/system_config.py 35、main_api.py 3、integration/test_admin_system_config.py 150、common/config/admin.py 25、common/db/repositories/system_config.py 20 | 400 / 320 |
+| E01 第四条 | integration/test_w2_config_flow.py 55，保留前 158 行 | 累计 250 / 200 |
+
+V 按 41 键逐项核验合法和非法数据。M 保留 0003 权限与版本断言并验证新 head、回放及回滚，真实非 API 角色不得伪造历史。W/Q/G 验证锁后授权、版本冲突、关联键一致性、原子回滚、审计通知和跨重启重验恢复。E01 从真实路由到独立读取和监听生效。配额执行和未接入消费者按原波次划分。
