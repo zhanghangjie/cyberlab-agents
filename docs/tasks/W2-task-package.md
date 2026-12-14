@@ -223,3 +223,14 @@ W2 退出前核验以下两项。
 | E01 第四条 | integration/test_w2_config_flow.py 55，保留前 158 行 | 累计 250 / 200 |
 
 V 按 41 键逐项核验合法和非法数据。M 保留 0003 权限与版本断言并验证新 head、回放及回滚，真实非 API 角色不得伪造历史。W/Q/G 验证锁后授权、版本冲突、关联键一致性、原子回滚、审计通知和跨重启重验恢复。E01 从真实路由到独立读取和监听生效。配额执行和未接入消费者按原波次划分。
+
+### W 复估和联合验证（R-044，v1.22 不变）
+
+本次记录预算为任务包 12、决策日志 3、进度 4 行，上限 35，停点 28。保留原 Q、G、E01 验收。W 累计上限 480，停点 384。
+- W1 需要逐键验证未建版记录与 0002 种子一致，并保留 JSONB 精度。common/db/repositories/system_config.py 95、common/config/seed_digests.py 45、common/config/codec.py 30、events/types.py 20、events/store.py 22、unit/test_event_types.py 20，估 232，上限 300，停点 240。
+- W2 写服务及测试 common/config/admin.py 115、integration/test_config_writes.py 65，估 180，按前段实际余量复核。验收覆盖所有初始摘要、版本完整性和事务回滚。
+
+### W2 配置联合验收记录（尚待合并）
+- 组合树 fcf1a31 与交付 596a83a 文件相同。临时 PostgreSQL 16，python -m pytest backend/tests -q 通过 399 项，覆盖 92.12%，2 项 JWT 测试密钥警告。python -m pytest tests/contract -q 通过 15 项，dev 审计 20/0/8。
+- E01 五条定向通过，配置入口经独立连接确认提交与通知顺序及实际监听读取。历史恢复验证重建连接池与 ASGI 应用后重验并追加版本。完整进程重启、实际配额执行及评价消费者不计通过。
+- 代码与配置授权专项复核未发现阻断项。#124、#125 手动合并后核对 main，再对齐 codex/w2-config-api 并验 CI。W2 未退出。
