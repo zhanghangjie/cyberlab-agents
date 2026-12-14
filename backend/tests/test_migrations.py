@@ -15,7 +15,11 @@ import asyncpg
 import pytest
 
 
-@pytest.fixture(params=["0003", "head"])
+_VERSIONS = {"0003": "0003", "0004": "0004", "head": "0005"}
+_REQUEST_INDEX = "ux_sessions_student_request"
+
+
+@pytest.fixture(params=["0003", "0004", "head"])
 def migration_target(request):
     return request.param
 
@@ -259,8 +263,12 @@ def test_upgrade_head_creates_25_tables(migrated_database, query: Query) -> None
 
 
 def test_upgrade_head_creates_80_named_indexes(migrated_database, query: Query) -> None:  # noqa: ANN001
-    """phase2 §2.2：全部 80 个显式命名索引逐名存在，且无多余命名索引。"""
+    """phase2 §2.2: exact 80-index baseline, plus only the §2.4.2 index at 0005."""
     indexes = _named_indexes(query)
+    if migrated_database.target == "head":
+        assert len(indexes) == 81
+        assert indexes == EXPECTED_INDEXES | {_REQUEST_INDEX}
+        indexes.remove(_REQUEST_INDEX)
     assert len(indexes) == 80, f"命名索引数量应为 80，实际 {len(indexes)}"
     assert indexes == EXPECTED_INDEXES
     assert EXPECTED_INDEXES - indexes == set(), "缺少索引"
@@ -297,7 +305,7 @@ def test_upgrade_head_replay_is_idempotent(  # noqa: ANN001
 ) -> None:
     """Q4 幂等口径：①upgrade head 终态；②再次 upgrade head 无变化；③stamp 0001 后重放终态同①。"""
     before = _snapshot(query)
-    assert before["version"] == ("0003" if migrated_database.target == "0003" else "0004")
+    assert before["version"] == _VERSIONS[migrated_database.target]
     assert before["counts"] == {
         **{table: 0 for table in EXPECTED_TABLES - {"system_config", "weight_configs"}},
         "system_config": 41,
@@ -308,11 +316,21 @@ def test_upgrade_head_replay_is_idempotent(  # noqa: ANN001
     alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
     assert _snapshot(query) == before
 
-    # ③ 仅回拨版本号到 0001（不触碰 schema），再 upgrade head 重放 0002 种子。
+    # Replay the original seed/grant/guard revisions with their original schema.
+    if migrated_database.target == "head":
+        alembic_runner(migrated_database.url, "downgrade", "0004")
+        assert _schema_version(query) == "0004"
+        assert _named_indexes(query) == EXPECTED_INDEXES
+        assert not _digest_column(query)
     alembic_runner(migrated_database.url, "stamp", "0001")
     assert _schema_version(query) == "0001"
     assert _snapshot(query)["counts"] == before["counts"]
-    alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
+    legacy = "0003" if migrated_database.target == "0003" else "0004"
+    alembic_runner(migrated_database.url, "upgrade", legacy)
+    assert _snapshot(query) == dict(before, version=legacy)
+    if migrated_database.target == "head":
+        alembic_runner(migrated_database.url, "upgrade", "head")
+        assert _named_indexes(query) == EXPECTED_INDEXES | {_REQUEST_INDEX}
     assert _snapshot(query) == before
 
 
@@ -328,3 +346,59 @@ def test_downgrade_base_then_upgrade_head_round_trip(  # noqa: ANN001
 
     alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
     assert _snapshot(query) == before
+
+
+def _digest_column(query):
+    return query("""
+        SELECT data_type, character_maximum_length, is_nullable, column_default
+        FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='sessions' AND column_name='client_request_digest'
+    """)
+
+
+@pytest.mark.parametrize("migration_target", ["0004"], indirect=True)
+def test_session_digest_legacy_rows_uniqueness_and_downgrade(migrated_database, query, alembic_runner):
+    url = migrated_database.url
+    assert _schema_version(query) == "0004" and not _digest_column(query)
+    query("""INSERT INTO users (user_id, username, password_hash, role, display_name)
+             VALUES ('s1','1','x','student','One'), ('s2','2','x','student','Two'),
+                    ('t','3','x','teacher','Teacher')""")
+    query("INSERT INTO classes (class_id, name, teacher_id) VALUES ('c','Class','t')")
+    query("""INSERT INTO scenarios (scenario_id, code, name, kind, spec_json)
+             VALUES ('sc','log_demo','Demo','log_analysis','{}')""")
+    query("""INSERT INTO assignments (assignment_id, class_id, scenario_id, assigned_by, status)
+             VALUES ('a','c','sc','t','active')""")
+    query("""INSERT INTO sessions (session_id, student_id, class_id, assignment_id,
+                                   scenario_id, scenario_version, attempt_no, status)
+             VALUES ('x','s1','c','a','sc',1,1,'active'), ('y','s1','c','a','sc',1,2,'completed'),
+                    ('z','s2','c','a','sc',1,1,'active')""")
+    legacy = query("SELECT * FROM sessions ORDER BY session_id")
+    assert len(legacy) == 3
+    for step in range(2):
+        alembic_runner(url, "upgrade", "head")
+        assert _schema_version(query) == "0005"
+        assert _named_indexes(query) == EXPECTED_INDEXES | {_REQUEST_INDEX}
+        assert [tuple(row) for row in _digest_column(query)] == [("character varying", 64, "YES", None)]
+        assert [dict(r) for r in query("SELECT * FROM sessions ORDER BY session_id")] == [
+            dict(row, client_request_digest=None) for row in legacy
+        ]
+        if step == 0:
+            alembic_runner(url, "downgrade", "0004")
+            assert _schema_version(query) == "0004"
+            assert not _digest_column(query) and _named_indexes(query) == EXPECTED_INDEXES
+            assert query("SELECT * FROM sessions ORDER BY session_id") == legacy
+
+    update = "UPDATE sessions SET client_request_digest=$1 WHERE session_id=$2 RETURNING student_id"
+    digest = "a" * 64
+    assert query(update, digest, "x")[0][0] == "s1"
+    with pytest.raises(asyncpg.UniqueViolationError) as error:
+        query(update, digest, "y")
+    assert error.value.constraint_name == _REQUEST_INDEX
+    assert query(update, digest, "z")[0][0] == "s2"
+    with pytest.raises(RuntimeError, match="Cannot discard existing session request digests"):
+        alembic_runner(url, "downgrade", "0004")
+    assert _schema_version(query) == "0005"
+    assert _named_indexes(query) == EXPECTED_INDEXES | {_REQUEST_INDEX}
+    assert [r[0] for r in query("SELECT client_request_digest FROM sessions ORDER BY session_id")] == [
+        digest, None, digest,
+    ]

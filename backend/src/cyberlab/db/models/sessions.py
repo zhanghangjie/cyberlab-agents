@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, Text, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,7 @@ class Session(Base):
         Index("ix_sessions_class_id", "class_id"),
         Index("ix_sessions_scenario_id", "scenario_id"),
         Index("ux_sessions_attempt", "student_id", "assignment_id", "attempt_no", unique=True),
+        Index("ux_sessions_student_request", "student_id", "client_request_digest", unique=True),
         Index(
             "ix_sessions_status_heartbeat",
             "status",
@@ -41,6 +42,7 @@ class Session(Base):
     )
 
     session_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    client_request_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     student_id: Mapped[str] = mapped_column(
         Text, ForeignKey("users.user_id", ondelete="RESTRICT"), nullable=False
     )

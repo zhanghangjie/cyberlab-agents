@@ -22,12 +22,19 @@ def insert_as(db, role, event_type, aggregate="system_config"):
     assert asyncio.run(write()) == "INSERT 0 1"
 
 
-def test_history_guard_replay_and_role_boundaries(migrated_database, query, alembic_runner):
+@pytest.mark.parametrize("migration_target", ["0004"])
+@pytest.mark.parametrize("revision", ["0004", "0005"])
+def test_history_guard_replay_and_role_boundaries(migrated_database, query, alembic_runner, revision):
     db = migrated_database
+    assert query("SELECT version_num FROM alembic_version")[0][0] == "0004"
     for kind in ("system.config_revision", "system.config_updated"):
         insert_as(db, "api", kind)
     alembic_runner(db.url, "stamp", "0003")
-    alembic_runner(db.url, "upgrade", "head")
+    alembic_runner(db.url, "upgrade", "0004")
+    assert query("SELECT version_num FROM alembic_version")[0][0] == "0004"
+    if revision == "0005":
+        alembic_runner(db.url, "upgrade", revision)
+        assert query("SELECT version_num FROM alembic_version")[0][0] == "0005"
     for role in ("worker", "sandbox_manager"):
         for kind, aggregate in (("system.config_revision", "system_config"),
                                 ("system.config_revision", "system"), ("system.config_updated", "system_config")):
