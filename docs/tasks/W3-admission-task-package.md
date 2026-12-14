@@ -100,3 +100,14 @@ L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号�
 | D7b 最新提交 | api/schemas/sessions.py 65，common/db/repositories/sessions.py 95，api/v1/sessions.py 90，integration/test_log_submission.py 135 | 500 / 400 | 学生提交、教师回读、重放、异载与旧序、双连接竞争、回滚和提交后通知 |
 
 按实际文件复核增删，两个业务阶段同 PR 仅限合计不超过 500 行。未交付的接口不挂载。dev 审计基线 20/0/8，独立核验授权、并发及无敏感字段。结束与评分分开验收。
+
+## E1 · 实验评估的日志实战分
+
+基线 cd981c4，R-053，§5.9。按治理 v1.6 §2.6 同一 PR 先固化契约再提交实现。仅在隔离库验证。不得直接调用其他智能体，不对外提供答案或分数，不写成绩，不改变会话和名额。
+
+| 阶段 | 文件与增删估算 | 上限 / 复核 |
+|---|---|---|
+| 依据与存档 | phase2 60，决策日志 6，本文件 12，PROGRESS 1 | 110 / 88 |
+| E1 | backend/src/cyberlab 下 agents/__init__.py 1、agents/evaluator.py 150、common/db/repositories/evaluation.py 80、dispatcher/handlers/log_evaluation.py 12（含包标记），backend/tests 下 unit/test_evaluator.py 85、integration/test_log_evaluation.py 90 | 全 PR 500 / 400 |
+
+验收真实配置和持久化合成提交的 68.33 算例，区分空提交、未提交与缺失证据，覆盖重叠匹配、时间边界、版本错配、输出脱敏。智能体代码行覆盖率至少 90%。首次引入 agents 后 C-26 应从未实现转通过，dev 预期 21/0/7，其他项不得回退。worker 内部只读入口连接证据与评分，按 §1.4 不从 API 直调。D7b 合入前用合成记录验证读取，另在组合树核对实际 HTTP 提交。队列、自动触发、评价落库与释放名额另验。
