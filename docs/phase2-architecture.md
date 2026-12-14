@@ -2803,8 +2803,11 @@ sequenceDiagram
     V->>L: strong tier 评语（可降级模板）
     V->>E: evaluation.auto_draft
   end
-  alt 评估任务失败/重试耗尽
-    A-->>S: 会话保持 completing
+  break 丢失会话尚无可核实评价（含任务失败或取消）
+    Note over A,V: 保持 aborted，按 §5.7.2 重扫，不虚构评价、重试事件或报告
+  end
+  alt 评估任务失败/重试耗尽且已有可复用评价并获准重试
+    A-->>S: 保留原会话状态（中止仍为 aborted）
     S->>A: POST /sessions/{id}/retry-evaluation（幂等）
     A->>A: 复用 evaluation 行与事件，重新入队
     A->>E: evaluation.retry_requested
@@ -3202,9 +3205,11 @@ US-009、US-019、US-021，brief §8 A-12、C-05。仅适用于已就绪或运�
 3. 事实一经提交不可撤销，不因后续清理、退占或投递失败消失。台账保留可经 §2.6 只读核对的丢失关联，不包含协议证据。从此拒绝原会话的接入、续租、证据变更和其他结束，待交接仍按数据库状态计活动会话。丢失后清理不替代中止。
 4. Dispatcher 所在 worker 在启动和周期对账时按 (lost_at, generation) 分批扫全量已提交的 range 丢失关联，对照原 sessions 的交接标记。每轮重新覆盖未完成项，不依赖事件读权、通知、仅扫描 failed 或一次性游标。单项异常不阻塞其他来源。不得把读取失败当作已处理。
 5. 第二个事务由 worker 锁原会话再核对原沙箱、代次与不可逆事实，锁后新语句复核原归属、配对及既定原因。仅原会话匹配且未被中止时，按该事实写 status=aborted、end_reason=sandbox_failed、ended_at=lost_at、唯一 loss_intent_id 引用，封存原证据，按 §2.5 追加 session.aborted。此为既有系统恢复职责，不冒用学生交互授权。
-6. 同事务按原会话校验已有评价和唯一评估任务。无评价且无任务时按 §5.5 经 Dispatcher 入队，requester_id 为原学生，agent_kind=evaluator、task_kind=agent_run，幂等键 `sandbox-lost-evaluation:<session_id>`，input_json 仅原 session_id。按 §3.8 在中止事件后写 task.queued。沿用原评估配置，不由 SM 执行，不由日志任务消费。
-7. 关联相符的已有评价保留。已有同一任务不另建，失败沿用既有重试规则，终态成功却缺评价、同键异载、来源或归属矛盾均阻断交接并保留待核事实。中止、标记、应建任务和事件任一失败则第二事务全回滚，第一次提交仍有效。中止后的评分按原会话去重，不改回 completing 或 completed。
-8. 并发重扫先核对同一交接标记及中止、评价或已绑定任务，完整则无副作用返回。未知提交从独立已提交视图核实，未提交再按原事实处理。冲突不补造历史。验证首次提交前后崩溃、清理先完成、撤销通知、重复扫描、异键抢占、任务冲突、事件失败与原分数保留。
+6. 同事务核实原会话、丢失事实及评价归属，按 §5.5 串行核对同组任务。无合法评价、无固定键任务且无异键在途时经 Dispatcher 唯一入队。R-063 明定沿用 §3.3 日志评估的创建参数：task_id=tsk_{ULID}、status=queued、priority=5、attempts=0、max_attempts=2、timeout_seconds=30。按 §3.8 在中止事件后写 task.queued，不由 SM 执行或日志任务消费。
+7. 固定绑定为原 session_id、requester_id=原学生、agent_kind=evaluator、task_kind=agent_run、幂等键 `sandbox-lost-evaluation:<session_id>`、input_json 仅同值 session_id。复用须核对全部绑定、优先级、重试上限与超时，不重置已用次数。仅同一 queued/running 可复用。异键不冒认、不覆盖，若仍在途则待其终结后锁内重核，仍缺评价且无固定键任务才按第 6 项入队。
+8. 交接成功只表示原会话已中止、标记及当次应写任务与事件均已提交，任一写入失败则第二事务全回滚，首次提交仍有效。相符评价始终保留，只有核实评价才算已评。固定任务 failed/cancelled 可完成交接，保留终态，缺评价列待补评。禁止复活、换键自动重排或把 aborted 改回 completing、completed。
+9. 第 4 项重扫也覆盖已交接但缺评价的来源。固定键异载、成功无评价或绑定矛盾保留可发现的待核事实，不冒认任务或标已评。核实纠正后按原事实复核，缺交接才补交接，已交接不重发中止事件。待补评仅按既有授权和重试条件处理，不伪造 evaluation_id、成功响应或 evaluation.retry_requested，不能满足时保持待补评。
+10. 提交未知先独立核实，未提交按原事实续办，已完整则无副作用。验收两次提交前后崩溃、清理先完成、通知遗漏、并发重扫、固定参数、异键在途与终结、失败取消、成功缺评、冲突纠正、事件回滚、原分保留和越权补评拒绝。
 
 **来源与准入（R-063，目标模型）**
 

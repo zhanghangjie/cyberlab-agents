@@ -71,3 +71,5 @@ R-062 在 phase2 v1.33 §3.10 补齐 HTTP 首访的可信通道设计。入口�
 - 阶段 4 同目录只新增 test_runtime_lifecycle_evidence.py，估 120 行。独立预期矩阵覆盖启动边界、锁等待、心跳与绝对上限、刷新与重放、停止竞争、逐轮退避、重启与并发重复领取、耗尽和后续对账。逐项扰动退占条件，并覆盖旧代和迟到结果。
 - 总预算 500 行，逐文件检查，250 行复核、400 行暂停。沿用 R-062 离线命令与 dev 21/0/7，预期无审计项变化。独立代码及安全专项复核，按 R-055 核验。合成测试不证明真实数据库并发、权限、隔离或回收。
 - 数据库设计依据 PostgreSQL 对[函数权限](https://www.postgresql.org/docs/current/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY)、[锁定顺序](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS)和[实时时刻](https://www.postgresql.org/docs/current/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)的说明。
+
+- 复审修订预算为 phase2 12 行、时间判据 6 行、对应样本 12 行、本文件 3 行。§3.10.1 的可信登记、激活事务、迁移与回退，以及 §5.7.2 的丢失交接、关联重建与并发后继仍需另包验收。本批只覆盖 §5.7.1 的合成时间、退避与回收矩阵。
