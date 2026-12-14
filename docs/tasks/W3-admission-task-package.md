@@ -33,3 +33,12 @@ D1–D4 已决定。A1/A2 已合并，沿用教师单语句授权查询及学生
 代码路径相对 backend/src/cyberlab，测试路径相对 backend/tests。逐阶段复估，严禁超预算先写后拆。不增依赖。B1/B2 实测真实鉴权与 PostgreSQL，复用原班级鉴权、游标和错误约定，学生授权在过滤和分页前执行。共享规则只维护一处，不新增服务。
 
 D4 与 B1/B2 分离。先补独立审计覆盖，再独立迁移，最后接通日志会话。请求摘要不可进入响应、日志或事件。迁移前复核已有 0003/0004、旧记录和唯一范围，另出按文件预算。不能拿新列尚未落库的组合或仅仓储测试宣布 POST /sessions 完成。
+
+## e7b6441 交付与组合验证
+
+B1 与 B2 共用授权查询，合计增删 477 行，两阶段分别 189、288。B3 独立交付。B4 依赖两者，在本地组合树用真实 HTTP 验证，前置合入后只对齐一次。B4 复估按上表文件顺序 41、91、73、2、174，预算与停点不变。
+
+D4 按 R-048 分开。审计三文件估算见专项授权，实际增删 178 行。组合树不得随业务提交审计差分。先前的历史重放固定到原版；新增版本独立验证。无新增依赖。
+- 本地迁移预验仅 backend/alembic/versions/0005_session_digest.py 40、backend/src/cyberlab/db/models/sessions.py 7，预算 100、停点 80。迁移前先验证现行 0004。迁移只增加可空请求摘要与学生范围唯一索引。
+- 后续回归仅 backend/tests/test_migrations.py 108、backend/tests/test_grants.py 18、backend/tests/integration/test_config_history.py 12，预算 220、停点 176。核对旧行保持、同学生冲突、跨学生复用、多 NULL、含摘要禁止降级、空库往返、各版本矩阵与重放。保留原断言保护。
+- 文档归档仅 docs/contract-review-decision-log.md 8、本文件 10、docs/progress/PROGRESS.md 1，预算 50、停点 40。
