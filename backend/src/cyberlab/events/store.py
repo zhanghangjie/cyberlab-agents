@@ -48,6 +48,12 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
             revision_value(key, payload)
         elif payload != dict(config_key=key, effect_scope=effect_scope(key), updated_by=event.actor_id):
             raise ValueError("Invalid configuration audit")
+    if event.event_type == "assignment.mutation":
+        ids = (event.event_id, event.aggregate_id, event.actor_id)
+        if (visibility != "admin" or event.aggregate_type != "assignment" or event.session_id is not None
+                or any(not isinstance(key, str) or not key.strip() or "\0" in key or "flag{" in key.lower()
+                       for key in ids)):
+            raise ValueError("Invalid assignment audit envelope")
     if event.event_type == "weight.admin_mutation" and (
         visibility != "admin" or event.aggregate_type != "weight_config" or not event.aggregate_id
         or event.session_id is not None or not event.actor_id

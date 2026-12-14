@@ -8,7 +8,58 @@ from cyberlab.events.types import EVENT_SCHEMAS, validate_payload_safety
 
 def test_event_types():
     assert EVENT_SCHEMAS["system.config_revision"][0] == "admin"
-    assert len(EVENT_SCHEMAS.keys() - {"system.config_revision"}) == 52
+    original = set("""
+        session.started session.activated session.completing session.completed session.aborted session.failed
+        sandbox.provisioning sandbox.ready sandbox.running sandbox.renewed sandbox.stopping sandbox.destroyed
+        sandbox.failed sandbox.orphaned sandbox.reaped task.queued task.running task.succeeded task.failed
+        task.cancelled message.created hint.granted policy.blocked policy.masked flag.captured log.submitted
+        sim.stepped sim.finished artifact.created artifact.checked artifact.rejected artifact.executed
+        artifact.exec_failed evaluation.auto_draft evaluation.missing_evidence evaluation.retry_requested
+        evaluation.teacher_reviewed evaluation.confirmed report.draft report.student_confirmed report.returned
+        report.teacher_reviewed report.archived profile.updated terminal.open terminal.close blackboard.updated
+        weight.admin_mutation system.config_updated user.admin_mutation class.admin_mutation system.reconciled
+    """.split())
+    assert len(original) == 52
+    assert EVENT_SCHEMAS.keys() == original | {"system.config_revision", "assignment.mutation"}
+    assert len(EVENT_SCHEMAS) == 54
+
+
+def test_assignment_audit_schema():
+    from typing import Literal
+
+    key = "assignment.mutation"
+    assert EVENT_SCHEMAS[key] == ("admin", {"operation": Literal["create", "patch"], "changed_fields": list[str]})
+    required = ["max_attempts", "scenario_id", "status"]
+    optional = ["due_at", "grading_deadline", "start_at", "title"]
+    validate_payload_safety(key, dict(operation="create", changed_fields=required))
+    validate_payload_safety(key, dict(operation="create", changed_fields=sorted(required + optional)))
+    validate_payload_safety(key, dict(operation="patch", changed_fields=sorted(optional + ["status", "max_attempts"])))
+
+
+@pytest.mark.parametrize("bad", [
+    {"visibility": "student"}, {"visibility": "teacher"}, {"aggregate_type": "class"}, {"session_id": "s"},
+    {"actor_id": None}, {"actor_id": " "}, {"aggregate_id": ""}, {"aggregate_id": 1}, {"event_id": None},
+    {"payload_json": {}}, {"payload_json": {"operation": "patch"}}, {"payload_json": {"changed_fields": ["title"]}},
+    {"payload_json": {"operation": "patch", "changed_fields": ["title"], "new": "redacted"}},
+    {"payload_json": {"operation": "patch", "changed_fields": ["title"], "raw_input": "redacted"}},
+    *[{"payload_json": {"operation": "patch", "changed_fields": fields}} for fields in (
+        None, [], "title", [None], ["scenario_id"], ["assigned_by"], ["status", "status"],
+        ["title", "due_at"], ["password"], ["fla" "g{fixture}"],
+    )],
+    *[{"payload_json": {"operation": "create", "changed_fields": fields}} for fields in (
+        ["max_attempts", "scenario_id"], ["max_attempts", "status"], ["scenario_id", "status"],
+    )],
+    {"payload_json": {"operation": "delete", "changed_fields": ["status"]}},
+])
+async def test_assignment_audit_denied_before_sequence(bad):
+    fields = dict(event_id="e", event_type="assignment.mutation", aggregate_type="assignment",
+                  aggregate_id="a", actor_id="t", visibility="admin",
+                  payload_json={"operation": "patch", "changed_fields": ["title"]})
+    # An unbound session would fail on the first SQL statement, before sequence allocation.
+    async with AsyncSession() as db, db.begin():
+        with pytest.raises(ValueError, match="Invalid|Sensitive"):
+            await append_event(db, Event(**(fields | bad)))
+
 
 @pytest.mark.parametrize("nested", [{"hidden": "example"}, {"value": "fla" "g{fixture}"}])
 def test_payload_no_flag_hidden(nested):

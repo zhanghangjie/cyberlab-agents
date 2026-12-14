@@ -54,6 +54,7 @@ EVENT_SCHEMAS = {  # Phase2 §3.8
     "terminal.close": ("teacher", dict(terminal_session_id=str, reason=str, duration_ms=int)),
     "blackboard.updated": ("admin", dict(session_id=str, namespace=str, keys=list[str], version=int, actor_kind=str)),
     "weight.admin_mutation": ("admin", {"scope": Literal["class", "global"], "version": int}),
+    "assignment.mutation": ("admin", {"operation": Literal["create", "patch"], "changed_fields": list[str]}),
     "system.config_revision": ("admin", dict(version=int, previous=object, restored_from=int | None)),
     "system.config_updated": ("admin", dict(config_key=str, effect_scope=str, updated_by=str)),
     "user.admin_mutation": ("admin", {"operation": Literal["create", "patch", "reset_password"],
@@ -98,6 +99,14 @@ def validate_payload_safety(event_type: str, payload: dict[str, object]) -> None
         raw = dumps(payload, ensure_ascii=False, allow_nan=False)
     if _SENSITIVE.search(raw):
         raise ValueError("Sensitive event payload")
+    if event_type == "assignment.mutation":
+        fields, operation = payload.get("changed_fields"), payload.get("operation")
+        editable = ("title", "start_at", "due_at", "grading_deadline", "max_attempts", "status")
+        allowed = (*editable, "scenario_id") if operation == "create" else editable
+        if (operation not in ("create", "patch") or not isinstance(fields, list) or not fields
+                or any(field not in allowed for field in fields) or fields != sorted(set(fields))
+                or operation == "create" and not {"scenario_id", "max_attempts", "status"} <= set(fields)):
+            raise ValueError("Invalid assignment audit payload")
     if event_type == "weight.admin_mutation":
         version = payload.get("version")
         if payload.get("scope") not in ("class", "global") or type(version) is not int or version < 1:
