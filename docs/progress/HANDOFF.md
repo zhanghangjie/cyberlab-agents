@@ -1,10 +1,10 @@
-# W2 最终验收与 Antigravity 接续指南
+# W2 最终验收与 Codex 续接指南
 
 **W2 功能基线为 `3eb3458`（#127），W3 未启动。** 本节替代下方旧交接中的状态、版本与待办。配置写入已解禁，#121–#127 已合入。历史记录中的暂停指令、临时分支和本地提案不再作为入口。未获新指令前不启动 W3、不部署。
 
-## 在 Antigravity 中先确认基线
+## Codex 新会话先确认基线
 
-在受信任的仓库副本打开项目根目录。不要复制个人配置、密钥或依赖 Codex 的会话记忆。先执行以下只读检查与远端同步。
+后续由 Codex 主会话继续协调开发。以已合入的仓库记录恢复进度，不依赖上一会话的记忆。先执行以下只读检查与远端同步。
 
 ```bash
 git status --short --branch
@@ -18,8 +18,8 @@ git merge-base --is-ancestor w2-complete origin/main
 
 最后两个命令应退出 0。若标签缺失、分叉或工作区有改动，先核对来源，勿强制重置或覆盖。原机器主工作区的 W2 任务包未提交差分和旧 PR1 暂存快照须保留。使用独立干净检出。交接以远端 main 上本节为准，勿从旧本地组合分支再合一次。
 
-1. 手动引入根目录 `AGENTS.md`、`CLAUDE.md`、本节及 [PROGRESS 末尾](PROGRESS.md)。按需查 [brief v0.4](../project-brief.md)、[phase2 v1.22](../phase2-architecture.md)、[治理 v1.5 及末节](../development-governance.md)、[决策 R-039、R-040、R-044](../contract-review-decision-log.md) 和 [W2 退出条件](../tasks/W2-task-package.md)。旧指令中的版本号落后于仓库正文，若影响判断应先报告冲突。
-2. 不假设 Antigravity 自动加载指令、角色、钩子或 MCP。先核验 Git、Python、Docker、测试库隔离及团队权限。用实际可用的角色分别承担契约、构建、独立审查和安全复核，记录实际执行者。缺少所需角色时暂停对应阶段，报告缺口，不能把作者自查记为独立审查。
+1. 核对根目录 `AGENTS.md`、`CLAUDE.md`、本节及 [PROGRESS 末尾](PROGRESS.md)。按需查 [brief v0.4](../project-brief.md)、[phase2 v1.22](../phase2-architecture.md)、[治理 v1.5 及末节](../development-governance.md)、[决策 R-039、R-040、R-044](../contract-review-decision-log.md) 和 [W2 退出条件](../tasks/W2-task-package.md)。旧指令中的版本号落后于仓库正文，若影响判断应先报告冲突。
+2. 按 AGENTS.md B、C 节核对运行时注册角色。需要委派时，使用实际启动的 architect、builder、code-reviewer 及相应的专项审查角色，记录各自工作。缺少必要角色时暂停对应阶段并报告。不要假设上次的子代理、临时库或工具仍在运行。项目技能按需使用，不能替代独立审查、契约测试或人工合并。
 3. [W3-SEC-PRE](../tasks/W3-SEC-PRE-task-package.md) 是旧基线的草案。只有用户明确启动 W3 后，才对照本基线做只读差异核查。先处理 §7 第 10 项范围授权和第 1 项运行时风险，再汇总其余八项责任、隐私和容量决定。W3-00 仅为首个候选，未批准的需求不进代码。遵守 R-039 追加原则。T06 仍为 CONDITIONAL，auth 不部署到学生环境，拓扑变更须重验 F4。
 
 ## 三项重点，按影响排序
@@ -47,9 +47,9 @@ W3 首次接入真实消费者时，优先验证配置变更能否改变实际�
 - 审计 20 PASS、0 FAIL、8 NI。未闭合 C-01/02/04/08/09（完整路由、前端、OpenAPI 产物与枚举），C-23/25/26（沙箱内部 API、安全扫描和智能体导入边界）。W2 验收不等于生产发布许可。
 - W2 工程评分 91/100（评估意见）。功能 19/20，架构 14/15，安全 18/20，事务 14/15，业务闭环 9/10，稳定性 9/10，可维护性 4/5，治理 4/5。扣分主要来自真实消费者与长期负载证据有限、通用层依赖路由辅助函数及跨 PR 重对齐成本。
 
-## 可复制给 Antigravity 的首条消息
+## Codex 续接提示词（仅恢复上下文）
 
-> 当前仅核对 W2 基线。先读 docs/progress/HANDOFF.md 顶部和 PROGRESS 最新记录，核对远端 main、w2-complete、干净工作树与角色能力。报告已确认的限制和待裁决事项。未获用户明确授权，不进入 W3、不修改文件、不部署、不自动合并。
+> 继续 CyberLab。按 docs/progress/HANDOFF.md 顶部恢复 W2 已验收基线，核对 PROGRESS 最新记录、远端 main 和 w2-complete。保留主工作区差分和 PR1 暂存快照。优先检查业务闭环、基础设施复杂度、治理成本。仅报告基线变化与待决策项，等待明确启动 W3 的指令。不得自动合并。
 
 ---
 
@@ -167,7 +167,7 @@ W3 首次接入真实消费者时，优先验证配置变更能否改变实际�
 ## 11. 新会话首条提示词
 “你是新会话主 Agent。先运行 `git rev-parse --short HEAD`、`git status --short`，确认 main 含本 HANDOFF 且 tag `w1-complete`；读 CLAUDE.md、本 HANDOFF、PROGRESS 最近一节与 `docs/tasks/W3-SEC-PRE-task-package.md`。未收到用户‘进入 W2’指令前只做只读核对并汇报，不派构建角色、不改代码、不部署。W2 首个建议任务为 T04b ConfigService LISTEN/热加载（R-026）。”
 
-## W2 → W3 Antigravity 续接（2026-12-13，优先于旧交接）
+## 历史迁移预案（2026-12-13，已取消，以文首 Codex 指南为准）
 
 启动时核对 git status、远端 main 和最新 PROGRESS、R-044、任务包及治理末节。664a188 已含 #117。W2 未退出，不提前启动 W3。保留主工作区差分及 PR1 暂存。用独立工作树，按仓库命令执行并记录退出码。不要假设 Codex 角色、工具、记忆或钩子可用。先验证角色与权限映射，缺必需独立审查能力则暂停相关阶段并报告。人工合并。
 1. 业务闭环。按 E01 五条流程、E02 恢复证据核对缺口，未验证项不得转为通过。
