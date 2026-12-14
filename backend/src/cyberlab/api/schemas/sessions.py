@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from cyberlab.domain.auth.models import ContractModel
 
@@ -74,3 +74,48 @@ class StartSessionResponse(ContractModel):
     sandbox: SandboxView | None
     task: AgentTaskView | None
     stream_url: str
+
+
+class LogEntry(ContractModel):
+    ts: datetime
+    source_ip: str
+    method: str
+    path: str
+    status: int
+    ua: str
+    bytes: int
+
+
+class LogDatasetView(ContractModel):
+    dataset_id: str
+    randomization_seed: str
+    variant: str
+    fields: list[str]
+    entries: list[LogEntry]
+    next_cursor: str | None
+
+
+class SuspiciousSource(ContractModel):
+    source_ip: str
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class TimelineEntry(ContractModel):
+    occurred_at: AwareDatetime
+    source_ip: str
+    event_type: str
+    description: str = Field(min_length=1, max_length=500)
+
+
+class RemediationItem(ContractModel):
+    action_code: str
+    target: str
+    description: str = Field(min_length=1, max_length=500)
+
+
+class LogAnalysisSubmissionRequest(ContractModel):
+    client_seq: int = Field(strict=True, ge=1)
+    suspicious_sources: list[SuspiciousSource] = Field(max_length=100)
+    timeline: list[TimelineEntry] = Field(max_length=200)
+    remediation: list[RemediationItem] = Field(max_length=100)
+    notes: str | None = Field(default=None, max_length=5000)
