@@ -1,17 +1,20 @@
 """Phased session admission (phase2 §§3.3.6, 4.7)."""
 import hashlib
+import re
 import secrets
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
-from cyberlab.api.schemas.sessions import SessionView, StartSessionRequest, StartSessionResponse
-from cyberlab.api.v1.classes import CurrentUser, Database
+from cyberlab.api.schemas.classes import Page
+from cyberlab.api.schemas.sessions import SessionStatus, SessionView, StartSessionRequest, StartSessionResponse
+from cyberlab.api.v1.classes import CurrentUser, Database, Limit, _after, _page
 from cyberlab.common.db.repositories.classes import ClassesRepository
-from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session
+from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session, visible_sessions
 from cyberlab.common.db.repositories.users import _constraint_name
 from cyberlab.db.models.events import Event
 from cyberlab.db.models.sessions import Session
@@ -107,3 +110,62 @@ async def start_session(body: StartSessionRequest, request: Request, user: Curre
         session=SessionView.model_validate(session), sandbox=None, task=None,
         stream_url=f"/api/v1/events/stream?scope_type=session&scope_id={session.session_id}",
     )
+
+
+# fromisoformat normalizes invalid UTC offsets such as +01:70. Validate
+# the offset before conversion, keeping both basic and extended ISO forms.
+_INSTANT = re.compile(
+    r"[0-9]{4}-?(?:[0-9]{2}-?[0-9]{2}|W[0-9]{2}(?:-?[1-7])?)"
+    r"[Tt ][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?(?:[.,][0-9]+)?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)"
+)
+
+
+def _instant(raw: str) -> datetime:
+    if not _INSTANT.fullmatch(raw):
+        raise ValueError
+    value = datetime.fromisoformat(raw)
+    if value.tzinfo is None:
+        raise ValueError
+    return value.astimezone(timezone.utc)
+
+
+def _session_boundary(cursor: str | None) -> tuple[datetime, str] | None:
+    key = _after(cursor)
+    if key is None:
+        return None
+    instant, _, session_id = key.partition("|")
+    if not session_id:
+        raise ValueError
+    return _instant(instant), session_id
+
+
+@router.get("", response_model=Page[SessionView])
+async def list_sessions(
+    user: CurrentUser, db: Database, student_id: str | None = None, class_id: str | None = None,
+    assignment_id: str | None = None, status: SessionStatus | None = None,
+    from_time: str | None = Query(None, alias="from"), to: str | None = None,
+    limit: Limit = 20, cursor: str | None = None,
+) -> Page[SessionView]:
+    try:
+        if user.role == "teacher" and not (student_id or "").strip():
+            raise ValueError
+        if user.role == "student":
+            student_id = None
+        if any("\0" in value for value in (student_id, class_id, assignment_id) if value is not None):
+            raise ValueError
+        start = _instant(from_time) if from_time is not None else None
+        end = _instant(to) if to is not None else None
+        if start and end and start > end:
+            raise ValueError
+        after = _session_boundary(cursor)
+    except (ValueError, OverflowError):
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters") from None
+    rows = await visible_sessions(
+        db, user, student_id=student_id, class_id=class_id, assignment_id=assignment_id,
+        status=status, start=start, end=end, after=after, limit=limit + 1,
+    )
+    if rows is None:
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    return _page([SessionView.model_validate(row) for row in rows], limit,
+                 lambda item: f"{item.created_at.isoformat()}|{item.session_id}")

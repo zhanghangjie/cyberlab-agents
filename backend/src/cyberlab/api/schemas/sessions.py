@@ -7,6 +7,9 @@ from pydantic import Field
 from cyberlab.domain.auth.models import ContractModel
 
 
+SessionStatus = Literal["provisioning", "active", "completing", "completed", "aborted", "failed"]
+
+
 class StartSessionRequest(ContractModel):
     assignment_id: str
     client_request_id: str = Field(min_length=8, max_length=64, repr=False)
@@ -20,7 +23,7 @@ class SessionView(ContractModel):
     scenario_id: str
     scenario_version: int
     attempt_no: int
-    status: Literal["provisioning", "active", "completing", "completed", "aborted", "failed"]
+    status: SessionStatus
     end_reason: Literal["student_end", "give_up", "heartbeat_timeout", "ttl_expired", "sandbox_failed", "admin_reap"] | None
     started_at: datetime | None
     ended_at: datetime | None
