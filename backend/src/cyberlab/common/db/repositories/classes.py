@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 from secrets import randbits
 from time import time_ns
 
-from sqlalchemy import Text, any_, bindparam, or_, select
+from sqlalchemy import Text, and_, any_, bindparam, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyberlab.db.models.assignments import Assignment
 from cyberlab.db.models.class_members import ClassMember
 from cyberlab.db.models.classes import Class
 from cyberlab.db.models.users import User
@@ -67,6 +68,38 @@ class ClassesRepository:
         if after is not None:
             statement = statement.where(Class.class_id > after)
         return (await self.session.scalars(statement.order_by(Class.class_id).limit(limit))).all()
+
+    async def teacher_assignments(
+        self, user_id: str, class_id: str, *, status: str | None = None,
+        scenario_id: str | None = None, after: str | None = None, limit: int = 20,
+    ) -> list[Assignment] | None:
+        """Return None for denied access, [] for an authorized empty page."""
+        if "\0" in user_id or "\0" in class_id:
+            return None
+        filters = [Assignment.class_id == Class.class_id]
+        for column, value in ((Assignment.status, status), (Assignment.scenario_id, scenario_id)):
+            if value is not None:
+                filters.append(False if "\0" in value else column == value)
+        if after is not None:
+            filters.append(False if "\0" in after else Assignment.assignment_id > after)
+
+        # Keep page filters on the join so an empty page still proves access
+        # in the same database snapshot as the assignment rows.
+        statement = (
+            select(Class.class_id, Assignment)
+            .select_from(Class)
+            .join(User, User.user_id == Class.teacher_id)
+            .outerjoin(Assignment, and_(*filters))
+            .where(Class.class_id == class_id, User.user_id == user_id,
+                   User.role == "teacher", User.status == "active")
+            .order_by(Assignment.assignment_id)
+            .limit(limit)
+            .execution_options(populate_existing=True)
+        )
+        rows = (await self.session.execute(statement)).all()
+        if not rows:
+            return None
+        return [assignment for _, assignment in rows if assignment is not None]
 
     async def members(self, class_id: str, status: str, q: str | None, after: str | None, limit: int, *, targets=None):
         member = ClassMember
