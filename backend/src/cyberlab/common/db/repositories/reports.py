@@ -3,8 +3,9 @@ import json
 import re
 from decimal import Decimal
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 
+from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.db.models.agent_tasks import AgentTask
 
 
@@ -78,3 +79,103 @@ async def lock_report(db, task_id, attempts, started_at):
     """), {"sid": task.session_id, "requester": task.requester_id})).one_or_none()
     _require(row is not None)
     return task, row, report_input(task, row.evaluation_id), ended, report_evidence(row)
+
+
+class ReportDenied(Exception):
+    """Expected rejection carrying only a contract error code."""
+
+
+_WRITE_SCOPE = """
+    SELECT s.student_id, s.class_id, s.assignment_id, s.scenario_id, s.status AS session_status,
+           s.ended_at, c.status AS class_status, e.evaluation_id, e.status, e.version,
+           e.comment_text, e.practical_score, e.innovation_score, e.teamwork_score, e.literacy_score,
+           e.process_penalty, e.weighted_total, e.evaluator_teacher_id, e.confirmed_at,
+           CAST(e.weights_snapshot AS text) AS weights, e.evidence_refs
+    FROM sessions s JOIN classes c ON c.class_id=s.class_id
+    JOIN users student ON student.user_id=s.student_id AND student.role='student' AND student.status='active'
+    JOIN class_members m ON m.class_id=s.class_id AND m.student_id=s.student_id AND m.status='active'
+    JOIN assignments a ON a.assignment_id=s.assignment_id AND a.class_id=s.class_id AND a.scenario_id=s.scenario_id
+    JOIN scenarios sc ON sc.scenario_id=s.scenario_id AND sc.version=s.scenario_version AND sc.kind='log_analysis'
+    LEFT JOIN evaluations e ON e.session_id=s.session_id
+    WHERE s.session_id=:sid AND (e.evaluation_id IS NULL OR e.student_id=s.student_id)
+      AND ((:role='student' AND s.student_id=:actor) OR (:role='teacher' AND c.teacher_id=:actor))
+"""
+
+
+async def lock_report_scope(db, sid, user, reauthenticate):
+    if user.role not in ("student", "teacher") or "\0" in sid:
+        raise ReportDenied("FORBIDDEN")
+    params = dict(sid=sid, actor=user.user_id, role=user.role)
+    target = (await db.execute(text(_WRITE_SCOPE + " FOR UPDATE OF s"), params)).one_or_none()
+    if target is None:
+        raise ReportDenied("FORBIDDEN")
+    params.update(student=target.student_id, cid=target.class_id, aid=target.assignment_id, sc=target.scenario_id)
+    for query in (
+        "SELECT class_id FROM classes WHERE class_id=:cid",
+        "SELECT user_id FROM users WHERE user_id IN (:student,:actor) ORDER BY user_id",
+        "SELECT student_id FROM class_members WHERE class_id=:cid AND student_id=:student",
+        "SELECT assignment_id FROM assignments WHERE assignment_id=:aid",
+        "SELECT scenario_id FROM scenarios WHERE scenario_id=:sc",
+        "SELECT evaluation_id FROM evaluations WHERE session_id=:sid",
+    ):
+        await db.execute(text(query + " FOR SHARE"), params)
+    db.expire_all()
+    current = await reauthenticate()
+    if (current.user_id, current.role) != (user.user_id, user.role):
+        raise ReportDenied("FORBIDDEN")
+    row = (await db.execute(text(_WRITE_SCOPE), params)).one_or_none()
+    if row is None:
+        raise ReportDenied("FORBIDDEN")
+    if row.class_status != "active":
+        raise ReportDenied("CONFLICT")
+    return row
+
+
+async def request_report(db, sid, actor, row):
+    if row.session_status != "completed":
+        raise ReportDenied("CONFLICT")
+    if row.evaluation_id is None:
+        raise ReportDenied("NOT_FOUND")
+    if row.status not in ("auto_draft", "missing_evidence"):
+        raise ReportDenied("REPORT_LOCKED")
+    _require(row.ended_at is not None)
+    report_evidence(row)
+    key = "log-report:" + sid
+    # Do not invert the worker's task -> session lock order. The session lock
+    # serializes creation, and the worker cannot commit a draft until it holds it.
+    candidates = (await db.scalars(select(AgentTask).where(
+        (AgentTask.idempotency_key == key) |
+        ((AgentTask.session_id == sid) &
+         ((AgentTask.agent_kind == "reporter") | (AgentTask.task_kind == "report_draft")))
+    ).limit(2))).all()
+    if len(candidates) > 1:
+        raise ReportDenied("IDEMPOTENCY_CONFLICT")
+    task = candidates[0] if candidates else None
+    if task:
+        try:
+            _require(task.session_id == sid)
+            rid = report_input(task, row.evaluation_id)
+        except ValueError:
+            raise ReportDenied("IDEMPOTENCY_CONFLICT") from None
+    reports = (await db.execute(text("""
+        SELECT report_id, version, status, student_id, evaluation_id FROM reports WHERE session_id=:sid LIMIT 2
+    """), {"sid": sid})).all()
+    if any(r.status != "draft" for r in reports):
+        raise ReportDenied("REPORT_LOCKED")
+    if task and task.status == "succeeded":
+        _require(task.output_json == {"report_id": rid}
+                 and reports == [(rid, 1, "draft", row.student_id, row.evaluation_id)])
+    elif reports:
+        raise ReportDenied("REPORT_LOCKED")
+    if task:
+        return task, rid, False
+    tid = ClassesRepository.new_id("tsk_")
+    rid = "rpt_" + tid[4:]
+    task = AgentTask(task_id=tid, session_id=sid, requester_id=actor, agent_kind="reporter",
+                     task_kind="report_draft", status="queued", priority=5, attempts=0,
+                     max_attempts=2, timeout_seconds=30, idempotency_key=key,
+                     input_json=dict(session_id=sid, evaluation_id=row.evaluation_id,
+                                     report_id=rid, report_version=1))
+    db.add(task)
+    await db.flush()
+    return task, rid, True

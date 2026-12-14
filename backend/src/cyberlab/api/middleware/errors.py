@@ -85,7 +85,7 @@ async def request_validation_error_handler(request: Request, exc: RequestValidat
     # Extra JSON keys can themselves contain request identifiers or digests.
     if request.method == "POST" and (
         request.scope["path"] == "/api/v1/sessions"
-        or re.fullmatch(r"/api/v1/sessions/[^/]+/(?:log-analysis/submissions|end)", request.scope["path"])
+        or re.fullmatch(r"/api/v1/sessions/[^/]+/(?:log-analysis/submissions|end|reports)", request.scope["path"])
     ):
         field = None
     logger.warning("request_validation_error request_id=%s field=%s", request_id, field)
