@@ -2948,6 +2948,7 @@ practical_score = round( Σ(w_i×score_i) / Σ(w_i), 2 )   // 仅 available 分�
 
 - 仅向 `agents/evaluator` 传递同一证据快照。按会话与其唯一日志推演行核对 session_id、scenario_id，按会话记录的 scenario_id 与 scenario_version 取原版本场景。场景须为 log_analysis，public.dataset.dataset_id 与 state_json.dataset_id 一致，推演 seed 非空且等于 state_json.randomization_seed。只取 §3.3.8 最新提交及同版 hidden 中三项评分依据，不得回退其他版本或由客户端指定答案。
 - 证据关联不符、推演多行、已存提交损坏、隐藏依据格式错误或配置非法时拒绝计算，不能按空提交给分。只输出 §5.9.1 的 PracticalBreakdown，结果、异常和日志不得含原文、地址、种子或答案。不调用 LLM 或其他智能体。
+- E1 由 worker 按 §2.6 现有权限以单条只读 SQL 在同一快照取得证据和 `system_config` 三键（`evaluation.log_weights`、`evaluation.log_match`、`evaluation.min_available_components`）。复用已有配置校验，缺键或非法即拒评。worker 不启动 API 的配置监听器，不查询 `events`，不扩大权限。§5.13 的 API ConfigService 规则不变。
 - 一次使用同一份已校验的 system_config 快照，读取 `evaluation.log_weights`、`evaluation.log_match.timeline_tolerance_seconds` 和 `evaluation.min_available_components`。三等分按 §2.3.2 四位小数种子近似，计算始终采用配置原值。权重缺失、含零或十进制和不为 1 均按 §2.3.3 拒绝。按十进制值计算，不对分量或中间值预先取两位，最终实战分以 ROUND_HALF_EVEN 保留两位。
 - 可疑源与时间线的 IP 均按 IPv4/IPv6 地址规范串比较，IPv4 映射地址还原 IPv4，不接受区域标识。无效提交地址不得命中，可疑源按不同无效原串计 FP，时间线忽略该候选。无效标准答案地址拒绝计算。时间按 UTC 比较，等时 truth 保持原数组顺序，匹配时保留提交原下标。
 - 处置按 action_code 分组。先消耗相同非空 target 的一对一精确匹配，再用剩余提交匹配未指定 target 或 target 为空串的 truth，每条最多计一次。两字段均按原字符串区分大小写。

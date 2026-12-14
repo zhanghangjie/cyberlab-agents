@@ -110,4 +110,4 @@ L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号�
 | 依据与存档 | phase2 60，决策日志 6，本文件 12，PROGRESS 1 | 110 / 88 |
 | E1 | backend/src/cyberlab 下 agents/__init__.py 1、agents/evaluator.py 150、common/db/repositories/evaluation.py 55，backend/tests 下 unit/test_evaluator.py 85、integration/test_log_evaluation.py 90 | 全 PR 500 / 400 |
 
-验收真实配置和持久化合成提交的 68.33 算例，区分空提交、未提交与缺失证据，覆盖重叠匹配、时间边界、版本错配、输出脱敏。智能体代码行覆盖率至少 90%。D7b 合入前用合成记录验证读取，另在组合树核对实际 HTTP 提交。队列、自动触发、评价落库与释放名额另验。
+验收真实配置和持久化合成提交的 68.33 算例，区分空提交、未提交与缺失证据，覆盖重叠匹配、时间边界、版本错配、输出脱敏。智能体代码行覆盖率至少 90%。首次引入 agents 后 C-26 应从未实现转通过，dev 预期 21/0/7，其他项不得回退。D7b 合入前用合成记录验证读取，另在组合树核对实际 HTTP 提交。队列、自动触发、评价落库与释放名额另验。
