@@ -6,8 +6,9 @@ from cyberlab.events.store import append_event
 from cyberlab.events.types import EVENT_SCHEMAS, validate_payload_safety
 
 
-def test_52_event_types():
-    assert len(EVENT_SCHEMAS) == 52
+def test_event_types():
+    assert EVENT_SCHEMAS["system.config_revision"][0] == "admin"
+    assert len(EVENT_SCHEMAS.keys() - {"system.config_revision"}) == 52
 
 @pytest.mark.parametrize("nested", [{"hidden": "example"}, {"value": "fla" "g{fixture}"}])
 def test_payload_no_flag_hidden(nested):
@@ -53,3 +54,19 @@ async def test_weight_audit_envelope_rejected_before_sequence(bad):
     async with AsyncSession() as db, db.begin():
         with pytest.raises(ValueError, match="weight audit envelope"):
             await append_event(db, Event(**(fields | bad)))
+
+@pytest.mark.parametrize("bad", [
+    {"version": True}, {"version": 0}, {"restored_from": 2}, {"restored_from": False},
+    {"previous": "raw"}, {"previous": {"hidden": "data"}}, {"previous": None},
+    {"previous": 129}, {"extra": 1},
+])
+async def test_invalid_revision_rejected_before_sequence(bad):
+    from datetime import datetime, timezone
+
+    payload = dict(version=2, previous=32, restored_from=None) | bad
+    event = Event(event_type="system.config_revision", aggregate_type="system_config",
+                  aggregate_id="elo.k_factor", payload_json=payload,
+                  actor_id="admin", created_at=datetime.now(timezone.utc))
+    async with AsyncSession() as db, db.begin():
+        with pytest.raises(ValueError):
+            await append_event(db, event)
