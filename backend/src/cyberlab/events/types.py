@@ -2,6 +2,9 @@ from json import dumps
 from re import IGNORECASE, compile
 from typing import Literal
 
+from cyberlab.common.config.codec import encode
+from cyberlab.common.config.validation import validate_value
+
 EVENT_SCHEMAS = {  # Phase2 §3.8
     "session.started": ("student", dict(session_id=str, assignment_id=str, scenario_id=str, scenario_kind=str, attempt_no=int)),
     "session.activated": ("student", dict(session_id=str, trigger=Literal['terminal', 'range'], sandbox_id=str | None)),
@@ -51,6 +54,7 @@ EVENT_SCHEMAS = {  # Phase2 §3.8
     "terminal.close": ("teacher", dict(terminal_session_id=str, reason=str, duration_ms=int)),
     "blackboard.updated": ("admin", dict(session_id=str, namespace=str, keys=list[str], version=int, actor_kind=str)),
     "weight.admin_mutation": ("admin", {"scope": Literal["class", "global"], "version": int}),
+    "system.config_revision": ("admin", dict(version=int, previous=object, restored_from=int | None)),
     "system.config_updated": ("admin", dict(config_key=str, effect_scope=str, updated_by=str)),
     "user.admin_mutation": ("admin", {"operation": Literal["create", "patch", "reset_password"],
                                       "changed_fields": list[str]}),
@@ -61,11 +65,38 @@ EVENT_SCHEMAS = {  # Phase2 §3.8
 _SENSITIVE = compile(r'flag\{|"(?:flag|hidden|prompt|full_prompt|raw_input|raw_student_input)"\s*:', IGNORECASE)
 
 
+def effect_scope(key: str) -> str:
+    if key in {"sandbox.start_timeout_seconds", "sandbox.lease_ttl_seconds", "sandbox.default_limits"}:
+        return "snapshot"
+    if key.startswith("quota.") or key in {"sandbox.lease_max_seconds", "sandbox.heartbeat_grace_seconds"}:
+        return "next_renew"
+    return "immediate"
+
+
+def revision_value(key: str, payload: dict):
+    validate_payload_safety("system.config_revision", payload)
+    value = payload["previous"]
+    if key == "evaluation.web_weights":
+        if not isinstance(value, list) or len(value) != 3:
+            raise ValueError("Invalid weight archive")
+        value = dict(zip(("flag", "alignment", "engagement"), value))
+    validate_value(key, value, history=True)
+    return value
+
+
 def validate_payload_safety(event_type: str, payload: dict[str, object]) -> None:
     contract = EVENT_SCHEMAS.get(event_type)
     if contract is None or not payload.keys() <= contract[1].keys():
         raise ValueError("Invalid event payload fields")
-    if _SENSITIVE.search(dumps(payload, ensure_ascii=False, allow_nan=False)):
+    if event_type == "system.config_revision":
+        version, source = payload.get("version"), payload.get("restored_from")
+        if (payload.keys() != contract[1].keys() or type(version) is not int or not 1 <= version < 2**53 - 1
+                or source is not None and not (type(source) is int and 1 <= source < version)):
+            raise ValueError("Invalid configuration revision")
+        raw = encode(payload)
+    else:
+        raw = dumps(payload, ensure_ascii=False, allow_nan=False)
+    if _SENSITIVE.search(raw):
         raise ValueError("Sensitive event payload")
     if event_type == "weight.admin_mutation":
         version = payload.get("version")
