@@ -2,15 +2,20 @@
 import asyncio
 
 import pytest
+from fastapi import Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from test_admin_quotas import HEADER, settings_api as settings_api
 from test_classes import classes_api as classes_api
 from test_config_listen import _wait_for
 
+from cyberlab.api import deps
+from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.common.config import ConfigService
-from cyberlab.common.db.repositories.sessions import next_attempt_if_capacity
+from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session, next_attempt_if_capacity
 from cyberlab.common.db.repositories.system_config import ConfigConflict
+from cyberlab.domain.auth.jwt import create_access_token
+from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH
 
 _KEY = "session.max_active_per_student"
 _ROWS = text("SELECT session_id, status, attempt_no FROM sessions ORDER BY session_id")
@@ -27,7 +32,8 @@ async def admission(classes_api, migrated_database):
     async with engine.begin() as conn:
         await conn.execute(text("""
             INSERT INTO scenarios (scenario_id, code, name, kind, status, spec_json)
-            VALUES ('logs', 'demo_logs', 'Logs', 'log_analysis', 'published', '{}')
+            VALUES ('logs', 'demo_logs', 'Logs', 'log_analysis', 'published',
+                    '{"public":{"dataset":{"dataset_id":"ds_demo"}}}')
         """))
         await conn.execute(text("""
             INSERT INTO assignments (assignment_id, class_id, scenario_id, assigned_by, status)
@@ -159,3 +165,90 @@ async def test_requires_caller_read_committed_transaction(admission):
             await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
             with pytest.raises(RuntimeError, match="READ COMMITTED"):
                 await next_attempt_if_capacity(db, service, "s1", "one")
+
+
+async def _admit(db, service, assignment="one", digest="a" * 64, student="s1"):
+    token = create_access_token(student, "admin", 300, DUMMY_PASSWORD_HASH)
+    request = Request({"type": "http", "path": "/api/v1/sessions",
+                       "headers": [(b"authorization", f"Bearer {token}".encode())]})
+
+    async def authenticate():
+        return await deps.get_current_user(request, await deps._bearer(request), db)
+
+    actor = await authenticate()
+    return await admit_log_session(db, service, actor.user_id, assignment, digest, authenticate)
+
+
+async def test_replay_precedes_attempt_and_capacity_checks(admission, settings_api):
+    engine, service = admission
+    await _set_limit(settings_api, 1)
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE assignments SET max_attempts=1"))
+        await writer.execute(_INSERT, dict(sid="old", student="s1", assignment="one", attempt=1, status="active"))
+        await writer.execute(text("UPDATE sessions SET client_request_digest=repeat('a',64)"))
+    async with AsyncSession(engine) as db, db.begin():
+        assert (await _admit(db, service)).session_id == "old"
+        with pytest.raises(AdmissionDenied, match="IDEMPOTENCY_CONFLICT"):
+            await _admit(db, service, "two")
+        with pytest.raises(AdmissionDenied, match="ATTEMPT_CONFLICT"):
+            await _admit(db, service, digest="b" * 64)
+        with pytest.raises(AdmissionDenied, match="QUOTA_EXCEEDED"):
+            await _admit(db, service, "two", "b" * 64)
+        assert await _admit(db, service, student="s2") == LogAdmission("a", "logs", 1, "ds_demo", 1)
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE sessions SET class_id='b'"))
+    async with AsyncSession(engine) as db, db.begin():
+        with pytest.raises(AdmissionDenied, match="ASSIGNMENT_MISMATCH"):
+            await _admit(db, service)
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE sessions SET class_id='a', status='completed'"))
+        await writer.execute(text("UPDATE assignments SET status='closed' WHERE assignment_id='one'"))
+    async with AsyncSession(engine) as db, db.begin():
+        with pytest.raises(AdmissionDenied, match="SCENARIO_NOT_ASSIGNED"):
+            await _admit(db, service)
+
+
+async def test_attempt_consumption_is_per_row_with_all_numbers_retained(admission):
+    engine, service = admission
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE assignments SET max_attempts=2"))
+        for attempt, status in enumerate(("completed", "failed", "aborted"), 1):
+            await writer.execute(_INSERT, dict(sid=status, student="s1", assignment="one",
+                                               attempt=attempt, status=status))
+        await writer.execute(text("UPDATE sessions SET end_reason='give_up' WHERE status='completed'"))
+    async with AsyncSession(engine) as db, db.begin():
+        assert (await _admit(db, service)).attempt_no == 4
+        await db.execute(_INSERT, dict(sid="last", student="s1", assignment="one", attempt=4, status="completing"))
+        with pytest.raises(AdmissionDenied, match="ATTEMPT_CONFLICT"):
+            await _admit(db, service)
+
+
+@pytest.mark.parametrize("revoke,code", [
+    ("UPDATE users SET role='teacher' WHERE user_id='s1'", "FORBIDDEN"),
+    ("UPDATE users SET password_hash='changed' WHERE user_id='s1'", "UNAUTHENTICATED"),
+    ("UPDATE class_members SET status='removed' WHERE student_id='s1'", "FORBIDDEN"),
+    ("UPDATE classes SET status='archived' WHERE class_id='a'", "SCENARIO_NOT_ASSIGNED"),
+    ("UPDATE assignments SET due_at=now() WHERE assignment_id='one'", "SCENARIO_NOT_ASSIGNED"),
+    ("UPDATE scenarios SET status='retired' WHERE scenario_id='logs'", "SCENARIO_NOT_ASSIGNED"),
+])
+async def test_log_admission_rechecks_after_resource_lock_wait(admission, revoke, code):
+    engine, service = admission
+    async with AsyncSession(engine) as db, db.begin(), engine.connect() as writer:
+        pid = await db.scalar(text("SELECT pg_backend_pid()"))
+        assert (await writer.execute(text(revoke))).rowcount == 1
+
+        async def check():
+            if code == "UNAUTHENTICATED":
+                with pytest.raises(PlatformError) as denied:
+                    await _admit(db, service)
+                assert denied.value.code == code
+            else:
+                with pytest.raises(AdmissionDenied, match=code):
+                    await _admit(db, service)
+
+        async with asyncio.timeout(6), asyncio.TaskGroup() as group:
+            pending = group.create_task(check())
+            while not await writer.scalar(text("SELECT pg_backend_pid()=ANY(pg_blocking_pids(:pid))"), {"pid": pid}):
+                assert not pending.done()
+            await writer.commit()
+        assert (await writer.execute(_ROWS)).all() == []
