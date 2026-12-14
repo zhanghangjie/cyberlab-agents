@@ -2359,14 +2359,15 @@ CANONICAL_QUERY = 键排序后的 k=v 以 & 连接；无查询用空串
 
 | Method | Path | 允许调用方 | 请求 | 响应 / 幂等 |
 |---|---|---|---|---|
-| POST | `/provision` | api, worker | `ProvisionRequest{sandbox_id, session_id, student_id, scenario_id, scenario_version, image_ref, sandbox_kind, resource_limits, lease_ttl_seconds, randomization_seed, flag_files:[{flag_id,path,value}], ports, healthcheck}` | `ProvisionResponse{sandbox_id,state,container_id,endpoint,lease_expires_at,network_name}`；按 sandbox_id 幂等 |
-| POST | `/renew` | api, worker | `RenewRequest{sandbox_id, student_id, extension_seconds?}` | `RenewResponse{state,lease_expires_at}`；按 sandbox_id+到期时间幂等 |
-| POST | `/destroy` | api, worker | `DestroyRequest{sandbox_id, reason, force}` | `DestroyResponse{state,network_reclaimed}`；按 sandbox_id 幂等；**高影响操作单独校验调用方** |
+| POST | `/provision` | api, worker | `ProvisionRequest{sandbox_id, session_id, student_id, scenario_id, scenario_version, image_ref, sandbox_kind, resource_limits, lease_ttl_seconds, randomization_seed, flag_files:[{flag_id,path,value}], ports, healthcheck}` | `ProvisionResponse{sandbox_id,state,container_id,endpoint,lease_expires_at,network_name}`；同代同创建意图幂等（见表后约束） |
+| POST | `/renew` | api, worker | `RenewRequest{sandbox_id, student_id, extension_seconds?}` | `RenewResponse{state,lease_expires_at}`；同代同续租意图及原到期结果幂等（见表后约束） |
+| POST | `/destroy` | api, worker | `DestroyRequest{sandbox_id, reason, force}` | `DestroyResponse{state,network_reclaimed}`；同代同销毁意图幂等（见表后约束）。**高影响操作单独校验调用方** |
 | POST | `/reconcile` | scheduler, api(admin) | `ReconcileRequest{mode:'startup'|'scheduled'}` | `ReconcileResponse{reaped,missing,adopted,orphan_networks_reclaimed}` |
 | POST | `/exec-bridge` | **worker only** | `ExecBridgeRequest{sandbox_id, idempotency_key, code_text, stdin?, timeout_seconds, output_limit_bytes}` | `ExecBridgeResponse{exec_id,exit_code,stdout_digest,stdout,stderr, duration_ms,killed_reason}`；按 idempotency_key 幂等；**单独校验 worker 身份** |
 | POST | `/range-access` | **range_proxy only** | §3.10.1 三种控制消息 | 签名 ACK，原操作单次消费，查证只读 |
 | POST | `/terminal-attach` | **range_proxy only** | `TerminalAttachRequest{ticket_id, sandbox_id, student_id}` | `TerminalAttachResponse{attach_token,ws_path,expires_in}`；票据原子消费；**单独校验 range_proxy 身份** |
 
+- §5.7.1 的实例代次与操作意图必须同时绑定到调用、结果及幂等判定。仅 sandbox_id、sandbox_id 加到期时间或独立幂等键均不足以跨代防重。上表原有创建、续租、销毁和临时执行消息须在实施前同步升级，缺少可信绑定时拒绝执行或重放。
 - 错误统一 `{error_code,message,details,request_id}`；错误码：`SM_UNAUTHORIZED`、`SM_TIMESTAMP_SKEW`、`SM_NONCE_REPLAY`、`SM_NOT_FOUND`、`SM_STATE_CONFLICT`、`SM_QUOTA_EXCEEDED`、`SM_NETWORK_FAILED`、`SM_REMOVE_FAILED`、`SM_TICKET_INVALID`、`SM_INTERNAL_ERROR`。
 - 内部契约中的 `flag_files[].value` 为唯一允许短暂传输 flag 明文的通道：仅内存传递，禁止落库/事件/日志；Manager 写入容器文件后立即清零。
 - `exec-bridge` 每次执行新建 code_exec 容器（`network=none`），执行完 `stop+remove`；容器 ID 回写复用行。执行中取消由 worker 发 `destroy`，残留由对账清理。
@@ -3020,6 +3021,8 @@ stateDiagram-v2
   provisioning --> stopping: 取消或配额回收
   ready --> running: 首次成功 /range 或终端 WS（原子幂等）
   ready --> ready: 合法续租不激活会话
+  ready --> failed: 本代 range 确证丢失，未进入停止且无既定结束原因
+  running --> failed: 本代 range 确证丢失，未进入停止且无既定结束原因
   ready --> stopping: 心跳超宽限或 TTL 到期
   running --> running: 心跳/WS 活动帧续租
   running --> stopping: 学生结束/心跳失败/TTL/管理员回收
@@ -3155,9 +3158,10 @@ US-009、US-019、US-021，brief §8 A-12、C-05。仅适用于已就绪或运�
 - 验收只用相互隔离的合成环境。逐项记录授权路径成功、受限路径被拒和目标侧未收到未授权业务的结果。正对照须能证明同一夹具服务正常，且不放开被测边界。服务未启动、目标无响应、协议栈不可用或仅出现检测记录均不能证明阻断。只记录合成判定结果，不留报文或请求内容。
 - 01 按 IPv4、IPv6 分验默认拒绝。逐项覆盖宿主及网关、元数据、链路本地、校园与公网替身、私网、平台与控制面、其他会话和额外网络。禁用的协议栈须证明其在整个生命周期不可用且无替代通路。创建、首次接入、重连、重启收养及撤销期间均不得出现越权窗口。会话网络只允许本会话与受控代理的既定关系，代理多接口不能转发跨域流量。code_exec 保持无网。
 - 02 默认拒绝外部解析及转发。若场景确需解析，仅允许本隔离环境中已批准的本地名称和受控解析路径，不得外递。用本地合成对照区分合法解析和未授权解析，验证替代解析路径、加密解析和解析隧道均不能对外通信。解析服务失效不得改走外部服务。无批准解析需求时验全拒绝。不得为验收新增解析服务或查询日志。
-- 03 只认当前属主、有效期、沙箱状态与场景声明的代理端口。合法终端与 HTTP 各验一次，覆盖身份错绑、跨会话、过期、一次性票据重放及并发消费、入口撤销、非法方法、地址改写越界和通用代理请求。拒绝时不得到达目标、激活会话或续租。销毁或撤权后既有凭据不能继续访问。
+- 03 只认当前属主、有效期、沙箱状态与场景声明的代理端口。合法终端与 HTTP 各验一次，覆盖身份错绑、跨会话、过期、一次性票据重放及并发消费、入口撤销、非法方法、地址改写越界和通用代理请求。转发前拒绝的请求不得到达目标、激活会话或续租。销毁或撤权后既有凭据不能继续访问。
 - 平台签名 Cookie、认证头、票据和内部凭据只供相应校验端使用，不得转发给场景。只传可证明属于本场景的业务 Cookie，无法可靠区分即拒绝，不凭名称猜测。响应不得设置或覆盖平台凭据、扩展 Cookie 作用域或将导航引出授权前缀。按 §5.16 验请求体限制、超时、过滤与重写。凭据泄露或不确定时停止验收。
-- 健康且代理接入成功才可对外 ready。首次成功的授权访问才按 §5.6 原子激活，失败无状态推进。按 §3.10.1 核实请求前授权、成功收据和提交 ACK。无可信结果时关闭入口，不得给代理数据库权限或提前激活。
+- 健康且代理接入成功才可对外 ready。按 §3.10.1 核实请求前授权、成功收据和提交 ACK。已转发的请求可能已在场景生效，若确认激活事务未提交，本请求无激活副作用，不放行响应，不重发业务。HTTP 与 WS 并发时只核算本请求的作用，不否定另一入口已提交的合法转换。
+- 激活已提交但 ACK 丢失时，保留合法状态与事件，暂不放行。仅在原有效期内以新 nonce 查证原结果，核实已提交且当前仍获授权、ACK 有效、原连接与响应仍在，才可向原连接放行一次。提交未知不得推定失败或成功，查证不明、失效或断链均关闭，不补提交、不重发业务、不重复激活。代理不得获得数据库权限。
 
 **04 镜像与运行身份（§5.17）**
 
