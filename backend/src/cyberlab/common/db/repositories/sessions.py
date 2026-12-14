@@ -3,13 +3,18 @@
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, select, text, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from cyberlab.common.config import ConfigService
 from cyberlab.common.db.repositories.system_config import snapshot
+from cyberlab.db.models.assignments import Assignment
+from cyberlab.db.models.classes import Class
 from cyberlab.db.models.sessions import Session
+from cyberlab.db.models.users import User
 from cyberlab.domain.auth.models import UserView
 
 _LIMIT = "session.max_active_per_student"
@@ -151,3 +156,51 @@ async def admit_log_session(
     if attempt is None:
         raise AdmissionDenied("QUOTA_EXCEEDED")
     return LogAdmission(row.class_id, row.scenario_id, row.version, row.dataset_id, attempt)
+
+
+async def visible_sessions(
+    db: AsyncSession, user: UserView, *, student_id: str | None, class_id: str | None,
+    assignment_id: str | None, status: str | None, start: datetime | None, end: datetime | None,
+    after: tuple[datetime, str] | None, limit: int,
+) -> list[Session] | None:
+    """No actor row means forbidden. An authorized empty page has one null session."""
+    actor = [User.user_id == user.user_id, User.status == "active", User.role == user.role]
+    filters = [true()]
+    if user.role != "admin":
+        filters.append(select(Assignment.assignment_id).where(
+            Assignment.assignment_id == Session.assignment_id, Assignment.class_id == Session.class_id,
+        ).exists())
+    if user.role == "student":
+        student_id = user.user_id
+    elif user.role == "teacher":
+        taught = select(Class.class_id).where(Class.teacher_id == user.user_id)
+        filters.append(Session.class_id.in_(taught))
+        if class_id is not None:
+            actor.append(taught.where(Class.class_id == class_id).exists())
+        if assignment_id is not None:
+            actor.append(select(Assignment.assignment_id).where(
+                Assignment.assignment_id == assignment_id, Assignment.class_id.in_(taught),
+            ).exists())
+    elif user.role != "admin":
+        return None
+
+    for column, value in ((Session.student_id, student_id), (Session.class_id, class_id),
+                          (Session.assignment_id, assignment_id), (Session.status, status)):
+        if value is not None:
+            filters.append(column == value)
+    if start is not None:
+        filters.append(Session.created_at >= start)
+    if end is not None:
+        filters.append(Session.created_at <= end)
+    if after is not None:
+        filters.append(tuple_(Session.created_at, Session.session_id) < after)
+
+    # Keep the explicit teacher scope checks and page in a single statement snapshot.
+    query = (
+        select(Session).select_from(User).where(*actor)
+        .outerjoin(Session, and_(*filters))
+        .options(defer(Session.client_request_digest), defer(Session.flag_digest))
+        .order_by(Session.created_at.desc(), Session.session_id.desc()).limit(limit)
+    )
+    rows = (await db.scalars(query)).all()
+    return [row for row in rows if row is not None] if rows else None
