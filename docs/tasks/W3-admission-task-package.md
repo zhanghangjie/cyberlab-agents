@@ -88,3 +88,15 @@ L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号�
 - 依据 W3-plan 第 29 行、R-045、phase2 §2.5，S5 仅 backend/tests/integration/test_log_session_concurrency.py 估增删 85，预算 150、停点 120。独立于 L1。沿用真实 HTTP 与隔离库，双键同作业有足够名额时必须得到两个不同编号。另触发真实数据库唯一冲突，验证 409 ATTEMPT_CONFLICT、事务回滚及重查。禁止模拟成功或改运行逻辑。
 - 本次归档仅本文件约 7 行、docs/progress/PROGRESS.md 1 行，预算 30、停点 24。按 §3.3 逐方法核对公开 HTTP 路由，四种 range 方法分别计数，WS 单列。主线应用 OpenAPI 仅匹配 33/86，T08 全量导出仍受阻。此数只衡量路由登记。
 - 下一步先核对日志数据读取与提交。§5 日志流程要求结束时入队评价，未提交转缺证据。S-07 规定 completing 仍占名额。未提交的 sim_run 终态需随结束阶段裁决。评价入队、重试和完成语义具备前，暂停结束与释放验收。
+
+## 合成日志练习 · 4b00ca3
+
+用户已合入 #152–154，R-051 按 D7 交付。只在隔离合成环境验收，不部署。路径相对 backend/src/cyberlab 和 backend/tests。按 v1.26 先固化契约，复用会话授权与事务，不另建数据服务。
+
+| 阶段 | 逐文件增删估算 | 上限 / 停点 | 验收 |
+|---|---|---|---|
+| 契约与规则 | phase2 85，治理 12，AGENTS 与 CLAUDE 各 8，决策日志 10，任务包 16，PROGRESS 2，含前次归档 | 240 / 192 | 角色与路径边界一致，D7 无权限扩张 |
+| D7a 数据读取 | domain/log_analysis.py 100，api/schemas/sessions.py 30，common/db/repositories/sessions.py 55，api/v1/sessions.py 55，integration/test_log_dataset.py 125 | 500 / 400 | 教师布置、学生启动、分页、换任撤权、历史版本、缺失拒绝与不泄露 |
+| D7b 最新提交 | api/schemas/sessions.py 65，common/db/repositories/sessions.py 95，api/v1/sessions.py 90，integration/test_log_submission.py 135 | 500 / 400 | 学生提交、教师回读、重放、异载与旧序、双连接竞争、回滚和提交后通知 |
+
+按实际文件复核增删，两个业务阶段同 PR 仅限合计不超过 500 行。未交付的接口不挂载。dev 审计基线 20/0/8，独立核验授权、并发及无敏感字段。结束与评分分开验收。
