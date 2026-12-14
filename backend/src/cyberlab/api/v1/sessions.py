@@ -1,0 +1,109 @@
+"""Phased session admission (phase2 §§3.3.6, 4.7)."""
+import hashlib
+import secrets
+
+from fastapi import APIRouter, BackgroundTasks, Request
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from cyberlab.api import deps
+from cyberlab.api.middleware.errors import PlatformError
+from cyberlab.api.schemas.sessions import SessionView, StartSessionRequest, StartSessionResponse
+from cyberlab.api.v1.classes import CurrentUser, Database
+from cyberlab.common.db.repositories.classes import ClassesRepository
+from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session
+from cyberlab.common.db.repositories.users import _constraint_name
+from cyberlab.db.models.events import Event
+from cyberlab.db.models.sessions import Session
+from cyberlab.db.models.sim_runs import SimRun
+from cyberlab.events import bus
+from cyberlab.events.store import append_event
+
+router = APIRouter(prefix="/sessions")
+
+_REFUSALS = {
+    "FORBIDDEN": 403, "IDEMPOTENCY_CONFLICT": 409, "ATTEMPT_CONFLICT": 409,
+    "SCENARIO_NOT_ASSIGNED": 422, "ASSIGNMENT_MISMATCH": 422, "QUOTA_EXCEEDED": 429,
+}
+
+
+async def _create_log_run(db, student_id, assignment_id, digest, admission: LogAdmission):
+    now = await db.scalar(select(func.clock_timestamp()))
+    session = Session(
+        session_id=ClassesRepository.new_id("ses_"), student_id=student_id, assignment_id=assignment_id,
+        class_id=admission.class_id, scenario_id=admission.scenario_id, scenario_version=admission.scenario_version,
+        status="active", attempt_no=admission.attempt_no, client_request_digest=digest, started_at=now,
+    )
+    db.add(session)
+    await db.flush()
+    seed = secrets.token_hex(16)
+    db.add(SimRun(
+        sim_run_id=ClassesRepository.new_id("sim_"), session_id=session.session_id, scenario_id=session.scenario_id,
+        seed=seed, status="running", started_at=now,
+        state_json=dict(dataset_id=admission.dataset_id, randomization_seed=seed, submission=None, submitted_at=None),
+    ))
+    await db.flush()
+    event = Event(
+        event_id=ClassesRepository.new_id("evt_"), event_type="session.started",
+        aggregate_type="session", aggregate_id=session.session_id, session_id=session.session_id,
+        actor_id=student_id, visibility="student",
+        payload_json=dict(session_id=session.session_id, assignment_id=assignment_id,
+                          scenario_id=session.scenario_id, scenario_kind="log_analysis", attempt_no=session.attempt_no),
+    )
+    return session, await append_event(db, event)
+
+
+@router.post("", response_model=StartSessionResponse, status_code=202)
+async def start_session(body: StartSessionRequest, request: Request, user: CurrentUser,
+                        db: Database, tasks: BackgroundTasks) -> StartSessionResponse:
+    if user.role != "student":
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    raw = body.client_request_id.encode("utf-8")
+    keys = [value for name, value in request.headers.raw if name.lower() == b"idempotency-key"]
+    if keys and keys != [raw]:
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid idempotency header")
+    digest = hashlib.sha256(raw).hexdigest()
+
+    async def reauthenticate():
+        return await deps.get_current_user(request, await deps._bearer(request), db)
+
+    async def admit():
+        try:
+            return await admit_log_session(db, request.app.state.config_service, user.user_id,
+                                           body.assignment_id, digest, reauthenticate)
+        except AdmissionDenied as exc:
+            code = exc.args[0]
+            if code == "SCENARIO_UNAVAILABLE":
+                raise PlatformError(503, code, "当前场景暂不可用") from None
+            if code not in _REFUSALS:
+                raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+            details = {"scope": "active_sessions"} if code == "QUOTA_EXCEEDED" else {}
+            raise PlatformError(_REFUSALS[code], code, "Session admission denied", details) from None
+        except ValueError:
+            raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+
+    result = await admit()
+    if isinstance(result, Session):
+        session = result
+    else:
+        try:
+            session, seq = await _create_log_run(db, user.user_id, body.assignment_id, digest, result)
+        except IntegrityError as exc:
+            constraint = _constraint_name(exc)
+            await db.rollback()
+            if constraint == "ux_sessions_attempt":
+                raise PlatformError(409, "ATTEMPT_CONFLICT", "Attempt conflict") from None
+            if constraint != "ux_sessions_student_request":
+                raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+            # A concurrent insert won. Restart authentication and authorization;
+            # only a confirmed replay can succeed, never retry an insert blindly.
+            await reauthenticate()
+            session = await admit()
+            if not isinstance(session, Session):
+                raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+        else:
+            tasks.add_task(bus.notify_committed, seq)
+    return StartSessionResponse(
+        session=SessionView.model_validate(session), sandbox=None, task=None,
+        stream_url=f"/api/v1/events/stream?scope_type=session&scope_id={session.session_id}",
+    )

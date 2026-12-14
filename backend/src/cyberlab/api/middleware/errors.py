@@ -55,6 +55,10 @@ def _json_error(status_code: int, code: str, message: str, details: dict[str, An
 
 
 async def platform_error_handler(request: Request, exc: PlatformError) -> JSONResponse:
+    if (exc.status_code == 429 and exc.code == "QUOTA_EXCEEDED"
+            and exc.details == {"scope": "active_sessions"}):
+        return _json_error(429, exc.code, exc.message, {"scope": "active_sessions"},
+                           _request_id(request), {"Retry-After": "1"})
     return _json_error(exc.status_code, exc.code, exc.message, _clean_details(exc.details), _request_id(request))
 
 
@@ -78,6 +82,9 @@ async def request_validation_error_handler(request: Request, exc: RequestValidat
     request_id = _request_id(request)
     loc = (exc.errors()[0].get("loc") or ()) if exc.errors() else ()
     field = next((p for p in reversed(loc) if isinstance(p, str) and p not in {"body", "query", "path", "header", "cookie"}), None)
+    # Extra JSON keys can themselves contain request identifiers or digests.
+    if request.method == "POST" and request.scope["path"] == "/api/v1/sessions":
+        field = None
     logger.warning("request_validation_error request_id=%s field=%s", request_id, field)
     details = {"field": field} if field else {}
     return _json_error(400, "VALIDATION_ERROR", "Invalid request parameters", details, request_id)
