@@ -18,7 +18,10 @@ import pytest
 from conftest import _assert_safe_test_cluster
 
 
-@pytest.fixture(params=["0003", "head"])
+_VERSIONS = {"0003": "0003", "0004": "0004", "head": "0005"}
+
+
+@pytest.fixture(params=["0003", "0004", "head"])
 def migration_target(request):
     return request.param
 
@@ -346,7 +349,7 @@ def test_out_of_matrix_write_denied(migrated_database) -> None:
 
 def test_migrate_role_can_run_alembic(migrated_database, query, alembic_runner) -> None:
     alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
-    assert _schema_version(query) == ("0003" if migrated_database.target == "0003" else "0004")
+    assert _schema_version(query) == _VERSIONS[migrated_database.target]
     owners = {
         row["tableowner"]
         for row in query(
@@ -518,7 +521,7 @@ def test_positive_allowed_operations(migrated_database, query, alembic_runner) -
         assert rows[0]["n"] == 41, f"{role} 应可读 41 条配置"
 
     alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
-    assert _schema_version(query) == ("0003" if migrated_database.target == "0003" else "0004")
+    assert _schema_version(query) == _VERSIONS[migrated_database.target]
 
 
 def test_negative_denied_operations(migrated_database) -> None:
@@ -570,7 +573,7 @@ def test_downgrade_revokes_and_reupgrade(
     _assert_denied(api, "SELECT 1 FROM public.users LIMIT 0")
 
     alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
-    assert _schema_version(query) == ("0003" if migrated_database.target == "0003" else "0004")
+    assert _schema_version(query) == _VERSIONS[migrated_database.target]
     assert _schema_as_role(api)["usage"] is True
     assert _fetch(api, "SELECT count(*) AS n FROM users")[0]["n"] == 0
 
