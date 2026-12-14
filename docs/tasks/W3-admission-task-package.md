@@ -42,3 +42,19 @@ D4 按 R-048 分开。审计三文件估算见专项授权，实际增删 178 �
 - 本地迁移预验仅 backend/alembic/versions/0005_session_digest.py 40、backend/src/cyberlab/db/models/sessions.py 7，预算 100、停点 80。迁移前先验证现行 0004。迁移只增加可空请求摘要与学生范围唯一索引。
 - 后续回归仅 backend/tests/test_migrations.py 108、backend/tests/test_grants.py 18、backend/tests/integration/test_config_history.py 12，预算 220、停点 176。核对旧行保持、同学生冲突、跨学生复用、多 NULL、含摘要禁止降级、空库往返、各版本矩阵与重放。保留原断言保护。
 - 文档归档仅 docs/contract-review-decision-log.md 8、本文件 10、docs/progress/PROGRESS.md 1，预算 50、停点 40。
+
+## 日志会话组合验收 · 72ba4c0
+
+#138–141 已合入。B4 和 0005 分别基于 main 提交，二者在本地组合验证，不能以组合结果代替最终 CI 或上线授权。实库 0005 到 head、角色、往返、旧行和拒绝有损降级均验证后，才挂载隔离测试应用。沿用 R-046、R-047 与 R-048。允许技能为空。
+
+| 阶段 | 文件与增删估算 | 预算 / 停点 | 真实验收 |
+|---|---|---|---|
+| 物理基线预验 | docs/phase2-architecture.md 约 34 | 90 / 72 | 仅在本地迁移树核 25 表、81 个命名索引、125 权限单元。#143 手合后独立文档 PR 将 §2.4.2 并入 §2.2，C-16 禁止降回 0004 |
+| S1 锁与读取 | common/db/repositories/sessions.py 115，integration/test_session_admission.py 115 | 320 / 256 | 复用 A2 学生锁，锁后以新语句复核凭据与资源，去重早于尝试和配额。已退班、归档、过期与下架拒绝 |
+| S2 日志事务 | api/schemas/sessions.py 80，api/v1/sessions.py 120，api/middleware/errors.py 15，integration/test_log_session_start.py 150 | 490 / 392 | 教师创建与激活，学生选择后经真实 HTTP 创建及重放，独立回读会话、推演和事件。失败共同回滚。验证响应及错误无请求标识或摘要 |
+| S3 并发 | integration/test_log_session_concurrency.py 150 | 220 / 176 | 双连接同键只建一次，跨作业争最后名额，重启与撤权后重放，通知和回滚无重复 |
+| 归档 | 本文件 16，docs/progress/PROGRESS.md 1 | 40 / 32 | 记录已提交与仅本地验证的边界 |
+
+业务路径相对 backend/src/cyberlab，测试相对 backend/tests。S1–S3 逐阶段审查，累计超单 PR 上限时按准入读取和 HTTP 事务拆分。测试仅使用合成日志场景，预置已发布场景不算场景管理、数据集接口或评分已交付。
+
+生产应用不注册未完成的路由。Web 分支缺少可用沙箱与分期拒绝契约，见决策专用 #144。该项单独决定，不能用模拟成功替代。若分期方案获批，须先同步契约，再验无权用户无法枚举、拒绝无业务写入、无外部调度。
