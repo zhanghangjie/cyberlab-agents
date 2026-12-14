@@ -8,6 +8,8 @@ from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.evaluations import EvaluationView, ScoreSet, WeightSet
 from cyberlab.api.v1.classes import CurrentUser, Database
 from cyberlab.common.db.repositories.evaluation_read import begin_snapshot, read_evaluation
+from cyberlab.common.db.repositories.evaluation_review import verify_review
+from cyberlab.common.db.repositories.reports import ReportDenied, linked_report
 
 
 async def _snapshot(db: Database) -> None:
@@ -49,6 +51,10 @@ def _project(row) -> EvaluationView:
     if (not isinstance(items, list) or missing and not items
             or not (items == ["submission"] and missing or items == [k for k in _ITEMS if k in items])):
         raise ValueError
+    return _view(row, refs, items)
+
+
+def _view(row, refs, items):
     return EvaluationView(
         evaluation_id=row.evaluation_id, session_id=row.session_id, student_id=row.student_id,
         evaluator_teacher_id=row.evaluator_teacher_id, confirmed_at=row.confirmed_at,
@@ -71,8 +77,14 @@ async def _detail(db, user, key, *, by_session):
     except ValueError:
         raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
     try:
+        if row.version == 2:
+            report = await linked_report(db, user, row.session_id, row)
+            await verify_review(db, row, report)
+            return _view(row, row.evidence_refs, row.evidence_refs["missing_items"])
         return _project(row)
-    except (ArithmeticError, ValueError, KeyError, TypeError, RecursionError):
+    except ReportDenied:
+        raise PlatformError(403, "FORBIDDEN", "Forbidden") from None
+    except Exception:
         raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
 
 

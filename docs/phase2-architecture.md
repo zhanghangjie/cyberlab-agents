@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.30 · 2026-12-14 · 状态：契约固化版**（R-058 日志报告读取与确认；R-057 日志报告生成；R-056 日志评价卡读取；R-054 日志自动评价；R-053 日志评分；R-051 日志练习；R-050 会话列表；R-049 日志会话分期开放；0005 物理基线与准入异常；R-047 作业、场景与会话准入；R-045 会话尝试编号并发分配；R-044 配额、配置与恢复；R-044 四维权重；R-044 用户管理与账号恢复；R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.31 · 2026-12-14 · 状态：契约固化版**（R-059 日志教师初评与确认；R-058 日志报告读取与确认；R-057 日志报告生成；R-056 日志评价卡读取；R-054 日志自动评价；R-053 日志评分；R-051 日志练习；R-050 会话列表；R-049 日志会话分期开放；0005 物理基线与准入异常；R-047 作业、场景与会话准入；R-045 会话尝试编号并发分配；R-044 配额、配置与恢复；R-044 四维权重；R-044 用户管理与账号恢复；R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.4（已定稿；含契约审查决议增补 §8 和 W2 账号恢复补充） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.4 与本文 v1.30 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.4 与本文 v1.31 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.30 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.31 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -188,6 +188,10 @@
 ### 0.30 v1.30 变更摘要（R-058）
 
 - §3.3.12 明确合成日志报告详情与学生本人确认。可计分和缺证据两类报告均可确认。学生确认保留原始版本，不代替教师评定。
+
+### 0.31 v1.31 变更摘要（R-059）
+
+- §3.3.13 明确合成日志的教师初评、缺分补评、原始报告保留与成绩确认。沿用学生确认前置条件及历史读取范围。仅确认后的评价升为版本 2。
 
 ---
 
@@ -1372,7 +1376,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 | 鉴权 | `Authorization: Bearer <JWT>`；SSE 用 fetch 携带 Bearer；`/range` 用签名 Cookie；WS 用一次性票据 |
 | 角色 | `student`/`teacher`/`admin`；每请求 DB 回查；资源级归属另校验 |
 | 分页 | `limit` 默认 20、最大 100；`cursor` 不透明；响应 `Page<T>` |
-| 幂等 | 写操作支持 `Idempotency-Key`（班级与成员管理的五条写路由适用 §3.3.2，管理员用户三条写路由适用 §3.3.3，权重两条 PUT 适用 §3.3.4，配置写入适用 §3.3.5，作业与会话创建适用 §3.3.6 的请求头规则，日志报告生成适用 §3.3.11，学生确认适用 §3.3.12）；聊天/提示/推演/提交用 `client_seq` |
+| 幂等 | 写操作支持 `Idempotency-Key`（班级与成员管理的五条写路由适用 §3.3.2，管理员用户三条写路由适用 §3.3.3，权重两条 PUT 适用 §3.3.4，配置写入适用 §3.3.5，作业与会话创建适用 §3.3.6 的请求头规则，日志报告生成适用 §3.3.11，学生确认适用 §3.3.12，日志初评适用 §3.3.13）；聊天/提示/推演/提交用 `client_seq` |
 | 限流 | 登录 5/min/(用户名,IP)，前置 per-IP 聚合桶（常量，见 §5.11）；flag 10/min；聊天 20/min；代码 5/min；进程内滑动窗口；超限 429 + `Retry-After`（B-09） |
 | 错误 | 统一 `ApiError`；HTTP 状态与业务错误码分离 |
 | 内容类型 | JSON、`text/event-stream`、`text/csv`、`text/markdown`、`multipart/form-data`（CSV 导入） |
@@ -1503,7 +1507,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 |---|---|---|---|---|---|
 | GET | `/sessions/{session_id}/evaluation` | 本人/本班教师/管理员 | 无 → `EvaluationView`（practical 可空，含 missing_evidence） | 401, 403, 404, 500 INTERNAL_ERROR | US-007, US-013, M-07, 遗漏-04, §3.3.10 |
 | GET | `/evaluations/{evaluation_id}` | 本人/本班教师/管理员 | 无 → `EvaluationView` | 401, 403, 404, 500 INTERNAL_ERROR | US-013, §3.3.10 |
-| POST | `/evaluations/{evaluation_id}/teacher-review` | 本班教师 | `TeacherReviewRequest` → `EvaluationView` | 403, 404, 409 EVALUATION_VERSION_CONFLICT/REPORT_NOT_CONFIRMED/EVALUATION_LOCKED, 422 | US-013, Q-03, Q-04, A-11 |
+| POST | `/evaluations/{evaluation_id}/teacher-review` | 本班教师 | `TeacherReviewRequest` → `EvaluationView` | 400, 401, 403, 404, 409 EVALUATION_VERSION_CONFLICT/REPORT_NOT_CONFIRMED/EVALUATION_LOCKED, 422, 500 | US-013, Q-03, Q-04, A-11, §3.3.13 |
 | POST | `/evaluations/{evaluation_id}/re-review` | 本班教师/管理员 | `ReReviewRequest` → `EvaluationView` | 403, 404, 409 RE_REVIEW_LIMIT_EXCEEDED/EVALUATION_LOCKED/EVALUATION_VERSION_CONFLICT, 422 | Q-04, C-04 |
 
 #### report
@@ -1742,7 +1746,7 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 
 ### 3.3.10 日志练习评价卡读取（R-056）
 
-仅在隔离合成环境开放 GET `/sessions/{session_id}/evaluation` 和 GET `/evaluations/{evaluation_id}`。两入口返回同一份 200 EvaluationView。只读 §3.3.9 已提交的评价，不重算、补写或通知。其他场景、列表、重试、报告和教师确认另行验收。
+仅在隔离合成环境开放 GET `/sessions/{session_id}/evaluation` 和 GET `/evaluations/{evaluation_id}`。两入口返回同一份 200 EvaluationView。以下为 §3.3.9 已提交的版本 1 评价，版本 2 按 §3.3.13 读取。仅核验，不改分、补写或通知。其他场景、列表及重试另行验收。
 
 **授权与查找顺序**
 
@@ -1798,7 +1802,7 @@ US-008、US-027、M-01、M-08。在隔离合成环境仅接通 POST `/sessions/{
 
 ### 3.3.12 日志报告详情与学生确认（R-058）
 
-US-008、US-027、M-08。仅隔离合成日志，承接 §3.3.11 的原始 version 1 证据草稿。auto_draft 和 missing_evidence 均可生成、读取和确认。确认只锁定学生看到的报告版本，不改变评价、补分或确认总分。补充、教师写入、复评、归档、导出、评价 v2 另行验收。
+US-008、US-027、M-08。仅隔离合成日志，承接 §3.3.11 的原始 version 1 证据草稿。auto_draft 和 missing_evidence 均可生成、读取和确认。确认只锁定学生看到的报告版本，不改变评价、补分或确认总分。评价 v2 确认后仍按 §3.3.13 回读本节冻结的报告。补充、复评、归档和导出另行验收。
 
 **GET `/sessions/{session_id}/report`**
 
@@ -1820,6 +1824,44 @@ US-008、US-027、M-08。仅隔离合成日志，承接 §3.3.11 的原始 versi
 4. 按锁内最新记录判定。已 student_confirmed 返回 409 `REPORT_LOCKED`，同键重放同拒。draft 须通过上述完整性核验，再仅改变 status 为 student_confirmed。保留版本 1、原证据、正文、创建时间和关联。禁止改动任务、评价或原始提交。后续生成请求遵循 §3.3.11 的报告锁定拒绝。
 5. 同一事务经共享入口追加唯一 report.student_confirmed，绑定原 session_id，aggregate_type=report、aggregate_id=report_id、actor_id=本人、visibility=teacher，载荷仅 report_id、version=1。提交成功后按 §5.4 通知并返回 200 ReportView，report_status 为 student_confirmed。写入或事件失败全部回滚，固定 500，不通知。通知遗漏不重复确认。并发确认只允许一次成功，其余按锁后状态拒绝。
 6. 用真实角色与独立数据库连接覆盖历史读取、原教师失权、退班和归档读写差异、锁等待中撤权、错误绑定、模板和任务篡改、非空体保密、双请求、事件回滚和提交可见性。分别从真实零分及缺证据生成到确认，验证原评价、报告内容与版本保持不变。
+
+### 3.3.13 日志练习教师初评与确认（R-059）
+
+US-008、US-013、US-026、M-07，Q-02～04、A-11、C-04。仅隔离合成日志，学生按 §3.3.12 确认报告后，现任本班教师一次 POST `/evaluations/{evaluation_id}/teacher-review` 完成初评和最终成绩确认。沿用 §3.4、§3.5 TeacherReviewRequest 与 EvaluationView。复评、报告审批或归档、画像、其他场景和部署另行验收。无新采集、依赖或数据库权限。
+
+**输入、权限与并发拒绝顺序**
+
+1. 本期日志分支按下述 400、401、403、409、500 处理，通用路由保留的 404 与 422 不适用于本分支。按 §3.2 鉴权，教师以外的角色（含管理员）禁止初评。请求为 JSON 对象，manual_scores、comment_text、expected_version 必填，manual_scores 恰含 innovation、teamwork、literacy。expected_version 必须是正 JSON 整数。practical_score 可空，客户端无补分时发送 null，服务端按 §3.5 将省略视同 null。拒绝额外键、重复键与类型强转。分数和模板见下文。鉴权后可先拒绝请求结构错误，不借参数校验探测资源。
+2. 只按原 evaluation_id 定位会话，不信任请求中的任何归属信息。READ COMMITTED 事务沿用 §3.3.11、§3.3.12 顺序，先锁会话 FOR UPDATE，再按班级、相关账号（user_id 升序）、学生成员、作业、场景加共享行锁，再锁原评价 FOR UPDATE、同会话报告 FOR SHARE。持有至事务结束。生成任务、历史事件及追加式修订只读核验，不逆序锁 worker 任务。最后经共享入口获取事件写锁。
+3. 锁后新语句重验 JWT（含到期、凭据）、当前账号状态和角色、班级现任教师、有效学生账号与 active 成员、作业与会话班级和场景、原版本日志场景、评价及报告与会话和学生绑定。账号错误按 §3.3.3。未知评价、非本班、已换任、退班、非日志或归属错绑同为 403 `FORBIDDEN`。报告不存在时不提前拒绝，按第 5 项处理。历史读取权不能用于初评。
+4. 授权后允许省略 Idempotency-Key，提供时须为唯一头值且逐字节等于 `initial-review:{evaluation_id}`，否则 400。有效请求按锁后实际版本比较 expected_version，不同先返回 409 `EVALUATION_VERSION_CONFLICT`。版本相同但已确认、已锁定、班级已归档或超过评定截止返回 409 `EVALUATION_LOCKED`。重复请求不返回缓存成功。两次合法并发初评以同一会话串行，第二次提交旧版本必为版本冲突。
+5. 仅处理 completed 会话的 version 1 auto_draft 或 missing_evidence。无报告或唯一报告未 student_confirmed 返回 409 `REPORT_NOT_CONFIRMED`。与学生确认竞争时以锁后已提交状态判定。先验以上权限和状态，再按下文核验证据及补分组合。损坏、重复或不支持的数据不得当作缺分或可写草稿。
+6. 截止时间优先用 assignments.grading_deadline。为空且有 due_at 时，按锁后计算语句读取当前生效的 grading.deadline_days（§5.13，整数 1–365），在 UTC 下将 due_at 加相应天数，每天 24 小时。两日期均空则无截止。以同一计算语句的数据库实时时刻判定，等于截止仍允许。需要的配置缺失、非法或计算溢出按固定 500 拒绝，不回退默认值。作业关闭、到期或场景下架不另行阻断评定。
+
+**补分与计分规则（§5.9、§5.3）**
+
+- 三维人工分及非空补分只接受有限 JSON 数字，按原始十进制值判断 0–100 且为 0.01 的整数倍。禁止字符串、布尔值、非有限数、先经浮点舍入再校验或静默截断。必须以同样的精度验证持久化快照与修订。
+- auto_draft 保留原实战分，含 0.00 和部分缺项，任何非空 practical_score 均拒绝，含相同值。comment_text 仅允许“已核实，表现良好。”或“已核实，建议加强练习。”。
+- missing_evidence 必须人工补 practical_score，即使实战权重为零也不例外。明确输入的零分有效。comment_text 仅允许“证据不足，已人工补评。”。原 evidence_refs 与缺项不变，禁止伪造证据或把未补分当作零。
+- 评语逐字匹配，不裁剪、不改写、不接收自由文本。结构、头值、分数、补分组合或模板非法均返回 400 `VALIDATION_ERROR`，details 为 `{}`。响应错误、日志、事件不得包含评语、字段名、请求原文、头值或异常值。仅成功视图可返回核验后的模板。禁止将输入发送给模型。
+- 以 §3.3.10 的原 weights_snapshot 为唯一四维权重，十进制精确计算 `practical × w.practical + innovation × w.innovation + teamwork × w.teamwork + literacy × w.literacy`，仅最终 weighted_total 用 ROUND_HALF_EVEN 保留两位。不得读取当前权重、重算实战分或二次扣减 process_penalty。teamwork 为教师已考虑建议扣分的最终分。举例，四权重均为 0.25 时，四维分 80.02、80、80、80 得 80.00，首项换为 80.06 得 80.02。
+- 由 API 事务使用无外部依赖的确定性计分函数。不得由 API 导入或调用智能体，不重新投递任务。
+
+**确认依据、原子变更与修订**
+
+- 写前按 §3.3.10 校验原自动评价，须无既有修订。按 §3.3.12 验证唯一已确认的报告、成功任务、正文、章节与原始评价。核对该报告唯一的 report.student_confirmed 事件，按 §3.3.12 校验聚合、会话、学生 actor、teacher 可见性以及报告 ID 和整数版本 1。仅改报告状态不能替代本人确认。按 §2.6、§3.7 由 API 在服务端核验不可变事件，不把教师可见事件或内容返回学生。
+- 用原 evaluation_id 和版本条件更新且恰好一行。将 version 置 2、status 置 confirmed，写四维分、weighted_total、模板 comment_text、evaluator_teacher_id 为当前教师，confirmed_at 取锁后判定截止时的数据库时间。保留原创建时间、关联、权重来源及快照、过程扣分和全部证据。不持久化中间 teacher_reviewed 状态，不修改学生已确认的报告、会话或任务。
+- 同事务向 evaluation_revisions 追加唯一一行。revision_id 为 `rev_{ULID}`，evaluation_id 与 teacher_id 取本次评价和实际教师，revision_kind=initial_review、reason=NULL、created_at 与 confirmed_at 相同。只追加，不更新或删除。由评价行锁及锁后查询保证唯一，不依赖不存在的修订唯一索引。
+- old_scores_json、new_scores_json 分别保存更新前后快照。两者都恰含 version（整数）、status、scores（§3.5 ScoreSet 四键）、weighted_total、comment_text、process_penalty、weights_snapshot（§3.5 WeightSet 四键）。数值用 JSON 数字，原空分、空总分用 null 保留，不省键。不得复制报告正文、原始提交或内部证据。
+- 经 §5.4 共享入口依次写 evaluation.teacher_reviewed 和 evaluation.confirmed，二者均为 student 可见、aggregate_type=evaluation、aggregate_id=原评价 ID、session_id=原会话、actor_id=评定教师。严格按 §3.8 载荷，均含 evaluation_id、version=2、weighted_total，前者另含 revision_kind=initial_review。不得写 report.teacher_reviewed 或自动归档。
+- 同事务核验成功视图后提交，返回 200 EvaluationView。确认提交后逐个通知，通知遗漏不重放业务。任何失败均无部分写入，状态、修订和事件一同回滚，不通知。未另定的完整性或写入错误统一按 §3.3.10 固定 500 `INTERNAL_ERROR`。
+
+**历史回读与阶段验收**
+
+- §3.3.10 两个评价 GET、§3.3.12 报告 GET 保持原历史范围、同一只读一致快照和先授权后验内容的顺序。按版本分支，v1 保留原投影，v2 只接受 confirmed，并按本节核对绑定、修订和报告。换任不改历史评定教师，原教师没有额外读取权，历史读取不重验当今评定截止或成员有效性。
+- v2 必须恰有一条 initial_review，校验修订关联、教师、时间、类型、reason 和两份完整快照。旧快照按 §3.3.10 还原合法 v1 评价，新快照逐项匹配当前 v2。两者原权重与过程扣分相同。重验补分条件、模板、四维值及总分，原有实战分不可变化。保留原 evidence_refs 的 v1 投影及 degraded，缺项数组不因补分清空。只在 EvaluationView 显示确认后的成绩、教师、模板及确认时间，不透传修订。
+- 同时核验原报告及本人确认依据。以旧快照的实战分（可为 null）、原缺项、会话结束时间按 §3.3.12 校验并返回原 student_confirmed 版本 1 报告，禁止用补分或教师评语重写正文。v2 缺报告、缺修订、重复、内容或身份核验失败均拒绝，归属错绑先按既有授权拒绝，其余按固定 500。生成和学生重复确认仍按原报告锁定规则拒绝。
+- 先用独立数据库夹具验三路 v1/v2 读取、换任、错绑、修订和原报告篡改，再独立验十进制计分、精度边界、模板、必补与禁覆盖。然后用真实 API 数据库角色验事务、锁后撤权、截止边界、并发、事件失败回滚及跨连接可见性。全部通过后才接 HTTP 写入口，联验真实报告生成、学生确认、教师初评、原报告与两路最终成绩回读。预置行不得计作端到端通过。
 
 ### 3.4 核心 TypeScript 契约（前端唯一来源，含 A-09 补齐）
 
@@ -2659,7 +2701,7 @@ sequenceDiagram
     V->>V: practical=NULL；missing_items=[...]
     V->>A: evaluation.status=missing_evidence（绝不按 0 分、不补证据）
     V->>E: evaluation.missing_evidence
-    T->>A: 复核；可在 teacher-review 中人工补 practical_score
+    Note over T,A: 日志缺分留待学生确认报告后，由教师初评时补分
   else 证据齐全
     V->>W: 解析权重 class > global（v1 无 session/assignment）
     W-->>V: config_json + weight_config_id
@@ -2682,11 +2724,17 @@ sequenceDiagram
   S->>A: GET 报告，日志练习按 §3.3.12 直接 POST confirm，其他流程可先 PATCH 补充
   A->>A: report=student_confirmed，锁版本
   A->>E: report.student_confirmed（提交后通知）
-  alt 教师退回
+  alt 合成日志初评（§3.3.13）
+    T->>A: POST teacher-review，三维分、模板评语、版本，缺实战分时必补
+    A->>A: 锁后重验授权、版本、截止与本人确认依据
+    A->>A: 按权重快照计分，确认 v2 与初评修订、两事件同事务提交
+    A->>E: 提交后依次通知 evaluation.teacher_reviewed 和 evaluation.confirmed
+    A-->>T: 200 EvaluationView，报告保持 student_confirmed v1
+  else 教师退回（另期）
     T->>A: teacher-review(return)
     A->>R: version+1
     R->>E: report.returned → report.draft
-  else 教师通过
+  else 其他场景教师通过
     T->>A: 三维分 + 评语（process_penalty 仅展示；teamwork 为最终分）
     A->>A: 校验 report=student_confirmed
     A->>V: 按快照算 weighted_total
@@ -2980,6 +3028,7 @@ stateDiagram-v2
 
 创建评估时按 §3.3.4 选版，一次性保存来源 weight_config_id 和完整四维 weights_snapshot。后续改权重、到期、补录和复评均不改写已有评估的来源与快照。
 
+> 合成日志初评的四维加权及最终舍入遵循 §3.3.13。自动实战分继续按本节计算。
 > 本节是 evaluator 的唯一评分规范，也是 Pydantic 模型生成的字段级依据：字段名、类型、可空性、归一化规则与算例均以此为准。所有系数从 `system_config`（§2.3.2）读取，禁止 Python 写死；LLM 只写评语，不参与任何分数计算。
 
 #### 5.9.1 输入、输出与缺失语义
@@ -3374,7 +3423,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.30"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.31"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -3620,4 +3669,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.30（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19，R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.31（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19，R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
