@@ -204,8 +204,13 @@ async def report_for_user(db, user, *, sid=None, rid=None, reauthenticate=None):
             raise ReportDenied("FORBIDDEN") from None
         except LookupError:
             raise ReportDenied("NOT_FOUND") from None
+    return row, await linked_report(db, user, sid, row, rid)
+
+
+async def linked_report(db, user, sid, row, rid=None):
     records = (await db.scalars(select(Report).where(Report.session_id == sid).limit(2))).all()
     if not records:
+        _require(row.version != 2)
         raise ReportDenied("NOT_FOUND" if rid is None else "FORBIDDEN")
     if any(r.student_id != row.student_id or r.evaluation_id != row.evaluation_id for r in records):
         if user.role == "admin":
@@ -214,7 +219,7 @@ async def report_for_user(db, user, *, sid=None, rid=None, reauthenticate=None):
     if rid is not None and row.class_status != "active":
         raise ReportDenied("CONFLICT")
     _require(len(records) == 1 and (rid is None or records[0].report_id == rid))
-    return row, records[0]
+    return records[0]
 
 
 async def verify_report(db, row, report):

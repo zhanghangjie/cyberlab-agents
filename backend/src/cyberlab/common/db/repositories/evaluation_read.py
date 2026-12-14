@@ -28,8 +28,7 @@ async def read_evaluation(db: AsyncSession, user: UserView, key: str, *, by_sess
         E.process_penalty, E.comment_text, cast(E.weights_snapshot, Text).label("weights"),
         cast(E.evidence_refs, Text).label("refs"),
     )
-    if for_report:
-        query = query.add_columns(S.ended_at, E.evidence_refs)
+    query = query.add_columns(S.ended_at, E.evidence_refs)
     if by_session:
         query = query.select_from(S).outerjoin(E, E.session_id == S.session_id).where(S.session_id == key)
     else:

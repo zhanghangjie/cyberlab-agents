@@ -9,6 +9,7 @@ from cyberlab.api.v1.classes import CurrentUser, Database
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.reports import ReportDenied, lock_report_scope, request_report
 from cyberlab.common.db.repositories.evaluation_read import begin_snapshot
+from cyberlab.common.db.repositories.evaluation_review import verify_review
 from cyberlab.common.db.repositories.reports import report_for_user, verify_report
 from cyberlab.db.models.events import Event
 from cyberlab.events import bus
@@ -80,7 +81,10 @@ def _view(report):
 async def get_report(session_id: str, user: CurrentUser, db: Database) -> ReportView:
     try:
         row, report = await report_for_user(db, user, sid=session_id)
-        await verify_report(db, row, report)
+        if row.version == 2:
+            await verify_review(db, row, report)
+        else:
+            await verify_report(db, row, report)
         return _view(report)
     except ReportDenied as error:
         code = error.args[0]
