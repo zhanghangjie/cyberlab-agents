@@ -105,7 +105,7 @@ _WRITE_SCOPE = """
 """
 
 
-async def lock_report_scope(db, sid, user, reauthenticate, *, report_id=None):
+async def lock_report_scope(db, sid, user, reauthenticate, *, report_id=None, review_id=None):
     if user.role not in ("student", "teacher") or "\0" in sid:
         raise ReportDenied("FORBIDDEN")
     params = dict(sid=sid, actor=user.user_id, role=user.role)
@@ -119,9 +119,18 @@ async def lock_report_scope(db, sid, user, reauthenticate, *, report_id=None):
         "SELECT student_id FROM class_members WHERE class_id=:cid AND student_id=:student",
         "SELECT assignment_id FROM assignments WHERE assignment_id=:aid",
         "SELECT scenario_id FROM scenarios WHERE scenario_id=:sc",
-        "SELECT evaluation_id FROM evaluations WHERE session_id=:sid",
     ):
         await db.execute(text(query + " FOR SHARE"), params)
+    if review_id is not None:
+        locked = await db.scalar(text("""
+            SELECT evaluation_id FROM evaluations
+            WHERE session_id=:sid AND evaluation_id=:eid FOR UPDATE
+        """), dict(sid=sid, eid=review_id))
+        if locked is None:
+            raise ReportDenied("FORBIDDEN")
+        await db.execute(text("SELECT report_id FROM reports WHERE session_id=:sid FOR SHARE"), params)
+    else:
+        await db.execute(text("SELECT evaluation_id FROM evaluations WHERE session_id=:sid FOR SHARE"), params)
     if report_id is not None:
         locked = await db.scalar(select(Report.report_id).where(
             Report.report_id == report_id, Report.session_id == sid).with_for_update())
@@ -134,7 +143,7 @@ async def lock_report_scope(db, sid, user, reauthenticate, *, report_id=None):
     row = (await db.execute(text(_WRITE_SCOPE), params)).one_or_none()
     if row is None:
         raise ReportDenied("FORBIDDEN")
-    if report_id is None and row.class_status != "active":
+    if report_id is None and review_id is None and row.class_status != "active":
         raise ReportDenied("CONFLICT")
     return row
 
