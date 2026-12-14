@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from secrets import randbits
 from time import time_ns
 
-from sqlalchemy import Text, and_, any_, bindparam, or_, select
+from sqlalchemy import Text, and_, any_, bindparam, func, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,9 +14,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cyberlab.db.models.assignments import Assignment
 from cyberlab.db.models.class_members import ClassMember
 from cyberlab.db.models.classes import Class
+from cyberlab.db.models.scenarios import Scenario
 from cyberlab.db.models.users import User
 
 _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def student_class_access(user_id: str):
+    membership = (
+        select(ClassMember.class_id)
+        .join(User, User.user_id == ClassMember.student_id)
+        .where(ClassMember.class_id == Class.class_id, ClassMember.student_id == user_id,
+               ClassMember.status == "active", User.role == "student", User.status == "active")
+        .correlate(Class)
+    )
+    return and_(Class.status == "active", membership.exists())
+
+
+def open_assignment():
+    now = func.statement_timestamp()
+    return and_(
+        Assignment.status == "active",
+        or_(Assignment.start_at.is_(None), Assignment.start_at <= now),
+        or_(Assignment.due_at.is_(None), Assignment.due_at >= now),
+        Assignment.scenario_id.in_(select(Scenario.scenario_id).where(Scenario.status == "published")),
+    )
 
 
 class ClassesRepository:
@@ -69,14 +91,28 @@ class ClassesRepository:
             statement = statement.where(Class.class_id > after)
         return (await self.session.scalars(statement.order_by(Class.class_id).limit(limit))).all()
 
-    async def teacher_assignments(
-        self, user_id: str, class_id: str, *, status: str | None = None,
+    async def teacher_assignments(self, user_id: str, class_id: str, **filters) -> list[Assignment] | None:
+        return await self._assignment_page(user_id, class_id, student=False, **filters)
+
+    async def student_assignments(self, user_id: str, class_id: str, **filters) -> list[Assignment] | None:
+        return await self._assignment_page(user_id, class_id, student=True, **filters)
+
+    async def _assignment_page(
+        self, user_id: str, class_id: str, *, student: bool, status: str | None = None,
         scenario_id: str | None = None, after: str | None = None, limit: int = 20,
     ) -> list[Assignment] | None:
         """Return None for denied access, [] for an authorized empty page."""
         if "\0" in user_id or "\0" in class_id:
             return None
         filters = [Assignment.class_id == Class.class_id]
+        scope = select(Class.class_id, Assignment).select_from(Class).where(Class.class_id == class_id)
+        if student:
+            scope = scope.where(student_class_access(user_id))
+            filters.append(open_assignment())
+        else:
+            scope = scope.join(User, User.user_id == Class.teacher_id).where(
+                User.user_id == user_id, User.role == "teacher", User.status == "active",
+            )
         for column, value in ((Assignment.status, status), (Assignment.scenario_id, scenario_id)):
             if value is not None:
                 filters.append(False if "\0" in value else column == value)
@@ -86,12 +122,7 @@ class ClassesRepository:
         # Keep page filters on the join so an empty page still proves access
         # in the same database snapshot as the assignment rows.
         statement = (
-            select(Class.class_id, Assignment)
-            .select_from(Class)
-            .join(User, User.user_id == Class.teacher_id)
-            .outerjoin(Assignment, and_(*filters))
-            .where(Class.class_id == class_id, User.user_id == user_id,
-                   User.role == "teacher", User.status == "active")
+            scope.outerjoin(Assignment, and_(*filters))
             .order_by(Assignment.assignment_id)
             .limit(limit)
             .execution_options(populate_existing=True)

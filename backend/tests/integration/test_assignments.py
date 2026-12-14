@@ -1,4 +1,4 @@
-"""Teacher assignment reads with the migrated PostgreSQL API role."""
+"""Assignment reads with the migrated PostgreSQL API role."""
 
 import pytest
 from sqlalchemy import text
@@ -84,3 +84,60 @@ async def test_teacher_sees_committed_change_in_same_reader(assignments):
         await writer.execute(text("UPDATE assignments SET status='active' WHERE assignment_id='x1'"))
     current = await repo.teacher_assignments("t1", "a", limit=1)
     assert current and current[0].status == "active"
+
+
+async def test_student_open_window_and_page_filters(assignments):
+    repo, engine = assignments
+    async with engine.begin() as writer:
+        await writer.execute(text("""
+            INSERT INTO assignments
+              (assignment_id, class_id, scenario_id, assigned_by, status, start_at, due_at) VALUES
+              ('past', 'a', 'log1', 't1', 'active', NULL, now() - interval '1 day'),
+              ('later', 'a', 'log2', 't1', 'active', now() + interval '1 day', NULL),
+              ('x6', 'a', 'log1', 't1', 'active', now() - interval '1 day', NULL),
+              ('x7', 'a', 'log2', 't1', 'active', NULL, now() + interval '1 day')
+        """))
+
+    async def ids(**filters):
+        rows = await repo.student_assignments("s1", "a", **filters)
+        assert rows is not None
+        return [row.assignment_id for row in rows]
+
+    assert await ids() == ["x3", "x5", "x6", "x7"]
+    assert await ids(status="draft") == []
+    assert await ids(status="closed") == []
+    assert await ids(status="active", scenario_id="log1", after="x5") == ["x6"]
+    first = await ids(limit=2)
+    assert first == ["x3", "x5"]
+    assert await ids(limit=2, after=first[-1]) == ["x6", "x7"]
+    assert await ids(after="x7") == []
+
+
+async def test_student_scope_denies_foreign_active_class_and_unknown(assignments):
+    repo, engine = assignments
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE classes SET status='active' WHERE class_id='b'"))
+    for target in ("b", "missing"):
+        assert await repo.student_assignments("s1", target) is None
+    for user in ("s3", "t1", "a1"):
+        assert await repo.student_assignments(user, "a") is None
+
+
+@pytest.mark.parametrize("revoke,denied", [
+    ("UPDATE users SET role='teacher' WHERE user_id='s1'", True),
+    ("UPDATE users SET status='disabled' WHERE user_id='s1'", True),
+    ("UPDATE classes SET status='archived' WHERE class_id='a'", True),
+    ("UPDATE class_members SET status='removed' WHERE student_id='s1'", True),
+    ("UPDATE scenarios SET status='retired' WHERE scenario_id='log1'", False),
+    ("UPDATE assignments SET status='closed' WHERE assignment_id='x5'", False),
+    ("UPDATE assignments SET due_at=now() WHERE assignment_id='x5'", False),
+])
+async def test_student_rechecks_access_on_next_page(assignments, revoke, denied):
+    repo, engine = assignments
+    first = await repo.student_assignments("s1", "a", limit=1)
+    assert first and first[0].assignment_id == "x3"
+    async with engine.begin() as writer:
+        result = await writer.execute(text(revoke))
+        assert result.rowcount == 1
+    second = await repo.student_assignments("s1", "a", after=first[0].assignment_id)
+    assert second == (None if denied else [])
