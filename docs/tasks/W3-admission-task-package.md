@@ -156,3 +156,11 @@ phase2 v1.30。预算 500，250 检查，400 停点复核。相对 backend/src/c
 - 契约阶段 phase2 57、决策 4、任务包 8、PROGRESS 2 行。
 - 实现阶段 common/report_template.py 20、agents/reporter.py 20、api/schemas/reports.py 25、common/db/repositories/evaluation_read.py 4、common/db/repositories/reports.py 65、api/v1/reports.py 75。
 - backend/tests/integration/test_report_confirm.py 150。真实 GET 与确认，覆盖历史权限、换任退班、拒绝代签、错绑损坏、并发重复、冻结及事件回滚。独审与安全专项，dev 21/0/7。
+
+## R-059 · 日志教师初评与最终成绩
+
+phase2 v1.31，按 A、B 分 PR，每包上限 500，250 检查、400 停点。路径相对 backend/src/cyberlab，仓储相对 common/db/repositories，测试相对 backend/tests/integration。
+
+- A 契约 phase2 75、决策 4、本包 10、PROGRESS 2。计分及读取 common/review_scores.py 58、仓储 evaluation_review.py 82、evaluation_read.py 6、reports.py 18、api/v1/evaluations.py 23、api/v1/reports.py 7。分阶段补 test_evaluation_review_read.py 120、test_review_scores.py 46。
+- B 初评事务仓储 reports.py 24、teacher_review.py 98，api/schemas/evaluations.py 36、api/v1/evaluations.py 52、api/middleware/errors.py 4、main_api.py 2。测试 test_teacher_review.py 130、test_teacher_review_api.py 102。
+- 先验算及三路读取，再原子写入。缺失与零分分开、精度和快照、截止、跨班及撤权、未确认拒绝、并发唯一修订、事件回滚与输入保密必须真实验证。独审与专项审查，dev 基线 21/0/7。
