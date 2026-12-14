@@ -19,6 +19,8 @@ PINS = {
 def read_skill(name):
     plugin, digest = PINS[name]
     root = ROOT.resolve(strict=True)
+    if root != ROOT:
+        raise ValueError("redirected plugin root")
     path = root / plugin / "skills" / name / "SKILL.md"
     if path.resolve(strict=True) != path or not path.is_file():
         raise ValueError("unexpected path")
