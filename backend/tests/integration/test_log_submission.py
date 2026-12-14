@@ -178,3 +178,55 @@ async def test_replay_normalizes_stored_time_without_rewriting(exercise):
     async with engine.connect() as db:
         assert await db.scalar(text("SELECT state_json FROM sim_runs")) == saved
     assert len(notices) == len(await events(engine)) == 1
+
+
+async def test_assess_committed_log_practice(exercise, migrated_database):
+    import json
+
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from cyberlab.dispatcher.handlers.log_evaluation import assess_log_session
+
+    send, engine, path, notices = exercise
+    sid = path.split("/")[-3]
+    truth = dict(
+        suspicious_sources=[dict(source_ip="192.0.2.15", reason="hidden-canary")],
+        timeline_truth=[dict(event_id="private-01", occurred_at="2026-03-01T01:05:00Z",
+                             source_ip="192.0.2.15", event_type="unavailable")],
+        expected_remediation=[dict(action_code="review", target="/courses")],
+    )
+    async with engine.begin() as db:
+        await db.execute(text("UPDATE scenarios SET spec_json=jsonb_set(spec_json,'{hidden}',CAST(:h AS jsonb)) "
+                              "WHERE scenario_id='logs'"), {"h": json.dumps(truth)})
+    worker = create_async_engine(migrated_database.role_urls["cyberlab_worker"])
+
+    async def assess():
+        async with AsyncSession(worker) as db, db.begin():
+            return await assess_log_session(db, sid)
+
+    try:
+        dataset = await send("GET", path.rsplit("/", 1)[0] + "/dataset")
+        assert dataset.status_code == 200
+        row = next(x for x in dataset.json()["entries"] if x["status"] == 503)
+        missing = await assess()
+        assert missing.practical_score is None and missing.missing_items == ["submission"]
+        empty = await send("POST", path, json=body(1) | {"timeline": []})
+        assert empty.status_code == 201 and (await assess()).practical_score == 0
+        answer = body(2) | dict(
+            suspicious_sources=[dict(source_ip=row["source_ip"], reason="service interruption")],
+            timeline=[dict(occurred_at=row["ts"], source_ip=row["source_ip"],
+                           event_type="unavailable", description="service interruption")],
+            remediation=[dict(action_code="review", target=row["path"], description="check service")],
+        )
+        latest = await send("POST", path, json=answer)
+        assert latest.status_code == 201 and latest.json()["version"] == 2
+        assert (await send("GET", path, "t1")).json() == latest.json()
+        assert (await assess()).practical_score == 100
+        for response in (dataset, empty, latest, await send("GET", path)):
+            assert all(key not in response.text for key in ("hidden-canary", "private-01", "practical_score"))
+        assert len(notices) == len(await events(engine)) == 2
+        async with engine.connect() as db:
+            assert await db.scalar(text("SELECT status FROM sessions WHERE session_id=:sid"), {"sid": sid}) == "active"
+            assert not await db.scalar(text("SELECT count(*) FROM evaluations"))
+    finally:
+        await worker.dispose()
