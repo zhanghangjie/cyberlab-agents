@@ -30,10 +30,7 @@ async def wait_for_block(reader, holder, lock_type, task):
         assert not task.done()
 
 
-@pytest.mark.parametrize("same_key", [True, False])
-async def test_same_student_concurrent_http_starts(log_api, monkeypatch, same_key):
-    send, engine, (first, second) = log_api
-    await set_limit(send, 1)
+async def concurrent_starts(send, engine, first, competing, monkeypatch):
     pending_commit = asyncio.get_running_loop().create_future()
     release = asyncio.Event()
     append = sessions.append_event
@@ -41,13 +38,13 @@ async def test_same_student_concurrent_http_starts(log_api, monkeypatch, same_ke
 
     async def pause_before_commit(tx, event):
         seq = await append(tx, event)
-        pending_commit.set_result(await tx.scalar(text("SELECT pg_backend_pid()")))
-        await release.wait()
+        if not pending_commit.done():
+            pending_commit.set_result(await tx.scalar(text("SELECT pg_backend_pid()")))
+            await release.wait()
         return seq
 
     monkeypatch.setattr(sessions, "append_event", pause_before_commit)
     monkeypatch.setattr(bus, "notify_committed", notices.append)
-    competing = body(first) if same_key else body(second, "another-request")
     async with asyncio.timeout(8), asyncio.TaskGroup() as group, engine.connect() as reader:
         winner = group.create_task(send("POST", START, json=body(first)))
         holder = await pending_commit
@@ -55,6 +52,15 @@ async def test_same_student_concurrent_http_starts(log_api, monkeypatch, same_ke
         await wait_for_block(reader, holder, "advisory", waiter)
         assert await counts(engine) == (0, 0, 0, 0, 0) and notices == []
         release.set()
+    return winner, waiter, notices
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+async def test_same_student_concurrent_http_starts(log_api, monkeypatch, same_key):
+    send, engine, (first, second) = log_api
+    await set_limit(send, 1)
+    competing = body(first) if same_key else body(second, "another-request")
+    winner, waiter, notices = await concurrent_starts(send, engine, first, competing, monkeypatch)
     assert winner.result().status_code == 202
     if same_key:
         assert waiter.result().status_code == 202
@@ -65,6 +71,54 @@ async def test_same_student_concurrent_http_starts(log_api, monkeypatch, same_ke
         assert result.json()["error"]["code"] == "QUOTA_EXCEEDED"
         assert result.json()["error"]["details"] == {"scope": "active_sessions"}
     assert await counts(engine) == (1, 1, 1, 0, 0) and len(notices) == 1
+
+
+async def test_distinct_keys_same_assignment_serialize_attempt_numbers(log_api, monkeypatch):
+    send, engine, (first, _) = log_api
+    await set_limit(send, 2)
+    winner, waiter, notices = await concurrent_starts(
+        send, engine, first, body(first, "different-key"), monkeypatch,
+    )
+    assert winner.result().status_code == waiter.result().status_code == 202
+    created = [task.result().json()["session"] for task in (winner, waiter)]
+    assert [row["attempt_no"] for row in created] == [1, 2]
+    assert len({row["session_id"] for row in created}) == 2
+    async with engine.connect() as reader:
+        rows = (await reader.execute(text("""
+            SELECT s.session_id, s.attempt_no, e.payload_json->>'attempt_no'
+            FROM sessions s JOIN sim_runs r USING (session_id) JOIN events e USING (session_id)
+            WHERE s.assignment_id=:assignment AND s.student_id='s1' AND e.event_type='session.started'
+            ORDER BY s.attempt_no
+        """), {"assignment": first})).all()
+        assert rows == [(row["session_id"], n, str(n)) for n, row in enumerate(created, 1)]
+    assert await counts(engine) == (2, 2, 2, 0, 0) and len(notices) == len(set(notices)) == 2
+
+
+async def test_unique_attempt_race_returns_conflict_without_silent_retry(log_api, monkeypatch):
+    send, engine, (first, _) = log_api
+    await set_limit(send, 2)
+    notices = []
+    monkeypatch.setattr(bus, "notify_committed", notices.append)
+    # An independent uncommitted fixture row is invisible to MAX but blocks the unique insert.
+    async with asyncio.timeout(8), asyncio.TaskGroup() as group, engine.begin() as writer:
+        holder = await writer.scalar(text("SELECT pg_backend_pid()"))
+        await writer.execute(text("""
+            INSERT INTO sessions (session_id, student_id, class_id, assignment_id, scenario_id,
+                                  scenario_version, attempt_no, status)
+            VALUES ('existing', 's1', 'a', :assignment, 'logs', 1, 1, 'active')
+        """), {"assignment": first})
+        pending = group.create_task(send("POST", START, json=body(first)))
+        await wait_for_block(writer, holder, "transactionid", pending)
+    response = pending.result()
+    assert response.status_code == 409 and response.json()["error"]["code"] == "ATTEMPT_CONFLICT"
+    assert await counts(engine) == (1, 0, 0, 0, 0) and not notices
+    async with engine.connect() as reader:
+        assert (await reader.execute(text("""
+            SELECT session_id, attempt_no, client_request_digest FROM sessions
+        """))).all() == [("existing", 1, None)]
+    retry = await send("POST", START, json=body(first))
+    assert retry.status_code == 202 and retry.json()["session"]["attempt_no"] == 2
+    assert await counts(engine) == (2, 1, 1, 0, 0) and len(notices) == 1
 
 
 async def test_replay_from_rebuilt_app_and_pool(log_api, migrated_database, monkeypatch):
