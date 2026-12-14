@@ -9,6 +9,7 @@ from cyberlab.domain.auth.models import ContractModel
 
 ClassStatus = Literal["active", "archived"]
 MemberStatus = Literal["active", "removed"]
+AssignmentStatus = Literal["draft", "active", "closed"]
 T = TypeVar("T")
 
 
@@ -57,6 +58,21 @@ class ClassMemberView(ContractModel):
     status: MemberStatus
     joined_at: datetime
     removed_at: datetime | None
+
+
+class AssignmentView(ContractModel):
+    assignment_id: str
+    class_id: str
+    scenario_id: str
+    assigned_by: str
+    title: str | None
+    start_at: datetime | None
+    due_at: datetime | None
+    grading_deadline: datetime | None
+    max_attempts: int
+    weight_config_id: str | None
+    status: AssignmentStatus
+    created_at: datetime
 
 
 class MemberAddRequest(ContractModel):
