@@ -36,6 +36,8 @@ def conflict():
 
 
 async def body(request: Request, fields: set[str]) -> dict:
+    if "idempotency-key" in request.headers:
+        raise invalid_request()
     try:
         return parse_body(await request.body(), fields)
     except InvalidRequest:
