@@ -1,4 +1,4 @@
-"""Log evaluation queue consumer. Each transition owns a short transaction."""
+"""Log evaluation and evidence report queue consumer. Each transition owns a short transaction."""
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from cyberlab.common.db.repositories.classes import ClassesRepository
-from cyberlab.common.db.repositories.tasks import WORKER_KEY, Claim, next_log_task, running_log_task
+from cyberlab.common.db.repositories.tasks import WORKER_KEY, Claim, ReportClaim, next_log_task, running_log_task
 from cyberlab.db.models.events import Event
 from cyberlab.dispatcher.handlers.log_evaluation import complete_log_task
+from cyberlab.dispatcher.handlers.log_report import complete_log_report
 from cyberlab.events import bus
 from cyberlab.events.store import append_event
 
@@ -45,7 +46,12 @@ async def _claim_one(factory):
         task.attempts += 1
         task.started_at = await db.scalar(select(func.clock_timestamp()))
         task.finished_at = task.error_code = None
-        claim = Claim(task.task_id, task.attempts, task.started_at)
+        if (task.agent_kind, task.task_kind) == ("reporter", "report_draft"):
+            claim = ReportClaim(task.task_id, task.attempts, task.started_at)
+        elif (task.agent_kind, task.task_kind) == ("evaluator", "agent_run"):
+            claim = Claim(task.task_id, task.attempts, task.started_at)
+        else:
+            raise ValueError("Invalid log task kind")
         timeout = task.timeout_seconds
         seq = await _event(db, task, "task.running", started_at=task.started_at.isoformat())
     await _notify(seq)
@@ -113,7 +119,8 @@ async def _run_once(factory) -> bool:
     claim, timeout = selected
     try:
         async with asyncio.timeout(timeout), factory() as db:
-            await complete_log_task(db, *claim)
+            handler = complete_log_report if isinstance(claim, ReportClaim) else complete_log_task
+            await handler(db, *claim)
     except Exception as error:
         # A concurrent cancellation, replacement claim or already committed
         # success (including a notification failure) fails the ownership guard.
