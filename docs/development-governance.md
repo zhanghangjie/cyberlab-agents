@@ -472,7 +472,7 @@ npm --prefix frontend run build
 8. 取消 Allow force pushes；取消 Allow deletions；Save。
 9. Settings -> Rules -> Rulesets 可替代第 2~8 步：target `main`，require PR + required checks + block force push，bypass list 留空；另建 `v*` tag ruleset 限制创建/更新/删除。
 10. Settings -> Actions -> General：Workflow permissions 设 Read-only；fork PR 需批准；禁止 Actions 直接 push main。
-11. 只有单一维护者时：必须使用 PR（不可直推）、必须等全部 status checks 绿、merge 前人工看 diff；这是审批人数为 0 的补偿控制。
+11. 只有单一维护者时：必须使用 PR（不可直推）、必须等全部 status checks 绿、合并前人工看 diff。仅在 §2.6 用户明确授权自动合并且仓库要求审批人数为 0 时，由独立审查员审查差分、主会话复核后合并，保留两项记录。
 
 ### 6.4 审计脚本完整性
 
