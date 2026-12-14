@@ -12,6 +12,13 @@ import json
 from collections.abc import Callable
 
 import asyncpg
+import pytest
+
+
+@pytest.fixture(params=["0003", "head"])
+def migration_target(request):
+    return request.param
+
 
 EXPECTED_TABLES = frozenset(
     {
@@ -290,7 +297,7 @@ def test_upgrade_head_replay_is_idempotent(  # noqa: ANN001
 ) -> None:
     """Q4 幂等口径：①upgrade head 终态；②再次 upgrade head 无变化；③stamp 0001 后重放终态同①。"""
     before = _snapshot(query)
-    assert before["version"] == "0003"
+    assert before["version"] == ("0003" if migrated_database.target == "0003" else "0004")
     assert before["counts"] == {
         **{table: 0 for table in EXPECTED_TABLES - {"system_config", "weight_configs"}},
         "system_config": 41,
@@ -298,14 +305,14 @@ def test_upgrade_head_replay_is_idempotent(  # noqa: ANN001
     }
 
     # ② 再执行一次 upgrade head：不得重复建表/重复种子。
-    alembic_runner(migrated_database.url, "upgrade", "head")
+    alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
     assert _snapshot(query) == before
 
     # ③ 仅回拨版本号到 0001（不触碰 schema），再 upgrade head 重放 0002 种子。
     alembic_runner(migrated_database.url, "stamp", "0001")
     assert _schema_version(query) == "0001"
     assert _snapshot(query)["counts"] == before["counts"]
-    alembic_runner(migrated_database.url, "upgrade", "head")
+    alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
     assert _snapshot(query) == before
 
 
@@ -319,5 +326,5 @@ def test_downgrade_base_then_upgrade_head_round_trip(  # noqa: ANN001
     assert _business_tables(query) == set(), "downgrade base 后业务表必须清零"
     assert _public_tables(query) == {"alembic_version"}
 
-    alembic_runner(migrated_database.url, "upgrade", "head")
+    alembic_runner(migrated_database.url, "upgrade", migrated_database.target)
     assert _snapshot(query) == before
