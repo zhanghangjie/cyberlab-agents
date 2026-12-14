@@ -124,3 +124,7 @@ L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号�
 | E3 | api/v1/sessions.py 65、api/schemas/sessions.py 8、common/db/repositories/sessions.py 60、test_log_end.py 140 | 500 / 400 | 本人提交后结束，双请求只入队一次，失败保留占位，成功释放后再建会话。先与 D7b 组合验收 |
 
 独立代码及 Dispatcher 专项安全审查。审计基线 21/0/7。只有实际完成的阶段计入交付，不将自动草稿当作教师确认成绩。
+
+### R-054 组合验收补记
+
+E2b 增补 main_worker.py 与执行事务共享锁，实计 480 行。常规 worker 以 cyberlab_worker 运行，独占恢复前先停止旧实例。守护连接意外关闭时仍须在领取、执行和失败写回事务复核角色及互斥。E3 增补 middleware/errors.py 的输入保密，实计 345 行。独立验收结束与提交争用、拒领外来任务、自动草稿和缺证据、回滚及 429 到 202 的释放。

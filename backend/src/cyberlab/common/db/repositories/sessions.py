@@ -77,7 +77,7 @@ class LogAdmission:
     attempt_no: int
 
 
-async def _lock_log_target(db, student, assignment):
+async def _lock_log_target(db, student, assignment, *, ending=False):
     if "\0" in assignment:
         raise AdmissionDenied("FORBIDDEN")
     params = {"student": student, "assignment": assignment}
@@ -92,7 +92,7 @@ async def _lock_log_target(db, student, assignment):
     member = await db.scalar(text("""
         SELECT status FROM class_members WHERE class_id=:class_id AND student_id=:student FOR SHARE
     """), params)
-    if member != "active":
+    if not ending and member != "active":
         raise AdmissionDenied("FORBIDDEN")
     params["scenario"] = await db.scalar(text("""
         SELECT scenario_id FROM assignments WHERE assignment_id=:assignment FOR SHARE
@@ -242,14 +242,14 @@ async def read_log_run(db: AsyncSession, user: UserView, session_id: str):
     return scenario_id, version, run
 
 
-async def lock_log_submission(db: AsyncSession, student_id: str, session_id: str, reauthenticate):
+async def lock_log_write(db: AsyncSession, student_id: str, session_id: str, reauthenticate, *, ending=False):
     """Serialize writes per session before locking and rechecking the admission scope."""
     target = (await db.execute(select(
         Session.assignment_id, Session.class_id, Session.scenario_id, Session.status,
     ).where(Session.session_id == session_id, Session.student_id == student_id).with_for_update())).one_or_none()
     if not target:
         raise AdmissionDenied("FORBIDDEN")
-    params = await _lock_log_target(db, student_id, target.assignment_id)
+    params = await _lock_log_target(db, student_id, target.assignment_id, ending=ending)
     if target.class_id != params["class_id"] or target.scenario_id != params["scenario"]:
         raise AdmissionDenied("FORBIDDEN")
     await db.execute(text("SELECT sim_run_id FROM sim_runs WHERE session_id=:sid FOR UPDATE"), {"sid": session_id})
@@ -257,18 +257,34 @@ async def lock_log_submission(db: AsyncSession, student_id: str, session_id: str
     actor = await reauthenticate()
     if actor.user_id != student_id or actor.role != "student" or actor.status != "active":
         raise AdmissionDenied("FORBIDDEN")
-    kind = await db.scalar(text("""
-        SELECT s.kind FROM assignments a
-        JOIN classes c ON c.class_id=a.class_id AND c.status='active'
-        JOIN class_members m ON m.class_id=c.class_id AND m.student_id=:student AND m.status='active'
-        JOIN scenarios s ON s.scenario_id=a.scenario_id AND s.status='published'
-        WHERE a.assignment_id=:assignment AND a.class_id=:class_id AND a.scenario_id=:scenario
-          AND a.status='active' AND (a.start_at IS NULL OR a.start_at <= statement_timestamp())
-          AND (a.due_at IS NULL OR a.due_at >= statement_timestamp())
-    """), params)
+    if ending:
+        # The holder may seal the run after leaving class or losing submission rights.
+        kind = await db.scalar(text("SELECT kind FROM scenarios WHERE scenario_id=:scenario"), params)
+    else:
+        kind = await db.scalar(text("""
+            SELECT s.kind FROM assignments a
+            JOIN classes c ON c.class_id=a.class_id AND c.status='active'
+            JOIN class_members m ON m.class_id=c.class_id AND m.student_id=:student AND m.status='active'
+            JOIN scenarios s ON s.scenario_id=a.scenario_id AND s.status='published'
+            WHERE a.assignment_id=:assignment AND a.class_id=:class_id AND a.scenario_id=:scenario
+              AND a.status='active' AND (a.start_at IS NULL OR a.start_at <= statement_timestamp())
+              AND (a.due_at IS NULL OR a.due_at >= statement_timestamp())
+        """), params)
     if kind is None:
         raise AdmissionDenied("FORBIDDEN")
     if kind != "log_analysis":
         raise AdmissionDenied("SCENARIO_KIND_MISMATCH")
     if target.status != "active":
         raise AdmissionDenied("SESSION_NOT_ACTIVE")
+
+    if ending:
+        session = await db.get(Session, session_id)
+        scenario, version, run = await read_log_run(db, actor, session_id)
+        dataset = await db.scalar(text("""
+            SELECT spec_json #> '{public,dataset,dataset_id}'
+            FROM scenarios WHERE scenario_id=:scenario AND version=:version
+        """), {"scenario": scenario, "version": version})
+        if (run.ended_at is not None or not isinstance(dataset, str) or not dataset
+                or not isinstance(run.state_json, dict) or dataset != run.state_json.get("dataset_id")):
+            raise AdmissionDenied("SCENARIO_UNAVAILABLE")
+        return session, run
