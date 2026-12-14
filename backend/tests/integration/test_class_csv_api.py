@@ -21,7 +21,7 @@ async def config(migrated_database, monkeypatch):
     app.state.config_service = service
     monkeypatch.setattr(test_classes, "create_app", lambda: app)
     try:
-        yield
+        yield service
     finally:
         await service.stop()
 
@@ -140,3 +140,28 @@ async def test_csv_near_limit_new_accounts(classes_api):
               AND aggregate_id='a' AND actor_id='a1' AND visibility='admin'
         """))).scalar_one()
         assert audit == {"operation": "members_add", "student_ids": [row.user_id for row in rows], "changed": True}
+
+
+@pytest.mark.parametrize("minimum", [25, 128])
+async def test_csv_obeys_current_password_policy(classes_api, config, minimum):
+    _, engine, request = classes_api
+    await config.stop()
+    async with engine.begin() as writer:
+        await writer.execute(text("UPDATE system_config SET config_json=to_jsonb(CAST(:n AS int)) "
+                                  "WHERE config_key='auth.password_min_length'"), {"n": minimum})
+    await config.start()
+    data = b"07821,Student,,"
+    response = await send(request, data)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    secret = response.json()["rows"][0]["initial_password"]
+    length = len(secret)
+    assert minimum <= length <= 128
+    async with engine.connect() as reader:
+        row = (await reader.execute(text("SELECT must_change_password, password_hash FROM users "
+                                         "WHERE student_no='07821'"))).one()
+        verified = verify_password(row.password_hash, secret)
+        assert row.must_change_password and verified
+        audit = await reader.scalar(text("SELECT payload_json FROM events"))
+        assert set(audit) == {"operation", "changed", "student_ids"}
+    retry = await send(request, data)
+    assert retry.json()["rows"][0]["initial_password"] is None
