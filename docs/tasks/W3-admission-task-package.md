@@ -128,3 +128,11 @@ L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号�
 ### R-054 组合验收补记
 
 E2b 增补 main_worker.py 与执行事务共享锁，实计 480 行。常规 worker 以 cyberlab_worker 运行，独占恢复前先停止旧实例。守护连接意外关闭时仍须在领取、执行和失败写回事务复核角色及互斥。E3 增补 middleware/errors.py 的输入保密，实计 345 行。独立验收结束与提交争用、拒领外来任务、自动草稿和缺证据、回滚及 429 到 202 的释放。
+
+## R-056 · 合成日志评价卡读取
+
+治理 §2.6、phase2 v1.28 §3.3.10。只交付按会话和按评价 ID 的详情 GET，不开放初评写入。学生先确认报告的前置条件保持不变。独立审查和授权边界专项审查，dev 基线 21/0/7。
+
+- 文档阶段估算 phase2 37、决策日志 4、本文件 9、PROGRESS 2 行，预算 80，复核 64。
+- 业务阶段相对 backend/src/cyberlab，api/schemas/evaluations.py 40、api/v1/evaluations.py 55、main_api.py 3、common/db/repositories/evaluation_read.py 80。测试 backend/tests/integration/test_evaluation_read.py 175。含文档总预算 500，400 行停点。
+- 分两阶段调用 builder，先实现路由、投影与授权（预估 178），再补真实数据库测试（预估 175）。两路均验角色、本人历史、退班和换任、防枚举、关联错配、缺证据与异常数据拒绝、无内部明细。不得新增依赖、权限或采集。
