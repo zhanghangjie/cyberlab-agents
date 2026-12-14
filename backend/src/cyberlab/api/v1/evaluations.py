@@ -2,14 +2,17 @@
 import json
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
+from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
-from cyberlab.api.schemas.evaluations import EvaluationView, ScoreSet, WeightSet
+from cyberlab.api.schemas.evaluations import EvaluationView, ScoreSet, TeacherReviewRequest, WeightSet
 from cyberlab.api.v1.classes import CurrentUser, Database
 from cyberlab.common.db.repositories.evaluation_read import begin_snapshot, read_evaluation
 from cyberlab.common.db.repositories.evaluation_review import verify_review
 from cyberlab.common.db.repositories.reports import ReportDenied, linked_report
+from cyberlab.common.db.repositories.teacher_review import initial_review
+from cyberlab.events import bus
 
 
 async def _snapshot(db: Database) -> None:
@@ -96,3 +99,43 @@ async def session_evaluation(session_id: str, user: CurrentUser, db: Database) -
 @router.get("/evaluations/{evaluation_id}", response_model=EvaluationView)
 async def evaluation_detail(evaluation_id: str, user: CurrentUser, db: Database) -> EvaluationView:
     return await _detail(db, user, evaluation_id, by_session=False)
+
+
+# POST must not inherit the GET router's read-only transaction.
+review_router = APIRouter()
+
+
+async def _notify_review(sequences):
+    for seq in sequences:
+        try:
+            await bus.notify_committed(seq)
+        except Exception:
+            # The durable events can still be replayed, including the second notice.
+            continue
+
+
+@review_router.post("/evaluations/{evaluation_id}/teacher-review", response_model=EvaluationView)
+async def teacher_review(evaluation_id: str, body: TeacherReviewRequest, request: Request,
+                         user: CurrentUser, db: Database, tasks: BackgroundTasks) -> EvaluationView:
+    async def reauthenticate():
+        return await deps.get_current_user(request, await deps._bearer(request), db)
+
+    try:
+        manual, practical = body.exact_scores(await request.body())
+    except (ArithmeticError, ValueError, RecursionError):
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters") from None
+    keys = [value for name, value in request.scope["headers"] if name.lower() == b"idempotency-key"]
+    try:
+        row, notices = await initial_review(db, user, evaluation_id, reauthenticate, keys,
+                                            body.expected_version, manual, practical, body.comment_text)
+        view = _view(row, row.evidence_refs, row.evidence_refs["missing_items"])
+    except ReportDenied as error:
+        code = error.args[0]
+        status = {"FORBIDDEN": 403, "VALIDATION_ERROR": 400}.get(code, 409)
+        raise PlatformError(status, code, "Review request denied") from None
+    except PlatformError:
+        raise
+    except Exception:
+        raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+    tasks.add_task(_notify_review, notices)
+    return view

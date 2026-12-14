@@ -65,6 +65,12 @@ async def platform_error_handler(request: Request, exc: PlatformError) -> JSONRe
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """404/405/401/403/429 -> phase2 §3.2；其他状态保守 500，不泄露 detail 原文。"""
     request_id = _request_id(request)
+    # FastAPI wraps byte decoding failures before request-model validation.
+    if (exc.status_code == 400 and request.method == "POST"
+            and re.fullmatch(r"/api/v1/evaluations/[^/]+/teacher-review", request.scope["path"])
+            and exc.detail == "There was an error parsing the body"
+            and isinstance(exc.__cause__, (ValueError, RecursionError))):
+        return _json_error(400, "VALIDATION_ERROR", "Invalid request parameters", {}, request_id)
     code = _HTTP_STATUS_CODES.get(exc.status_code)
     if code is None:
         logger.error("http_exception request_id=%s status=%s", request_id, exc.status_code)
@@ -85,6 +91,7 @@ async def request_validation_error_handler(request: Request, exc: RequestValidat
     # Extra JSON keys can themselves contain request identifiers or digests.
     if request.method == "POST" and (
         request.scope["path"] == "/api/v1/sessions"
+        or re.fullmatch(r"/api/v1/evaluations/[^/]+/teacher-review", request.scope["path"])
         or re.fullmatch(r"/api/v1/sessions/[^/]+/(?:log-analysis/submissions|end|reports)", request.scope["path"])
     ):
         field = None
