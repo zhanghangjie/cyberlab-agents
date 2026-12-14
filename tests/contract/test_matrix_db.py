@@ -100,10 +100,25 @@ def test_matrix_matches_information_schema(contract_database: ContractDatabase) 
     if contract_database.revision == "0003":
         assert (meta["version"], meta["db_owner"], meta["schema_owner"]) == (
             "0003", "cyberlab_migrate", "cyberlab_migrate")
-    else:
-        assert contract_database.revision == "0004"
+    elif contract_database.revision == "0004":
         assert (meta["version"], meta["db_owner"], meta["schema_owner"]) == (
             "0004", "cyberlab_migrate", "cyberlab_migrate")
+    else:
+        assert contract_database.revision == "0005"
+        assert (meta["version"], meta["db_owner"], meta["schema_owner"]) == (
+            "0005", "cyberlab_migrate", "cyberlab_migrate")
+    column = _sql(admin, "SELECT data_type, character_maximum_length, is_nullable, column_default "
+                  "FROM information_schema.columns WHERE table_schema='public' AND table_name='sessions' "
+                  "AND column_name='client_request_digest'", True)
+    index = _sql(admin, "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND tablename='sessions' "
+                 "AND indexname='ux_sessions_student_request'", True)
+    if contract_database.revision == "0005":
+        assert [dict(row) for row in column] == [dict(data_type="character varying", character_maximum_length=64,
+                               is_nullable="YES", column_default=None)]
+        assert [dict(row) for row in index] == [dict(indexdef="CREATE UNIQUE INDEX ux_sessions_student_request "
+                              "ON public.sessions USING btree (student_id, client_request_digest)")]
+    else:
+        assert not column and not index
     sequence = _sql(
         admin, "SELECT c.relkind::text AS kind, pg_get_userbyid(c.relowner) AS owner FROM "
         "pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' "

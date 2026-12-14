@@ -142,11 +142,16 @@ def _alembic_upgrade(db_url: str, target: str) -> None:
 def _matrix_revisions() -> tuple[str, ...]:
     scripts = ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
     head = scripts.get_current_head()
-    if head == "0003":
-        return ("0003",)
-    if head != "0004" or scripts.get_revision(head).down_revision != "0003":
+    chain = tuple(reversed(list(scripts.walk_revisions())))
+    revisions = tuple(item.revision for item in chain)
+    expected = ("0001", "0002", "0003", "0004")
+    if head == "0005":
+        expected += ("0005",)
+    if revisions != expected or any(
+        item.down_revision != previous for item, previous in zip(chain, (None,) + expected)
+    ):
         raise RuntimeError("未登记的权限矩阵迁移版本")
-    return ("0003", "0004")
+    return revisions[2:]
 
 
 @pytest.fixture(scope="session", params=_matrix_revisions())

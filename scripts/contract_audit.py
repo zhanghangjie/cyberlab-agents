@@ -639,6 +639,94 @@ def _norm_type(t: str) -> str:
     return s
 
 
+_DIGEST = "client_request_digest"
+_REQUEST_INDEX = "ux_sessions_student_request"
+_REQUEST_DDL = (
+    "ALTER TABLE sessions ADD COLUMN client_request_digest VARCHAR(64)",
+    "CREATE UNIQUE INDEX ux_sessions_student_request ON sessions (student_id, client_request_digest)",
+)
+
+
+def _session_delta(files, model, ddl, locked, filenames):
+    """R-047: accept only the registered chain and two literal upgrade statements."""
+    revisions = {}
+    for filename, source in zip(filenames, files, strict=True):
+        tree = ast.parse(source)
+        attrs = {}
+        for stmt in tree.body:
+            if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                target = stmt.targets[0] if isinstance(stmt, ast.Assign) else stmt.target
+                if isinstance(target, ast.Name) and target.id in {"revision", "down_revision"}:
+                    attrs[target.id] = ast.literal_eval(stmt.value)
+        rev = attrs["revision"]
+        if not isinstance(rev, str) or not filename.startswith(rev + "_"):
+            raise ValueError("migration filename must start with its revision")
+        if rev != "0005" and (_DIGEST in source or _REQUEST_INDEX in source):
+            raise ValueError("digest must be introduced by 0005")
+        if rev in revisions:
+            raise ValueError("duplicate revision")
+        revisions[rev] = (attrs["down_revision"], tree)
+    has_delta = "0005" in revisions
+    chain = ["0001", "0002", "0003", "0004"] + (["0005"] if has_delta else [])
+    if {k: v[0] for k, v in revisions.items()} != dict(zip(chain, [None] + chain)):
+        raise ValueError("unregistered migration chain")
+    if not has_delta:
+        if locked or _DIGEST in model or _REQUEST_INDEX in model:
+            raise ValueError("missing 0005")
+        return False
+
+    def normalize(sql):
+        return " ".join(sql.strip().removesuffix(";").split())
+
+    upgrades = [f for f in revisions["0005"][1].body if isinstance(f, ast.FunctionDef) and f.name == "upgrade"]
+    upgrade, = upgrades
+    sql = []
+    for stmt in upgrade.body:
+        if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
+                and ast.unparse(stmt.value.func) == "op.execute" and not stmt.value.keywords):
+            raise ValueError("unexpected 0005 upgrade operation")
+        literal, = stmt.value.args
+        sql.append(normalize(ast.literal_eval(literal)))
+    if tuple(sql) != _REQUEST_DDL:
+        raise ValueError("0005 upgrade differs from §2.4.2")
+    tables = re.findall(r"CREATE TABLE sessions \((.*?)\n\);", ddl, re.S)
+    table, = tables
+    if _DIGEST in table:
+        if not re.search(r"(?:^|,)\s*client_request_digest\s+VARCHAR\(64\)\s*(?:,|$)", table):
+            raise ValueError("invalid consolidated digest column")
+        expected = _REQUEST_DDL[1:]
+    else:
+        expected = _REQUEST_DDL
+    lines = [normalize(s) for s in ddl.splitlines() if _DIGEST in s and s.strip().endswith(";")]
+    if tuple(lines) != expected:
+        raise ValueError("invalid digest DDL or unique index")
+
+    session, = [c for c in ast.parse(model).body if isinstance(c, ast.ClassDef) and c.name == "Session"]
+    col, = [s for s in session.body if isinstance(s, ast.AnnAssign) and ast.unparse(s.target) == _DIGEST]
+    args, = [s.value for s in session.body if isinstance(s, ast.Assign)
+             and ast.unparse(s.targets[0]) == "__table_args__"]
+    index, = [e for e in args.elts if isinstance(e, ast.Call) and e.args
+              and isinstance(e.args[0], ast.Constant) and e.args[0].value == _REQUEST_INDEX]
+    if (ast.unparse(col.annotation) != "Mapped[str | None]"
+            or ast.unparse(col.value) != "mapped_column(String(64), nullable=True)"
+            or ast.unparse(index) != "Index('ux_sessions_student_request', 'student_id', 'client_request_digest', unique=True)"):
+        raise ValueError("invalid digest mapping or unique index")
+    return True
+
+
+def _digest_required(root):
+    # CI uses full history. A PR deleting both model and migration cannot revert to 0004.
+    if not (root / ".git").exists():
+        return False
+    refs = ["HEAD"]
+    if subprocess.run(["git", "rev-parse", "--verify", "--quiet", "origin/main"],
+                      cwd=root, stdout=subprocess.DEVNULL).returncode == 0:
+        refs.append("origin/main")
+    return bool(subprocess.check_output(
+        ["git", "log", "-1", "--format=%H", "--diff-filter=A", *refs, "--", "backend/alembic/versions/0005*.py"],
+        cwd=root).strip())
+
+
 def run_checks(root: Path, mode: str) -> list[dict]:
     d = Docs(root)
     results: list[dict] = []
@@ -1009,12 +1097,29 @@ def run_checks(root: Path, mode: str) -> list[dict]:
                     "NUMERIC": ["Numeric"], "DECIMAL": ["Numeric"], "TIMESTAMPTZ": ["DateTime"],
                     "TIMESTAMP": ["DateTime"], "JSONB": ["JSONB"], "BOOLEAN": ["Boolean"], "INET": ["INET"]}
     details = []
+    session_delta = False
+    if "sessions" in d.tables:
+        try:
+            session_delta = _session_delta(
+                [p.read_text(encoding="utf-8") for p in migs if p.name != "__init__.py"],
+                (orm_dir / "sessions.py").read_text(encoding="utf-8"), sql_text,
+                _DIGEST in d.tables["sessions"]["cols"] or _digest_required(root),
+                [p.name for p in migs if p.name != "__init__.py"])
+        except (SyntaxError, KeyError, AttributeError, TypeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+            details.append({"file": str(mig_dir), "line": -1, "expected": "0004 or verified 0005",
+                            "actual": str(exc), "contract_ref": "§2.4.2"})
     mig_blocks = {m.group(1): m.group(2) for m in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", mig_text, re.S)}
     for tname, t in d.tables.items():
         if tname not in mig_blocks:
             details.append({"file": "backend/alembic/versions", "line": -1, "expected": f"迁移建表 {tname}", "actual": "缺失", "contract_ref": "§2.2"})
             continue
         mig_defs = _norm_coldefs(mig_blocks[tname])
+        if tname == "sessions" and session_delta:
+            if _DIGEST in mig_defs:
+                details.append({"file": str(mig_dir), "line": -1, "expected": "0005 only",
+                                "actual": "digest in initial migration", "contract_ref": "§2.4.2"})
+            mig_defs[_DIGEST] = ("VARCHAR(64)", False)
+            t = dict(t, coldefs={**t["coldefs"], _DIGEST: ("VARCHAR(64)", False)})
         for c, (ty, nn) in t["coldefs"].items():
             if c not in mig_defs:
                 details.append({"file": "backend/alembic/versions", "line": -1, "expected": f"{tname}.{c} 在迁移中", "actual": "缺失", "contract_ref": "§2.2"})
@@ -1035,6 +1140,8 @@ def run_checks(root: Path, mode: str) -> list[dict]:
         ft = f.read_text(encoding="utf-8")
         orm_cols = set(re.findall(r"(?:^|\n)\s+(\w+)\s*:\s*Mapped\[", ft)) | {a or b for a, b in re.findall(r"^\s+(\w+)\s*=\s*(?:mapped_column|Column)\(", ft, re.M)}
         orm_cols -= {"id"}
+        if tname == "sessions" and session_delta:
+            t = dict(t, cols=t["cols"] | {_DIGEST})
         diff = t["cols"] - orm_cols
         extra = orm_cols - t["cols"]
         if diff:
@@ -1537,7 +1644,46 @@ export type EventType = {events_union};
         p.write_text(manual_list, encoding="utf-8")
 
 
+def _test_session_delta():
+    chain = [f"revision='{i:04d}'\ndown_revision={repr(f'{i-1:04d}' if i > 1 else None)}" for i in range(1, 5)]
+    migration = "revision='0005'\ndown_revision='0004'\ndef upgrade():\n" + "".join(
+        f"    op.execute({stmt!r})\n" for stmt in _REQUEST_DDL)
+    model = """class Session:
+    __table_args__ = (Index("ux_sessions_student_request", "student_id", "client_request_digest", unique=True),)
+    client_request_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+"""
+    ddl = "CREATE TABLE sessions (\n    student_id TEXT\n);\n" + ";\n".join(_REQUEST_DDL) + ";"
+    names = [f"{i:04d}_test.py" for i in range(1, 6)]
+    assert not _session_delta(chain, "", ddl, False, names[:4])
+    try:
+        _session_delta(chain + [migration], model, ddl, False, names[:4] + ["other.py"])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("untracked migration filename accepted")
+    assert _session_delta(chain + [migration], model, ddl, False, names)
+    merged = ddl.replace(_REQUEST_DDL[0] + ";", "").replace("TEXT", "TEXT,\n    client_request_digest VARCHAR(64)")
+    assert _session_delta(chain + [migration], model, merged, True, names)
+    for files, orm, contract, locked in [
+        (chain, model, ddl, False), (chain, "", ddl, True), (chain, "", merged, True),
+        (chain + [migration], "", ddl, False),
+        (chain + [migration], model, ddl.replace("UNIQUE ", ""), False),
+        *[(chain + [migration.replace(a, b)], model, ddl, False) for a, b in [
+            ("0005", "0006"), ("0004", "0003"), ("64", "63"), ("64)", "64) NOT NULL"),
+            ("UNIQUE ", ""), ("student_id, ", "")]],
+        *[(chain + [migration], model.replace(a, b), ddl, False) for a, b in [
+            ("String(64)", "Text"), ("nullable=True", "nullable=False"),
+            ("unique=True", "unique=False"), ("student_id", "assignment_id")]],
+    ]:
+        try:
+            _session_delta(files, orm, contract, locked, names[:len(files)])
+        except ValueError:
+            continue
+        raise AssertionError("C-16 accepted invalid session delta")
+
+
 def self_test() -> int:
+    _test_session_delta()
     failures = []
     BASE_DOC_ROUTES = [("GET", "/healthz")]
     BASE_CODE = ("from fastapi import FastAPI, Request\nfrom fastapi.responses import JSONResponse\n"
