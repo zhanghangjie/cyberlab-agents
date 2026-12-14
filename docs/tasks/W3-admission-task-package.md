@@ -148,3 +148,11 @@ E2b 增补 main_worker.py 与执行事务共享锁，实计 480 行。常规 wor
 | C | api/schemas/reports.py 15、api/v1/reports.py 60、api/middleware/errors.py 4、main_api.py 2、common/db/repositories/reports.py 56、test_report_generate.py 120 | 真实 HTTP 入队、师生并发防重、角色撤权、保密、worker 生成 |
 
 B、C 复用 A 的契约。确认和初评各自先落契约再实现。
+
+## R-058 · 报告读取和学生本人确认
+
+phase2 v1.30。预算 500，250 检查，400 停点复核。相对 backend/src/cyberlab，逐阶段复估，先源文件，再测试。
+
+- 契约阶段 phase2 57、决策 4、任务包 8、PROGRESS 2 行。
+- 实现阶段 common/report_template.py 20、agents/reporter.py 20、api/schemas/reports.py 25、common/db/repositories/evaluation_read.py 4、common/db/repositories/reports.py 65、api/v1/reports.py 75。
+- backend/tests/integration/test_report_confirm.py 150。真实 GET 与确认，覆盖历史权限、换任退班、拒绝代签、错绑损坏、并发重复、冻结及事件回滚。独审与安全专项，dev 21/0/7。
