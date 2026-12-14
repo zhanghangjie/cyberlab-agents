@@ -1,10 +1,16 @@
 """Session creation transaction helpers (phase2 §2.3, R-045)."""
 
-from sqlalchemy import text
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyberlab.common.config import ConfigService
 from cyberlab.common.db.repositories.system_config import snapshot
+from cyberlab.db.models.sessions import Session
+from cyberlab.domain.auth.models import UserView
 
 _LIMIT = "session.max_active_per_student"
 # The two-int key space is separate from the event store's bigint lock.
@@ -27,12 +33,19 @@ async def next_attempt_if_capacity(
     Keep the same transaction through eligibility checks, insert and event append.
     Historical numbers include aborted sessions regardless of attempt consumption.
     """
+    await _lock_student(db, student_id)
+    return await _capacity(db, config, student_id, assignment_id)
+
+
+async def _lock_student(db, student_id):
     if not db.in_transaction():
         raise RuntimeError("Session admission requires an open transaction")
     isolation = await db.scalar(_LOCK, {"student": student_id})
     if isolation != "read committed":
         raise RuntimeError("Session admission requires READ COMMITTED")
 
+
+async def _capacity(db, config, student_id, assignment_id):
     # A separate statement after acquiring the lock sees the prior holder's commit.
     row = (await db.execute(_ADMISSION, {
         "student": student_id, "assignment": assignment_id,
@@ -44,3 +57,95 @@ async def next_attempt_if_capacity(
     if limit != verified:
         limit = verified
     return None if row.active_count >= limit else row.next_attempt
+
+
+class AdmissionDenied(Exception):
+    """Internal refusal code only; never include the request key or digest."""
+
+
+@dataclass(frozen=True)
+class LogAdmission:
+    class_id: str
+    scenario_id: str
+    scenario_version: int
+    dataset_id: str
+    attempt_no: int
+
+
+async def _lock_log_target(db, student, assignment):
+    if "\0" in assignment:
+        raise AdmissionDenied("FORBIDDEN")
+    params = {"student": student, "assignment": assignment}
+    class_id = await db.scalar(text("""
+        SELECT class_id FROM classes WHERE class_id =
+          (SELECT class_id FROM assignments WHERE assignment_id=:assignment) FOR SHARE
+    """), params)
+    if class_id is None:
+        raise AdmissionDenied("FORBIDDEN")
+    params["class_id"] = class_id
+    await db.execute(text("SELECT user_id FROM users WHERE user_id=:student FOR SHARE"), params)
+    member = await db.scalar(text("""
+        SELECT status FROM class_members WHERE class_id=:class_id AND student_id=:student FOR SHARE
+    """), params)
+    if member != "active":
+        raise AdmissionDenied("FORBIDDEN")
+    params["scenario"] = await db.scalar(text("""
+        SELECT scenario_id FROM assignments WHERE assignment_id=:assignment FOR SHARE
+    """), params)
+    await db.execute(text("SELECT scenario_id FROM scenarios WHERE scenario_id=:scenario FOR SHARE"), params)
+    return params
+
+
+async def admit_log_session(
+    db: AsyncSession, config: ConfigService, student_id: str, assignment_id: str, digest: str,
+    reauthenticate: Callable[[], Awaitable[UserView]],
+) -> Session | LogAdmission:
+    """Read-only admission in the caller's transaction. A Session result is a replay."""
+    await _lock_student(db, student_id)
+    params = await _lock_log_target(db, student_id, assignment_id)
+    db.expire_all()
+    actor = await reauthenticate()
+    if actor.user_id != student_id or actor.role != "student" or actor.status != "active":
+        raise AdmissionDenied("FORBIDDEN")
+    row = (await db.execute(text("""
+        SELECT a.class_id, a.scenario_id, a.max_attempts, s.version, s.kind,
+               s.spec_json #> '{public,dataset,dataset_id}' AS dataset_id,
+               c.status='active' AND a.status='active' AND s.status='published'
+                 AND (a.start_at IS NULL OR a.start_at <= statement_timestamp())
+                 AND (a.due_at IS NULL OR a.due_at >= statement_timestamp()) AS available
+        FROM assignments a JOIN classes c ON c.class_id=:class_id
+        JOIN class_members m ON m.class_id=c.class_id AND m.student_id=:student AND m.status='active'
+        JOIN scenarios s ON s.scenario_id=:scenario WHERE a.assignment_id=:assignment
+    """), params)).one_or_none()
+    if row is None or row.class_id != params["class_id"] or row.scenario_id != params["scenario"]:
+        raise AdmissionDenied("ASSIGNMENT_MISMATCH")
+    if not row.available:
+        raise AdmissionDenied("SCENARIO_NOT_ASSIGNED")
+    if row.kind != "log_analysis":
+        raise NotImplementedError("Log admission only")
+    if not re.fullmatch("[0-9a-f]{64}", digest):
+        raise ValueError("Invalid request digest")
+    existing = await db.scalar(select(Session).where(
+        Session.student_id == student_id, Session.client_request_digest == digest,
+    ).execution_options(populate_existing=True))
+    if existing is not None:
+        if existing.assignment_id != assignment_id:
+            raise AdmissionDenied("IDEMPOTENCY_CONFLICT")
+        if existing.class_id != row.class_id or existing.scenario_id != row.scenario_id:
+            raise AdmissionDenied("ASSIGNMENT_MISMATCH")
+        return existing
+    if not isinstance(row.dataset_id, str) or not row.dataset_id.strip():
+        raise ValueError("Missing log dataset identifier")
+    if row.max_attempts > 3:
+        raise AdmissionDenied("CONFLICT")
+    # One row consumes at most one slot, even with both a completion and an end reason.
+    occupied = await db.scalar(text("""
+        SELECT count(*) FROM sessions WHERE student_id=:student AND assignment_id=:assignment
+          AND status NOT IN ('failed','aborted')
+    """), params)
+    if occupied >= row.max_attempts:
+        raise AdmissionDenied("ATTEMPT_CONFLICT")
+    attempt = await _capacity(db, config, student_id, assignment_id)
+    if attempt is None:
+        raise AdmissionDenied("QUOTA_EXCEEDED")
+    return LogAdmission(row.class_id, row.scenario_id, row.version, row.dataset_id, attempt)
