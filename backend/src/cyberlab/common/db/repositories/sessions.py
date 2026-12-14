@@ -100,7 +100,7 @@ async def admit_log_session(
     db: AsyncSession, config: ConfigService, student_id: str, assignment_id: str, digest: str,
     reauthenticate: Callable[[], Awaitable[UserView]],
 ) -> Session | LogAdmission:
-    """Read-only admission in the caller's transaction. A Session result is a replay."""
+    """Admit new log sessions and authorized replays of either kind (R-049)."""
     await _lock_student(db, student_id)
     params = await _lock_log_target(db, student_id, assignment_id)
     db.expire_all()
@@ -121,8 +121,6 @@ async def admit_log_session(
         raise AdmissionDenied("ASSIGNMENT_MISMATCH")
     if not row.available:
         raise AdmissionDenied("SCENARIO_NOT_ASSIGNED")
-    if row.kind != "log_analysis":
-        raise NotImplementedError("Log admission only")
     if not re.fullmatch("[0-9a-f]{64}", digest):
         raise ValueError("Invalid request digest")
     existing = await db.scalar(select(Session).where(
@@ -134,6 +132,10 @@ async def admit_log_session(
         if existing.class_id != row.class_id or existing.scenario_id != row.scenario_id:
             raise AdmissionDenied("ASSIGNMENT_MISMATCH")
         return existing
+    if row.kind == "web_attack":
+        raise AdmissionDenied("SCENARIO_UNAVAILABLE")
+    if row.kind != "log_analysis":
+        raise ValueError("Unknown scenario kind")
     if not isinstance(row.dataset_id, str) or not row.dataset_id.strip():
         raise ValueError("Missing log dataset identifier")
     if row.max_attempts > 3:
