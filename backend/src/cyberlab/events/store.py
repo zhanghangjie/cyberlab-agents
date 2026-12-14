@@ -3,11 +3,14 @@
 from copy import deepcopy
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError
-from sqlalchemy import insert, text
+from sqlalchemy import cast, insert, literal, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyberlab.common.config import CONFIG_SPEC
+from cyberlab.common.config.codec import encode
 from cyberlab.db.models.events import Event
-from cyberlab.events.types import EVENT_SCHEMAS, validate_payload_safety
+from cyberlab.events.types import EVENT_SCHEMAS, effect_scope, revision_value, validate_payload_safety
 
 # Reserve the events relation OID in the database's bigint advisory lock key space.
 _LOCK_EVENTS = text("SELECT pg_advisory_xact_lock('public.events'::regclass::oid::bigint)")
@@ -35,6 +38,16 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
     visibility = EVENT_SCHEMAS[event.event_type][0] if event.visibility is None else event.visibility
     if event.event_type == "policy.masked" and visibility == "student":
         raise ValueError("Invalid policy.masked visibility")
+    revision = event.event_type == "system.config_revision"
+    if revision or event.event_type == "system.config_updated" and event.aggregate_type == "system_config":
+        key = event.aggregate_id
+        if (visibility != "admin" or event.aggregate_type != "system_config" or key not in CONFIG_SPEC
+                or event.session_id is not None or not event.actor_id or event.created_at is None):
+            raise ValueError("Invalid configuration envelope")
+        if revision:
+            revision_value(key, payload)
+        elif payload != dict(config_key=key, effect_scope=effect_scope(key), updated_by=event.actor_id):
+            raise ValueError("Invalid configuration audit")
     if event.event_type == "weight.admin_mutation" and (
         visibility != "admin" or event.aggregate_type != "weight_config" or not event.aggregate_id
         or event.session_id is not None or not event.actor_id
@@ -65,5 +78,8 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
 
     await tx.execute(_LOCK_EVENTS)
     seq: int = await tx.scalar(_NEXT_SEQ)
-    await tx.execute(insert(Event.__table__).inline(), dict(values, seq=seq))
+    stmt = insert(Event.__table__).inline()
+    if revision:
+        stmt = stmt.values(payload_json=cast(literal(encode(values.pop("payload_json"))), JSONB))
+    await tx.execute(stmt, dict(values, seq=seq))
     return seq
