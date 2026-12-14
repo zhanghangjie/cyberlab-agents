@@ -164,3 +164,9 @@ phase2 v1.31，按 A、B 分 PR，每包上限 500，250 检查、400 停点。�
 - A 契约 phase2 75、决策 4、本包 10、PROGRESS 2。计分及读取 common/review_scores.py 58、仓储 evaluation_review.py 82、evaluation_read.py 6、reports.py 18、api/v1/evaluations.py 23、api/v1/reports.py 7。分阶段补 test_evaluation_review_read.py 120、test_review_scores.py 46。
 - B 初评事务仓储 reports.py 24、teacher_review.py 98，api/schemas/evaluations.py 36、api/v1/evaluations.py 52、api/middleware/errors.py 4、main_api.py 2。测试 test_teacher_review.py 130、test_teacher_review_api.py 102。
 - 先验算及三路读取，再原子写入。缺失与零分分开、精度和快照、截止、跨班及撤权、未确认拒绝、并发唯一修订、事件回滚与输入保密必须真实验证。独审与专项审查，dev 基线 21/0/7。
+
+## W3 日志组合验收 · R-054 至 R-059
+
+基线 29bb683。按本包组合退出条件及 W3-plan 第 4 项，仅验证隔离合成日志，不改生产代码、测试标准、权限或部署。文档阶段本文件 6 行、PROGRESS 2 行。测试阶段新增 backend/tests/integration/test_w3_log_flow.py 约 145 行。总预算 250，200 停点，dev 21/0/7，独立审查和授权专项复核。
+
+同一流程经教师布置、管理员限额、两个作业争一席、学生提交及结束、worker 评价、重新准入、报告确认与教师初评。独立连接验证状态、事件和修订，检查失败请求无副作用、跨班拒绝、变更权重后旧成绩保留原快照、新评价使用新权重。纯夹具或内部查询不得替代业务入口。
