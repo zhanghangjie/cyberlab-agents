@@ -204,3 +204,39 @@ async def visible_sessions(
     )
     rows = (await db.scalars(query)).all()
     return [row for row in rows if row is not None] if rows else None
+
+
+async def read_log_run(db: AsyncSession, user: UserView, session_id: str):
+    """Authorize against the same snapshot used to check kind and run cardinality."""
+    from cyberlab.db.models.scenarios import Scenario
+    from cyberlab.db.models.sim_runs import SimRun
+
+    scope = [Session.session_id == session_id, User.user_id == user.user_id,
+             User.role == user.role, User.status == "active"]
+    if user.role != "admin":
+        scope.extend([Assignment.class_id == Session.class_id, Assignment.scenario_id == Session.scenario_id])
+        if user.role == "teacher":
+            scope.append(Class.teacher_id == user.user_id)
+        elif user.role == "student":
+            scope.append(Session.student_id == user.user_id)
+        else:
+            raise AdmissionDenied("FORBIDDEN")
+    query = (
+        select(Session.scenario_id, Session.scenario_version, Scenario.kind, SimRun)
+        .select_from(Session)
+        .join(User, User.user_id == user.user_id)
+        .join(Assignment, Assignment.assignment_id == Session.assignment_id)
+        .join(Class, Class.class_id == Session.class_id)
+        .join(Scenario, Scenario.scenario_id == Session.scenario_id)
+        .outerjoin(SimRun, SimRun.session_id == Session.session_id)
+        .where(*scope).limit(2)
+    )
+    rows = (await db.execute(query)).all()
+    if not rows:
+        raise AdmissionDenied("NOT_FOUND" if user.role == "admin" else "FORBIDDEN")
+    scenario_id, version, kind, run = rows[0]
+    if kind != "log_analysis":
+        raise AdmissionDenied("SCENARIO_KIND_MISMATCH")
+    if len(rows) != 1 or run is None or run.scenario_id != scenario_id:
+        raise AdmissionDenied("SCENARIO_UNAVAILABLE")
+    return scenario_id, version, run

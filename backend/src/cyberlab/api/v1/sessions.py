@@ -11,14 +11,17 @@ from sqlalchemy.exc import IntegrityError
 from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.classes import Page
+from cyberlab.api.schemas.sessions import LogAnalysisSubmissionRequest, LogDatasetView
 from cyberlab.api.schemas.sessions import SessionStatus, SessionView, StartSessionRequest, StartSessionResponse
 from cyberlab.api.v1.classes import CurrentUser, Database, Limit, _after, _page
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session, visible_sessions
+from cyberlab.common.db.repositories.sessions import read_log_run
 from cyberlab.common.db.repositories.users import _constraint_name
 from cyberlab.db.models.events import Event
 from cyberlab.db.models.sessions import Session
 from cyberlab.db.models.sim_runs import SimRun
+from cyberlab.domain.log_analysis import InvalidCursor, dataset_page
 from cyberlab.events import bus
 from cyberlab.events.store import append_event
 
@@ -169,3 +172,60 @@ async def list_sessions(
         raise PlatformError(403, "FORBIDDEN", "Forbidden")
     return _page([SessionView.model_validate(row) for row in rows], limit,
                  lambda item: f"{item.created_at.isoformat()}|{item.session_id}")
+
+
+def _unavailable():
+    return PlatformError(503, "SCENARIO_UNAVAILABLE", "当前场景暂不可用")
+
+
+def _log_state(run) -> dict:
+    state = run.state_json
+    if (not isinstance(state, dict) or set(state) != {"dataset_id", "randomization_seed", "submission", "submitted_at"}
+            or not run.seed or state["randomization_seed"] != run.seed
+            or not isinstance(state["dataset_id"], str) or not state["dataset_id"]):
+        raise _unavailable()
+    sub = state["submission"]
+    if run.status == "running" and sub is None and state["submitted_at"] is None:
+        return state
+    if (run.status != "submitted" or not isinstance(sub, dict)
+            or set(sub) != {"version", "submission_id", "client_seq", "items"}
+            or type(sub["version"]) is not int or sub["version"] < 1
+            or not isinstance(sub["submission_id"], str)
+            or not re.fullmatch(r"sub_[0-7][0-9A-HJKMNP-TV-Z]{25}", sub["submission_id"])
+            or not isinstance(sub["items"], dict)
+            or set(sub["items"]) != {"suspicious_sources", "timeline", "remediation", "notes"}):
+        raise _unavailable()
+    try:
+        _instant(state["submitted_at"])
+        for entry in sub["items"]["timeline"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("occurred_at"), str):
+                raise _unavailable()
+            _instant(entry["occurred_at"])
+        LogAnalysisSubmissionRequest(client_seq=sub["client_seq"], **sub["items"])
+    except (ValueError, TypeError, OverflowError):
+        raise _unavailable() from None
+    return state
+
+
+async def _read_log(db, user, session_id):
+    try:
+        return await read_log_run(db, user, session_id)
+    except AdmissionDenied as exc:
+        code = exc.args[0]
+        if code == "SCENARIO_UNAVAILABLE":
+            raise _unavailable() from None
+        status = {"FORBIDDEN": 403, "NOT_FOUND": 404, "SCENARIO_KIND_MISMATCH": 422}[code]
+        raise PlatformError(status, code, "Log access denied") from None
+
+
+@router.get("/{session_id}/log-analysis/dataset", response_model=LogDatasetView)
+async def get_log_dataset(session_id: str, user: CurrentUser, db: Database,
+                          limit: int = Query(200, ge=1, le=500), cursor: str | None = None) -> LogDatasetView:
+    scenario_id, version, run = await _read_log(db, user, session_id)
+    key = (scenario_id, version, _log_state(run)["dataset_id"])
+    try:
+        return LogDatasetView.model_validate(dataset_page(session_id, key, run.seed, cursor, limit))
+    except InvalidCursor:
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters") from None
+    except ValueError:
+        raise _unavailable() from None
