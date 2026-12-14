@@ -1,11 +1,18 @@
 """Worker-side read of one historical log evaluation snapshot (R-053)."""
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyberlab.common.config.validation import validate_value
+from cyberlab.common.db.repositories.weight_configs import WeightConfigsRepository
+from cyberlab.db.models.agent_tasks import AgentTask
+from cyberlab.db.models.assignments import Assignment
+from cyberlab.db.models.sessions import Session
+from cyberlab.db.models.sim_runs import SimRun
 
 
 def _check(ok):
@@ -77,3 +84,46 @@ async def read_log_evidence(db: AsyncSession, session_id: str):
     except (KeyError, ValueError, TypeError, OverflowError):
         pass
     raise ValueError("Invalid log evidence")
+
+
+async def lock_assessment(db, task_id, attempts, started_at):
+    task = await db.get(AgentTask, task_id, with_for_update=True, populate_existing=True)
+    if not task or (task.status, task.attempts, task.started_at) != ("running", attempts, started_at):
+        return None
+    sid = task.session_id
+    _check(sid and started_at and attempts > 0 and re.fullmatch(r"tsk_[0-7][0-9A-HJKMNP-TV-Z]{25}", task_id))
+    _check(task.agent_kind == "evaluator" and task.task_kind == "agent_run"
+           and task.idempotency_key == f"log-evaluation:{sid}" and task.input_json == {"session_id": sid})
+    session = await db.get(Session, sid, with_for_update=True, populate_existing=True)
+    _check(session and session.student_id == task.requester_id and session.status == "completing"
+           and session.end_reason in ("student_end", "give_up"))
+    assignment = await db.get(Assignment, session.assignment_id, populate_existing=True)
+    _check(assignment and assignment.class_id == session.class_id and assignment.scenario_id == session.scenario_id)
+    _check(await db.scalar(select(SimRun.ended_at).where(SimRun.session_id == sid)))
+    return task, session
+
+
+async def execution_time(db, task):
+    now = await db.scalar(select(func.clock_timestamp()))
+    if now >= task.started_at + timedelta(seconds=task.timeout_seconds):
+        raise TimeoutError
+    return now
+
+
+async def assessment_parameters(db, session):
+    weight = await WeightConfigsRepository(db).current(session.class_id)
+    _check(weight and isinstance(weight.config_json, dict))
+    values = weight.config_json
+    _check(set(values) == {"practical", "innovation", "teamwork", "literacy"})
+    _check(all(type(v) in (int, float) and 0 <= v <= 1 for v in values.values()))
+    decimal = [Decimal(str(v)) for v in values.values()]
+    _check(sum(decimal) == 1 and all(v == v.quantize(Decimal("0.0001")) for v in decimal))
+    config, blocks, masks = (await db.execute(text("""
+        SELECT (SELECT config_json FROM system_config WHERE config_key='evaluation.process_penalty'),
+               count(*) FILTER (WHERE decision='block'), count(*) FILTER (WHERE decision='mask')
+        FROM policy_events WHERE session_id=:sid
+    """), {"sid": session.session_id})).one()
+    validate_value("evaluation.process_penalty", config)
+    penalty = min(config["cap"], blocks * config["block_weight"] + masks * config["mask_weight"])
+    _check(penalty <= 20)
+    return weight, penalty
