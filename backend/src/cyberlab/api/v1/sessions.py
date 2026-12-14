@@ -12,11 +12,12 @@ from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.classes import Page
 from cyberlab.api.schemas.sessions import LogAnalysisSubmissionRequest, LogAnalysisSubmissionView, LogDatasetView, _instant
-from cyberlab.api.schemas.sessions import SessionStatus, SessionView, StartSessionRequest, StartSessionResponse
+from cyberlab.api.schemas.sessions import EndSessionRequest, SessionStatus, SessionView, StartSessionRequest, StartSessionResponse
 from cyberlab.api.v1.classes import CurrentUser, Database, Limit, _after, _page
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session, visible_sessions
-from cyberlab.common.db.repositories.sessions import lock_log_submission, read_log_run
+from cyberlab.common.db.repositories.sessions import lock_log_write, read_log_run
+from cyberlab.common.db.repositories.tasks import log_task
 from cyberlab.common.db.repositories.users import _constraint_name
 from cyberlab.db.models.events import Event
 from cyberlab.db.models.sessions import Session
@@ -187,12 +188,14 @@ def _log_state(run) -> dict:
     return dict(state, submission=dict(sub, items=items))
 
 
-async def _read_log(db, user, session_id, *, for_submission=None):
+async def _read_log(db, user, session_id, *, reauthenticate=None, ending=False):
     try:
         if "\0" in session_id:
             raise AdmissionDenied("NOT_FOUND" if user.role == "admin" else "FORBIDDEN")
-        if for_submission is not None:
-            await lock_log_submission(db, user.user_id, session_id, for_submission)
+        if reauthenticate is not None:
+            locked = await lock_log_write(db, user.user_id, session_id, reauthenticate, ending=ending)
+            if ending:
+                return locked
         return await read_log_run(db, user, session_id)
     except AdmissionDenied as exc:
         code = exc.args[0]
@@ -242,7 +245,7 @@ async def submit_log(session_id: str, body: LogAnalysisSubmissionRequest, reques
     async def reauthenticate():
         return await deps.get_current_user(request, await deps._bearer(request), db)
 
-    scenario_id, version, run = await _read_log(db, user, session_id, for_submission=reauthenticate)
+    scenario_id, version, run = await _read_log(db, user, session_id, reauthenticate=reauthenticate)
     state = _log_state(run)
     last = state["submission"]
     items = body.model_dump(mode="json", exclude={"client_seq"})
@@ -273,3 +276,43 @@ async def submit_log(session_id: str, body: LogAnalysisSubmissionRequest, reques
         raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
     tasks.add_task(bus.notify_committed, seq)
     return _submission_view(run, run.state_json)
+
+
+@router.post("/{session_id}/end", response_model=SessionView, status_code=202)
+async def end_session(session_id: str, body: EndSessionRequest, request: Request, user: CurrentUser,
+                      db: Database, tasks: BackgroundTasks) -> SessionView:
+    if user.role != "student":
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+
+    async def reauthenticate():
+        return await deps.get_current_user(request, await deps._bearer(request), db)
+
+    session, run = await _read_log(db, user, session_id, reauthenticate=reauthenticate, ending=True)
+    state = _log_state(run)
+    try:
+        asset_for((session.scenario_id, session.scenario_version, state["dataset_id"]))
+    except ValueError:
+        raise _unavailable() from None
+
+    try:
+        run.ended_at = await db.scalar(select(func.clock_timestamp()))
+        session.status, session.end_reason = "completing", body.reason
+        task = log_task(session_id, user.user_id)
+        db.add(task)
+        await db.flush()
+        completing = await append_event(db, Event(
+            event_id=ClassesRepository.new_id("evt_"), event_type="session.completing",
+            aggregate_type="session", aggregate_id=session_id, session_id=session_id,
+            actor_id=user.user_id, visibility="student", payload_json=dict(session_id=session_id, reason=body.reason),
+        ))
+        queued = await append_event(db, Event(
+            event_id=ClassesRepository.new_id("evt_"), event_type="task.queued",
+            aggregate_type="task", aggregate_id=task.task_id, session_id=session_id,
+            actor_id=user.user_id, visibility="admin", payload_json=dict(
+                task_id=task.task_id, task_kind=task.task_kind, agent_kind=task.agent_kind, priority=task.priority),
+        ))
+    except Exception:
+        raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+    tasks.add_task(bus.notify_committed, completing)
+    tasks.add_task(bus.notify_committed, queued)
+    return SessionView.model_validate(session)

@@ -16,6 +16,10 @@ class StartSessionRequest(ContractModel):
     client_request_id: str = Field(min_length=8, max_length=64, repr=False)
 
 
+class EndSessionRequest(ContractModel):
+    reason: Literal["student_end", "give_up"]
+
+
 class SessionView(ContractModel):
     session_id: str
     student_id: str
