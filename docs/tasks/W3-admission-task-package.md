@@ -136,3 +136,15 @@ E2b 增补 main_worker.py 与执行事务共享锁，实计 480 行。常规 wor
 - 文档阶段估算 phase2 37、决策日志 4、本文件 9、PROGRESS 2 行，预算 80，复核 64。
 - 业务阶段相对 backend/src/cyberlab，api/schemas/evaluations.py 40、api/v1/evaluations.py 55、main_api.py 3、common/db/repositories/evaluation_read.py 80。测试 backend/tests/integration/test_evaluation_read.py 175。含文档总预算 500，400 行停点。
 - 分两阶段调用 builder，先实现路由、投影与授权（预估 178），再补真实数据库测试（预估 175）。两路均验角色、本人历史、退班和换任、防枚举、关联错配、缺证据与异常数据拒绝、无内部明细。不得新增依赖、权限或采集。
+
+## R-057 · 合成日志报告
+
+仅隔离合成场景，按 phase2 v1.29 执行。路径相对 backend/src/cyberlab，测试相对 backend/tests/integration。每包上限 500、400 复核、250 检查。逐包先实现再单独调用补测试。dev 21/0/7，独立及安全专项审查。
+
+| 包 | 文件增删估算 | 真实验收 |
+|---|---|---|
+| A | phase2 65、决策 4、任务包 11、PROGRESS 2。agents/reporter.py 50、common/db/repositories/reports.py 85、dispatcher/handlers/log_report.py 65、test_log_report.py 145 | 预置已领取任务，worker 身份校验、草稿及缺证据、事件、幂等、错绑拒绝与原子回滚 |
+| B | common/db/repositories/tasks.py 65、dispatcher/worker.py 22、test_log_report_worker.py 120 | 真实调度、恢复互斥、拒领、失败隔离、评价回归 |
+| C | api/schemas/reports.py 15、api/v1/reports.py 60、api/middleware/errors.py 4、main_api.py 2、common/db/repositories/reports.py 56、test_report_generate.py 120 | 真实 HTTP 入队、师生并发防重、角色撤权、保密、worker 生成 |
+
+B、C 复用 A 的契约。确认和初评各自先落契约再实现。
