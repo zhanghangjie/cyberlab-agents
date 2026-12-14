@@ -9,6 +9,7 @@ from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.evaluation import (
     assessment_parameters, execution_time, lock_assessment, read_log_evidence,
 )
+from cyberlab.common.db.repositories.tasks import worker_access
 from cyberlab.db.models.evaluations import Evaluation
 from cyberlab.db.models.events import Event
 from cyberlab.events import bus
@@ -24,6 +25,8 @@ async def complete_log_task(db: AsyncSession, task_id: str, attempts: int, start
     pending = []
     async with db.begin():
         await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        if not await worker_access(db):
+            return False
         claim = await lock_assessment(db, task_id, attempts, started_at)
         if claim is None:
             return False
