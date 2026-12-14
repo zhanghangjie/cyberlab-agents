@@ -14,6 +14,8 @@ from cyberlab.api import deps
 from cyberlab.api.deps import get_current_user, get_db_session
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.classes import (
+    AssignmentStatus,
+    AssignmentView,
     ClassCreateRequest,
     ClassMemberView,
     ClassPatchRequest,
@@ -142,6 +144,22 @@ async def patch_class(request: Request, body: ClassPatchRequest, row: Annotated[
 @router.get("/{class_id}", response_model=ClassView)
 async def get_class(class_id: str, user: CurrentUser, db: Database) -> ClassView:
     return ClassView.model_validate(await _class(ClassesRepository(db), user, class_id))
+
+
+@router.get("/{class_id}/assignments", response_model=Page[AssignmentView])
+async def list_assignments(
+    class_id: str, user: CurrentUser, db: Database, status: AssignmentStatus | None = None,
+    scenario_id: str | None = None, limit: Limit = 20, cursor: str | None = None,
+) -> Page[AssignmentView]:
+    repo = ClassesRepository(db)
+    read = {"teacher": repo.teacher_assignments, "student": repo.student_assignments}.get(user.role)
+    if read is None:
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    rows = await read(user.user_id, class_id, status=status, scenario_id=scenario_id,
+                      after=_after(cursor), limit=limit + 1)
+    if rows is None:
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+    return _page([AssignmentView.model_validate(row) for row in rows], limit, lambda item: item.assignment_id)
 
 
 @router.get("/{class_id}/members", response_model=Page[ClassMemberView])

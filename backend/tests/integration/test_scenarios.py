@@ -1,10 +1,14 @@
 """Scenario reads against migrated PostgreSQL with the API role."""
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from test_classes import classes_api as classes_api
 
 from cyberlab.common.db.repositories.scenarios import ScenariosRepository
+from cyberlab.domain.auth.jwt import create_access_token
+from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH
+from cyberlab.main_api import create_app
 
 
 @pytest.fixture
@@ -103,3 +107,56 @@ async def test_scenarios_recheck_admin_identity(scenarios, revoke):
         assert (await writer.execute(text(revoke))).rowcount == 1
     assert await repo.list("a1", "admin", after=first[0].scenario_id) is None
     assert await repo.get("a1", "admin", "d1") is None
+
+
+@pytest.fixture
+async def scenario_api(scenarios):
+    transport = httpx.ASGITransport(app=create_app())
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async def get(actor, suffix="", *, expected=200, **params):
+            headers = {}
+            if actor:
+                token = create_access_token(actor, "admin", 300, DUMMY_PASSWORD_HASH)
+                headers["Authorization"] = f"Bearer {token}"
+            response = await client.get("/api/v1/scenarios" + suffix, headers=headers, params=params)
+            assert response.status_code == expected
+            return response.json()
+
+        yield get
+
+
+async def test_scenario_api_search_projection_and_revocation(scenario_api, scenarios):
+    get = scenario_api
+    first = await get("s1", q="loG", limit=1)
+    assert [item["scenario_id"] for item in first["items"]] == ["a1"]
+    cursor = first["next_cursor"]
+    assert cursor and cursor != "a1"
+    second = await get("s1", q="log", kind="web_attack", cursor=cursor, limit=1)
+    detail = await get("s1", "/b1")
+    assert second == {"items": [detail], "next_cursor": None}
+    assert detail["image_ref"] is None and detail["public_spec"] == {"title": "Visible"}
+    assert set(detail) == {"scenario_id", "code", "name", "kind", "version", "status", "public_spec",
+                           "target_skills", "image_ref", "created_at", "updated_at"}
+    async with scenarios[1].begin() as writer:
+        await writer.execute(text("UPDATE class_members SET status='removed' WHERE student_id='s1'"))
+    assert await get("s1", cursor=cursor) == {"items": [], "next_cursor": None}
+    await get("s1", "/b1", expected=403)
+
+
+async def test_scenario_api_roles_and_validation(scenario_api):
+    get = scenario_api
+    await get(None, expected=401)
+    await get(None, "/a1", expected=401)
+    assert (await get("t1", "/c1"))["scenario_id"] == "c1"
+    for actor, target in (("s1", "/c1"), ("t1", "/d1")):
+        denied = await get(actor, status="published", expected=400)
+        assert denied["error"]["code"] == "VALIDATION_ERROR"
+        errors = [(await get(actor, path, expected=403))["error"] for path in (target, "/missing")]
+        for error in errors:
+            error.pop("request_id")
+        assert errors[0] == errors[1] and errors[0]["code"] == "FORBIDDEN"
+    assert await get("a1", status="draft") == {"items": [], "next_cursor": None}
+    assert (await get("a1", "/d1"))["status"] == "draft"
+    assert (await get("a1", "/missing", expected=404))["error"]["code"] == "NOT_FOUND"
+    for params in ({"kind": "other"}, {"cursor": "!"}, {"limit": 101}, {"status": "other"}):
+        assert (await get("a1", expected=400, **params))["error"]["code"] == "VALIDATION_ERROR"
