@@ -82,3 +82,9 @@ S1 仅内部读取。S2/S3 在此前隔离应用中已验证，S4 改用实际�
 | L1 | common/db/repositories/sessions.py 85，api/v1/sessions.py 75，api/schemas/sessions.py 20，integration/test_session_list.py 195 | 500 / 400 | 教师发布、学生启动、教师按学生和作业核实同一会话。覆盖三角色、归档退班、换任后续页、班级错配、外班与未知同拒、参数错误、同刻分页、时间端点和摘要不外泄 |
 
 L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号状态及凭据每页复核。独立审查权限与负测，dev 基线 20/0/8。
+
+## 同作业尝试验收与后续依赖 · 3bc3eb9
+
+- 依据 W3-plan 第 29 行、R-045、phase2 §2.5，S5 仅 backend/tests/integration/test_log_session_concurrency.py 估增删 85，预算 150、停点 120。独立于 L1。沿用真实 HTTP 与隔离库，双键同作业有足够名额时必须得到两个不同编号。另触发真实数据库唯一冲突，验证 409 ATTEMPT_CONFLICT、事务回滚及重查。禁止模拟成功或改运行逻辑。
+- 本次归档仅本文件约 7 行、docs/progress/PROGRESS.md 1 行，预算 30、停点 24。按 §3.3 逐方法核对公开 HTTP 路由，四种 range 方法分别计数，WS 单列。主线应用 OpenAPI 仅匹配 33/86，T08 全量导出仍受阻。此数只衡量路由登记。
+- 下一步先核对日志数据读取与提交。§5 日志流程要求结束时入队评价，未提交转缺证据。S-07 规定 completing 仍占名额。未提交的 sim_run 终态需随结束阶段裁决。评价入队、重试和完成语义具备前，暂停结束与释放验收。
