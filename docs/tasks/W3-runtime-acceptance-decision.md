@@ -55,3 +55,19 @@ R-062 在 phase2 v1.33 §3.10 补齐 HTTP 首访的可信通道设计。入口�
 - 阶段 5 同目录只新增 test_runtime_transition_evidence.py，估 90 行。覆盖首访成功、失败、确认丢失、跨代，重启后旧执行者失效、残留、终态未决及重复退占的正反样本。完整租约与退避矩阵、真实并发、事务与隔离仍待实测。
 - 总预算 500 行，逐文件核对，250 行复核、400 行停点。仓库根目录执行 `python -B -m unittest discover -s backend/tests/unit -p "test_runtime*.py" -v` 及 dev 审计。独立差分审查、安全专项审查和最终 CI 后按 R-055 验收。
 - 设计参考 [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) 的非幂等请求重试限制与 [RFC 9421 §7.2.2](https://www.rfc-editor.org/rfc/rfc9421.html#section-7.2.2) 的防重放原则。沿用项目认证机制。
+
+## R-063 · 持久化、激活事务、恢复与离线故障矩阵
+
+以 28299d1 为基线。主会话按治理 §2.6 在 R-062 权限范围内细化设计。学生环境仍关闭。阶段 1–2 由 architect 只写 phase2，合计估 145 行。主会话负责本文件 20 行、决策日志 8 行和上轮 PROGRESS 1 行。先审计并提交文档。
+
+| 会商依据（v1.33） | 结论与验收重点 |
+|---|---|
+| §5.7.1 “先排除旧执行者仍可改动资源” | 阶段 1 固化代次、意图、不可变快照、恢复进度及退占约束。失联、计时超限和清理未知不证明已释放。 |
+| §5.7.1 “先按已提交的期限判断” | 旧阶段已超宽限且 TTL 仍有效时，新的上限不改变归因。安全凭据到期即失效，租约等值未越界。 |
+| §3.10.1 “不能仅靠调用者声明成功” | 阶段 2 固化短时证据可信来源、授权与撤销、最小权限、事务顺序和迁移回退。拒绝代理直连、旧代证据和无授权写入。 |
+| §5.7.2 “只能建立一个直接后继” | 分开提交丢失事实与中止评估交接。核对中途崩溃、重复交接、旧请求和两个并发后继。 |
+
+- 阶段 3 由 builder 只新增 backend/tests/unit/runtime_lifecycle_evidence.py，估 100 行。纯合成时间与操作观察，验证可核对的结果，禁止执行任何真实操作。
+- 阶段 4 同目录只新增 test_runtime_lifecycle_evidence.py，估 120 行。独立预期矩阵覆盖启动边界、锁等待、心跳与绝对上限、刷新与重放、停止竞争、逐轮退避、重启与并发重复领取、耗尽和后续对账。逐项扰动退占条件，并覆盖旧代和迟到结果。
+- 总预算 500 行，逐文件检查，250 行复核、400 行暂停。沿用 R-062 离线命令与 dev 21/0/7，预期无审计项变化。独立代码及安全专项复核，按 R-055 核验。合成测试不证明真实数据库并发、权限、隔离或回收。
+- 数据库设计依据 PostgreSQL 对[函数权限](https://www.postgresql.org/docs/current/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY)、[锁定顺序](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-DEADLOCKS)和[实时时刻](https://www.postgresql.org/docs/current/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT)的说明。
