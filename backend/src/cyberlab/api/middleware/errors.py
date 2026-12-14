@@ -83,7 +83,10 @@ async def request_validation_error_handler(request: Request, exc: RequestValidat
     loc = (exc.errors()[0].get("loc") or ()) if exc.errors() else ()
     field = next((p for p in reversed(loc) if isinstance(p, str) and p not in {"body", "query", "path", "header", "cookie"}), None)
     # Extra JSON keys can themselves contain request identifiers or digests.
-    if request.method == "POST" and request.scope["path"] == "/api/v1/sessions":
+    if request.method == "POST" and (
+        request.scope["path"] == "/api/v1/sessions"
+        or re.fullmatch(r"/api/v1/sessions/[^/]+/log-analysis/submissions", request.scope["path"])
+    ):
         field = None
     logger.warning("request_validation_error request_id=%s field=%s", request_id, field)
     details = {"field": field} if field else {}

@@ -1,8 +1,9 @@
 """Session start request and response contracts (phase2 §3.5)."""
-from datetime import datetime
+import re
+from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import Field, field_validator
 
 from cyberlab.domain.auth.models import ContractModel
 
@@ -100,11 +101,38 @@ class SuspiciousSource(ContractModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+# fromisoformat normalizes invalid UTC offsets such as +01:70. Validate
+# the offset before conversion, keeping both basic and extended ISO forms.
+_INSTANT = re.compile(
+    r"[0-9]{4}-?(?:[0-9]{2}-?[0-9]{2}|W[0-9]{2}(?:-?[1-7])?)"
+    r"[Tt ][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?(?:[.,][0-9]+)?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)"
+)
+
+
+def _instant(raw: str) -> datetime:
+    if not isinstance(raw, str) or not _INSTANT.fullmatch(raw):
+        raise ValueError
+    value = datetime.fromisoformat(raw)
+    if value.tzinfo is None:
+        raise ValueError
+    return value.astimezone(timezone.utc)
+
+
 class TimelineEntry(ContractModel):
-    occurred_at: AwareDatetime
+    occurred_at: datetime
     source_ip: str
     event_type: str
     description: str = Field(min_length=1, max_length=500)
+
+
+    @field_validator("occurred_at", mode="before")
+    @classmethod
+    def validate_timestamp(cls, value):
+        try:
+            return _instant(value)
+        except OverflowError:
+            raise ValueError from None
 
 
 class RemediationItem(ContractModel):
@@ -119,3 +147,17 @@ class LogAnalysisSubmissionRequest(ContractModel):
     timeline: list[TimelineEntry] = Field(max_length=200)
     remediation: list[RemediationItem] = Field(max_length=100)
     notes: str | None = Field(default=None, max_length=5000)
+
+
+class LogAnalysisSubmissionView(ContractModel):
+    submission_id: str
+    session_id: str
+    sim_run_id: str
+    dataset_id: str
+    randomization_seed: str
+    version: int
+    suspicious_sources: list[SuspiciousSource]
+    timeline: list[TimelineEntry]
+    remediation: list[RemediationItem]
+    notes: str | None
+    submitted_at: datetime

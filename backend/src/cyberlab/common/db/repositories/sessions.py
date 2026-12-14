@@ -240,3 +240,35 @@ async def read_log_run(db: AsyncSession, user: UserView, session_id: str):
     if len(rows) != 1 or run is None or run.scenario_id != scenario_id:
         raise AdmissionDenied("SCENARIO_UNAVAILABLE")
     return scenario_id, version, run
+
+
+async def lock_log_submission(db: AsyncSession, student_id: str, session_id: str, reauthenticate):
+    """Serialize writes per session before locking and rechecking the admission scope."""
+    target = (await db.execute(select(
+        Session.assignment_id, Session.class_id, Session.scenario_id, Session.status,
+    ).where(Session.session_id == session_id, Session.student_id == student_id).with_for_update())).one_or_none()
+    if not target:
+        raise AdmissionDenied("FORBIDDEN")
+    params = await _lock_log_target(db, student_id, target.assignment_id)
+    if target.class_id != params["class_id"] or target.scenario_id != params["scenario"]:
+        raise AdmissionDenied("FORBIDDEN")
+    await db.execute(text("SELECT sim_run_id FROM sim_runs WHERE session_id=:sid FOR UPDATE"), {"sid": session_id})
+    db.expire_all()
+    actor = await reauthenticate()
+    if actor.user_id != student_id or actor.role != "student" or actor.status != "active":
+        raise AdmissionDenied("FORBIDDEN")
+    kind = await db.scalar(text("""
+        SELECT s.kind FROM assignments a
+        JOIN classes c ON c.class_id=a.class_id AND c.status='active'
+        JOIN class_members m ON m.class_id=c.class_id AND m.student_id=:student AND m.status='active'
+        JOIN scenarios s ON s.scenario_id=a.scenario_id AND s.status='published'
+        WHERE a.assignment_id=:assignment AND a.class_id=:class_id AND a.scenario_id=:scenario
+          AND a.status='active' AND (a.start_at IS NULL OR a.start_at <= statement_timestamp())
+          AND (a.due_at IS NULL OR a.due_at >= statement_timestamp())
+    """), params)
+    if kind is None:
+        raise AdmissionDenied("FORBIDDEN")
+    if kind != "log_analysis":
+        raise AdmissionDenied("SCENARIO_KIND_MISMATCH")
+    if target.status != "active":
+        raise AdmissionDenied("SESSION_NOT_ACTIVE")

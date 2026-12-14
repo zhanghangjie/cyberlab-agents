@@ -11,17 +11,17 @@ from sqlalchemy.exc import IntegrityError
 from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.api.schemas.classes import Page
-from cyberlab.api.schemas.sessions import LogAnalysisSubmissionRequest, LogDatasetView
+from cyberlab.api.schemas.sessions import LogAnalysisSubmissionRequest, LogAnalysisSubmissionView, LogDatasetView, _instant
 from cyberlab.api.schemas.sessions import SessionStatus, SessionView, StartSessionRequest, StartSessionResponse
 from cyberlab.api.v1.classes import CurrentUser, Database, Limit, _after, _page
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session, visible_sessions
-from cyberlab.common.db.repositories.sessions import read_log_run
+from cyberlab.common.db.repositories.sessions import lock_log_submission, read_log_run
 from cyberlab.common.db.repositories.users import _constraint_name
 from cyberlab.db.models.events import Event
 from cyberlab.db.models.sessions import Session
 from cyberlab.db.models.sim_runs import SimRun
-from cyberlab.domain.log_analysis import InvalidCursor, dataset_page
+from cyberlab.domain.log_analysis import InvalidCursor, asset_for, dataset_page
 from cyberlab.events import bus
 from cyberlab.events.store import append_event
 
@@ -115,24 +115,6 @@ async def start_session(body: StartSessionRequest, request: Request, user: Curre
     )
 
 
-# fromisoformat normalizes invalid UTC offsets such as +01:70. Validate
-# the offset before conversion, keeping both basic and extended ISO forms.
-_INSTANT = re.compile(
-    r"[0-9]{4}-?(?:[0-9]{2}-?[0-9]{2}|W[0-9]{2}(?:-?[1-7])?)"
-    r"[Tt ][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?(?:[.,][0-9]+)?"
-    r"(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)"
-)
-
-
-def _instant(raw: str) -> datetime:
-    if not _INSTANT.fullmatch(raw):
-        raise ValueError
-    value = datetime.fromisoformat(raw)
-    if value.tzinfo is None:
-        raise ValueError
-    return value.astimezone(timezone.utc)
-
-
 def _session_boundary(cursor: str | None) -> tuple[datetime, str] | None:
     key = _after(cursor)
     if key is None:
@@ -197,24 +179,27 @@ def _log_state(run) -> dict:
         raise _unavailable()
     try:
         _instant(state["submitted_at"])
-        for entry in sub["items"]["timeline"]:
-            if not isinstance(entry, dict) or not isinstance(entry.get("occurred_at"), str):
-                raise _unavailable()
-            _instant(entry["occurred_at"])
-        LogAnalysisSubmissionRequest(client_seq=sub["client_seq"], **sub["items"])
+        parsed = LogAnalysisSubmissionRequest(client_seq=sub["client_seq"], **sub["items"])
     except (ValueError, TypeError, OverflowError):
         raise _unavailable() from None
-    return state
+    # Compare canonical values without rewriting a historical JSON representation.
+    items = parsed.model_dump(mode="json", exclude={"client_seq"})
+    return dict(state, submission=dict(sub, items=items))
 
 
-async def _read_log(db, user, session_id):
+async def _read_log(db, user, session_id, *, for_submission=None):
     try:
+        if "\0" in session_id:
+            raise AdmissionDenied("NOT_FOUND" if user.role == "admin" else "FORBIDDEN")
+        if for_submission is not None:
+            await lock_log_submission(db, user.user_id, session_id, for_submission)
         return await read_log_run(db, user, session_id)
     except AdmissionDenied as exc:
         code = exc.args[0]
         if code == "SCENARIO_UNAVAILABLE":
             raise _unavailable() from None
-        status = {"FORBIDDEN": 403, "NOT_FOUND": 404, "SCENARIO_KIND_MISMATCH": 422}[code]
+        status = {"FORBIDDEN": 403, "NOT_FOUND": 404, "SCENARIO_KIND_MISMATCH": 422,
+                  "SESSION_NOT_ACTIVE": 409}[code]
         raise PlatformError(status, code, "Log access denied") from None
 
 
@@ -229,3 +214,62 @@ async def get_log_dataset(session_id: str, user: CurrentUser, db: Database,
         raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters") from None
     except ValueError:
         raise _unavailable() from None
+
+
+def _submission_view(run, state):
+    sub = state["submission"]
+    if sub is None:
+        raise PlatformError(404, "NOT_FOUND", "Submission not found")
+    return LogAnalysisSubmissionView(
+        submission_id=sub["submission_id"], session_id=run.session_id, sim_run_id=run.sim_run_id,
+        dataset_id=state["dataset_id"], randomization_seed=run.seed, version=sub["version"],
+        submitted_at=state["submitted_at"], **sub["items"],
+    )
+
+
+@router.get("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView)
+async def latest_submission(session_id: str, user: CurrentUser, db: Database) -> LogAnalysisSubmissionView:
+    _, _, run = await _read_log(db, user, session_id)
+    return _submission_view(run, _log_state(run))
+
+
+@router.post("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView, status_code=201)
+async def submit_log(session_id: str, body: LogAnalysisSubmissionRequest, request: Request, user: CurrentUser,
+                     db: Database, tasks: BackgroundTasks) -> LogAnalysisSubmissionView:
+    if user.role != "student":
+        raise PlatformError(403, "FORBIDDEN", "Forbidden")
+
+    async def reauthenticate():
+        return await deps.get_current_user(request, await deps._bearer(request), db)
+
+    scenario_id, version, run = await _read_log(db, user, session_id, for_submission=reauthenticate)
+    state = _log_state(run)
+    last = state["submission"]
+    items = body.model_dump(mode="json", exclude={"client_seq"})
+    if last and body.client_seq <= last["client_seq"]:
+        if body.client_seq == last["client_seq"] and items == last["items"]:
+            return _submission_view(run, state)
+        raise PlatformError(409, "IDEMPOTENCY_CONFLICT", "Submission conflict")
+    try:
+        asset_for((scenario_id, version, state["dataset_id"]))
+    except ValueError:
+        raise _unavailable() from None
+    try:
+        now = (await db.scalar(select(func.clock_timestamp()))).astimezone(timezone.utc).isoformat()
+        submission = dict(version=last["version"] + 1 if last else 1, submission_id=ClassesRepository.new_id("sub_"),
+                          client_seq=body.client_seq, items=items)
+        run.status = "submitted"
+        run.state_json = dict(state, submission=submission, submitted_at=now)
+        await db.flush()
+        seq = await append_event(db, Event(
+            event_id=ClassesRepository.new_id("evt_"), event_type="log.submitted",
+            aggregate_type="sim_run", aggregate_id=run.sim_run_id, session_id=session_id,
+            actor_id=user.user_id, visibility="student",
+            payload_json=dict(sim_run_id=run.sim_run_id, session_id=session_id,
+                              version=submission["version"], submitted_at=now),
+        ))
+    except Exception:
+        # Request-scoped transaction rolls back. Do not log driver errors containing JSON parameters.
+        raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+    tasks.add_task(bus.notify_committed, seq)
+    return _submission_view(run, run.state_json)
