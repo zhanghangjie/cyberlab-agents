@@ -21,6 +21,7 @@ from cyberlab.api.v1.admin_weights import router as admin_weights_router
 from cyberlab.api.v1.assignments import router as assignments_router
 from cyberlab.api.v1.auth import router, validate_jwt_key
 from cyberlab.api.v1.classes import router as classes_router
+from cyberlab.api.v1.evaluations import router as evaluations_router
 from cyberlab.api.v1.events import router as events_router
 from cyberlab.api.v1.scenarios import router as scenarios_router
 from cyberlab.api.v1.sessions import router as sessions_router
@@ -56,6 +57,7 @@ def create_app(config_service_factory: Callable[[], ConfigService] = ConfigServi
     application.include_router(assignments_router, prefix="/api/v1")
     application.include_router(router, prefix="/api/v1")
     application.include_router(classes_router, prefix="/api/v1")
+    application.include_router(evaluations_router, prefix="/api/v1")
     application.include_router(events_router, prefix="/api/v1")
     application.include_router(scenarios_router, prefix="/api/v1")
     application.include_router(sessions_router, prefix="/api/v1")
