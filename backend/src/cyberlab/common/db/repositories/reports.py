@@ -6,7 +6,10 @@ from decimal import Decimal
 from sqlalchemy import select, text
 
 from cyberlab.common.db.repositories.classes import ClassesRepository
+from cyberlab.common.db.repositories.evaluation_read import read_evaluation
+from cyberlab.common.report_template import log_draft
 from cyberlab.db.models.agent_tasks import AgentTask
+from cyberlab.db.models.reports import Report
 
 
 def _require(valid):
@@ -102,7 +105,7 @@ _WRITE_SCOPE = """
 """
 
 
-async def lock_report_scope(db, sid, user, reauthenticate):
+async def lock_report_scope(db, sid, user, reauthenticate, *, report_id=None):
     if user.role not in ("student", "teacher") or "\0" in sid:
         raise ReportDenied("FORBIDDEN")
     params = dict(sid=sid, actor=user.user_id, role=user.role)
@@ -119,6 +122,11 @@ async def lock_report_scope(db, sid, user, reauthenticate):
         "SELECT evaluation_id FROM evaluations WHERE session_id=:sid",
     ):
         await db.execute(text(query + " FOR SHARE"), params)
+    if report_id is not None:
+        locked = await db.scalar(select(Report.report_id).where(
+            Report.report_id == report_id, Report.session_id == sid).with_for_update())
+        if locked is None:
+            raise ReportDenied("FORBIDDEN")
     db.expire_all()
     current = await reauthenticate()
     if (current.user_id, current.role) != (user.user_id, user.role):
@@ -126,7 +134,7 @@ async def lock_report_scope(db, sid, user, reauthenticate):
     row = (await db.execute(text(_WRITE_SCOPE), params)).one_or_none()
     if row is None:
         raise ReportDenied("FORBIDDEN")
-    if row.class_status != "active":
+    if report_id is None and row.class_status != "active":
         raise ReportDenied("CONFLICT")
     return row
 
@@ -179,3 +187,44 @@ async def request_report(db, sid, actor, row):
     db.add(task)
     await db.flush()
     return task, rid, True
+
+
+async def report_for_user(db, user, *, sid=None, rid=None, reauthenticate=None):
+    if rid is not None:
+        if user.role != "student" or "\0" in rid:
+            raise ReportDenied("FORBIDDEN")
+        sid = await db.scalar(select(Report.session_id).where(Report.report_id == rid))
+        if sid is None:
+            raise ReportDenied("FORBIDDEN")
+        row = await lock_report_scope(db, sid, user, reauthenticate, report_id=rid)
+    else:
+        try:
+            row = await read_evaluation(db, user, sid, by_session=True, for_report=True)
+        except PermissionError:
+            raise ReportDenied("FORBIDDEN") from None
+        except LookupError:
+            raise ReportDenied("NOT_FOUND") from None
+    records = (await db.scalars(select(Report).where(Report.session_id == sid).limit(2))).all()
+    if not records:
+        raise ReportDenied("NOT_FOUND" if rid is None else "FORBIDDEN")
+    if any(r.student_id != row.student_id or r.evaluation_id != row.evaluation_id for r in records):
+        if user.role == "admin":
+            raise ValueError
+        raise ReportDenied("FORBIDDEN")
+    if rid is not None and row.class_status != "active":
+        raise ReportDenied("CONFLICT")
+    _require(len(records) == 1 and (rid is None or records[0].report_id == rid))
+    return row, records[0]
+
+
+async def verify_report(db, row, report):
+    _require(report.version == 1 and report.status in ("draft", "student_confirmed"))
+    _require(row.session_status == "completed" and row.ended_at is not None)
+    _require(report.student_notes is report.teacher_comment is report.archived_at is None)
+    rid = report.report_id
+    task = await db.get(AgentTask, "tsk_" + rid[4:])
+    _require(task is not None and task.status == "succeeded" and task.session_id == report.session_id
+             and report_input(task, report.evaluation_id) == rid and task.output_json == {"report_id": rid})
+    markdown, sections = log_draft(row.ended_at, row.practical_score, report_evidence(row))
+    _require(report.markdown_text == markdown and report.sections_json == sections
+             and report.sections_json["degraded"] is True)

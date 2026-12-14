@@ -14,7 +14,7 @@ async def begin_snapshot(db: AsyncSession) -> None:
     await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
 
 
-async def read_evaluation(db: AsyncSession, user: UserView, key: str, *, by_session: bool):
+async def read_evaluation(db: AsyncSession, user: UserView, key: str, *, by_session: bool, for_report=False):
     """Raise PermissionError for concealed targets, LookupError for visible absence."""
     admin = user.role == "admin"
     query = select(
@@ -28,6 +28,8 @@ async def read_evaluation(db: AsyncSession, user: UserView, key: str, *, by_sess
         E.process_penalty, E.comment_text, cast(E.weights_snapshot, Text).label("weights"),
         cast(E.evidence_refs, Text).label("refs"),
     )
+    if for_report:
+        query = query.add_columns(S.ended_at, E.evidence_refs)
     if by_session:
         query = query.select_from(S).outerjoin(E, E.session_id == S.session_id).where(S.session_id == key)
     else:
@@ -47,6 +49,6 @@ async def read_evaluation(db: AsyncSession, user: UserView, key: str, *, by_sess
     if not (admin or user.role == "student" and row.student_id == user.user_id
             or user.role == "teacher" and row.teacher_id == user.user_id):
         raise PermissionError
-    if row.evaluation_id is None:
+    if row.evaluation_id is None and not for_report:
         raise LookupError
     return row
