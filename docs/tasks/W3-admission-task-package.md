@@ -111,3 +111,16 @@ L1 复用 SessionView 和现有分页约定，单语句限权与过滤，账号�
 | E1 | backend/src/cyberlab 下 agents/__init__.py 1、agents/evaluator.py 150、common/db/repositories/evaluation.py 80、dispatcher/handlers/log_evaluation.py 12（含包标记），backend/tests 下 unit/test_evaluator.py 85、integration/test_log_evaluation.py 90 | 全 PR 500 / 400 |
 
 验收真实配置和持久化合成提交的 68.33 算例，区分空提交、未提交与缺失证据，覆盖重叠匹配、时间边界、版本错配、输出脱敏。智能体代码行覆盖率至少 90%。首次引入 agents 后 C-26 应从未实现转通过，dev 预期 21/0/7，其他项不得回退。worker 内部只读入口连接证据与评分，按 §1.4 不从 API 直调。D7b 合入前用合成记录验证读取，另在组合树核对实际 HTTP 提交。队列、自动触发、评价落库与释放名额另验。
+
+## E2–E3 · 日志评价与名额释放（7f14486）
+
+#156、#157 已合入，D7b 与 E1 联测见 #158。R-054 仅隔离合成练习，复用 PostgreSQL、现有配置、任务及事件，不开新服务或新增权限。运行路径相对 backend/src/cyberlab，测试相对 backend/tests/integration。
+
+| 阶段 | 文件增删估算 | 预算 / 复核 | 验收 |
+|---|---|---|---|
+| 契约及归档 | phase2 80，决策日志 6，本文件 13，PROGRESS 2 | 130 / 104 | 按 v1.6 与 E2a 同 PR 分提交 |
+| E2a | dispatcher/handlers/log_evaluation.py 85、common/db/repositories/evaluation.py 85、test_log_completion.py 150 | 含文档 500 / 400 | 真 worker 受理已领取任务。绑定、并发、权重、扣分、缺证据、重复完成、回滚、事件与配额 |
+| E2b | dispatcher/worker.py 130、common/db/repositories/tasks.py 85、test_log_worker.py 150 | 500 / 400 | 只领取本期任务。失败重试、超时、重启恢复、并发互斥、事件与提交后通知 |
+| E3 | api/v1/sessions.py 65、api/schemas/sessions.py 8、common/db/repositories/sessions.py 60、test_log_end.py 140 | 500 / 400 | 本人提交后结束，双请求只入队一次，失败保留占位，成功释放后再建会话。先与 D7b 组合验收 |
+
+独立代码及 Dispatcher 专项安全审查。审计基线 21/0/7。只有实际完成的阶段计入交付，不将自动草稿当作教师确认成绩。
