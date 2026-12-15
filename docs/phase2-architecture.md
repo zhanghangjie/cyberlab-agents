@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.35 · 2026-12-14 · 状态：契约固化版**（R-065 丢失评估领取与重启计次、R-063 生命周期证据与一致性；R-062 生命周期并发与恢复；R-060 隔离与恢复验收；R-059 日志教师初评与确认；R-058 日志报告读取与确认；R-057 日志报告生成；R-056 日志评价卡读取；R-054 日志自动评价；R-053 日志评分；R-051 日志练习；R-050 会话列表；R-049 日志会话分期开放；0005 物理基线与准入异常；R-047 作业、场景与会话准入；R-045 会话尝试编号并发分配；R-044 配额、配置与恢复；R-044 四维权重；R-044 用户管理与账号恢复；R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.36 · 2026-12-14 · 状态：契约固化版**（R-066 沙箱持久化目标模型、R-065 丢失评估领取与重启计次、R-063 生命周期证据与一致性；R-062 生命周期并发与恢复；R-060 隔离与恢复验收；R-059 日志教师初评与确认；R-058 日志报告读取与确认；R-057 日志报告生成；R-056 日志评价卡读取；R-054 日志自动评价；R-053 日志评分；R-051 日志练习；R-050 会话列表；R-049 日志会话分期开放；0005 物理基线与准入异常；R-047 作业、场景与会话准入；R-045 会话尝试编号并发分配；R-044 配额、配置与恢复；R-044 四维权重；R-044 用户管理与账号恢复；R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.4（已定稿；含契约审查决议增补 §8 和 W2 账号恢复补充） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.4 与本文 v1.35 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.4 与本文 v1.36 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35，R-066 固化于本文 v1.36；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.35 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.36 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -209,6 +209,10 @@
 
 - §5.7.2 明确丢失评估固定任务的领取计数及重启例外，仅供设计与离线验收。其他任务沿用各自规则，日志评估仍不消费此任务。
 
+### 0.36 v1.36 变更摘要（R-066）
+
+- §2.4.3–4 固化沙箱分代、意图、执行权、丢失交接与短时依据的目标物理映射。§2.6.1、§3.10.1 仅在设计中增加隔离验证身份，取代普通 SM 直接执行激活的方案。保持 0005 现状，不执行迁移或授权。
+
 ---
 
 ## 1. 总体架构
@@ -273,6 +277,8 @@ flowchart TB
 5. 靶场容器只接入本会话独立 internal 网络；`range_proxy` 动态接入该网络；`code_exec` 使用 `network=none`。
 
 ### 1.2 部署拓扑与 Docker Compose 服务清单
+
+R-066 的[单 VM 合成隔离准备](tasks/W3-sandbox-infrastructure-preparation.md)仅为候选设计。未批准部署、安装或修改宿主策略。T06 仍为 CONDITIONAL，auth 不部署，拓扑变化重验 F4。下表保留原服务职责，验证身份隔离和控制密钥分离按 §2.6.1、§3.10.1 另验。
 
 | 服务 | 镜像/命令 | 网络 | 对外端口 | 卷 / secrets | 依赖 / 健康检查 | 职责 |
 |---|---|---|---|---|---|---|
@@ -1000,6 +1006,76 @@ EXECUTE FUNCTION public.guard_config_history();
 - 保留 0001–0004 的历史重放及原检查。升级到 head 后复核列位置、类型、可空性、唯一性、角色和旧行。同学生非空摘要重复须拒绝，跨学生同摘要允许。升级失败不得启动写入口。
 - 降级只在隔离临时库验证。存在非空摘要时拒绝丢弃去重记录。空数据回退先删新增索引再删新增列，重升级后复验。未完成物理一致性验收前不得开放会话创建。
 
+#### 2.4.3 沙箱持久化目标模型（R-066，设计）
+
+US-002、US-006、US-009、US-019～021，M-01、M-02。物理映射对应 §5.7.1–2。§2.2 和 §2.6 仍描述 0005 现状。下列新增关系尚未纳入迁移、ORM、授权或审计基线，禁止据此开通入口。实施先按 §3.10.1 另批，再同步核对 D-02、C-16、C-18 与新旧版本重放。
+
+**列和约束约定**
+
+- 业务 ID 沿用 TEXT。generation、intent_id 及对它们的引用为 UUID，属内部关联键。时间列均为 TIMESTAMPTZ。秒数、计数、配额上限和 memory_mb 为 INTEGER，epoch 为 BIGINT。除标记 `?` 的列外均 NOT NULL，TEXT 标识拒绝空串。约束使用显式空值分支，不能让未知条件通过 CHECK。
+- PK 为主键，U 为非延迟唯一键。外键删除均 RESTRICT，不级联。每组外键须有相同前导列的索引，已有主键或唯一索引可复用。循环引用只延迟外键和跨行一致性检查，不延迟被引用的唯一键。
+- 单行范围与组合用 CHECK，跨行约束用唯一索引、外键及事务末约束触发器。多表写入沿用 §3.10.1 锁序，受影响键在写前串行化，提交时按键重读最终行。不可变列通过更新前比较新旧值保护，业务角色禁止删除、清空历史或关闭约束。
+
+**台账、分代与占位**
+
+| 关系 | 目标物理列 | 完整性 |
+|---|---|---|
+| sessions 增量 | loss_intent_id?、rebuild_from_session_id TEXT? | 普通会话两列可均为空。保留原请求摘要与尝试唯一键。增 U(session_id,student_id,scenario_id,scenario_version)，供实例归属外键引用。 |
+| sandbox_sessions 增量 | current_generation? | 保留原主键与两个按类型部分唯一索引。增 U(sandbox_id,session_id,sandbox_kind,student_id,scenario_id)。新受管行提交时必须指向本台账的代次。 |
+| sandbox_generations 标识 | generation、sandbox_id、session_id、sandbox_kind TEXT、student_id、scenario_id、scenario_version INTEGER | PK(generation)，U(sandbox_id,generation)，U(session_id,sandbox_id,generation)。按上两行 U 的原次序分别引用会话与台账，归属不可变。 |
+| 同表创建快照 | provisioned_intent_at、image_ref TEXT、cpu_cores NUMERIC、memory_mb、pids_limit、start_timeout_seconds?、lease_ttl_seconds?、lease_max_seconds?、heartbeat_grace_seconds?、max_range_per_student、max_code_exec_per_student、max_host_sandboxes | 与代次同一行，全部不可变。按 §5.13 第 13–16、18–21 键范围及关联检查。range 的四项时限必填，code_exec 不适用的时限留空。 |
+| 同表资源与占位 | state TEXT、container_id TEXT?、network_name TEXT?、endpoint_json JSONB?、reserved_at、released_at?、stop_intent_id?、stop_reason TEXT?、error_code VARCHAR(64)?、failed_at?、destroyed_at? | 状态沿用第 9 表及 §5.6。原因与停止意图、原错误与失败时刻分别成对，首次写定。退占只允许从空变为不早于占位的时刻，限已核实无残留的 failed 或 destroyed。 |
+| 同表租期 | ready_at?、last_heartbeat_at?、lease_expires_at?、effective_max_seconds?、effective_grace_seconds?、effective_student_limit?、effective_host_limit? | range 达到 ready 时写定起点，生效期限与配额同时必填，首个有效心跳前保留空值。无租期的 code_exec 不得伪造心跳。 |
+
+1. (sandbox_id,current_generation) 指向 sandbox_generations 的同序唯一键，首次写入允许延迟至提交。新代必须同时成为当前代。当前代不能回指历史，只有 code_exec 可在旧代退占提交可见后换代。历史代与已有会话的归属禁止重绑。
+2. 对 sandbox_generations 建唯一索引 (sandbox_id) WHERE released_at IS NULL。未退占代必须为当前代。另建未退占的 (student_id,sandbox_kind) 计额索引和 range 可续租态的 (lease_expires_at) 索引。主机计额按 §5.8.1 计全体未退占及未决旧占位，不能仅数 running。
+3. 台账的 state、image_ref、container_id、端点、期限和心跳与当前代同事务投影。第 9 表 network_name 表示约定名，range 用本台账专属名，code_exec 为 none。代次表只记实际已核实的专属网络，未取得时为空，不能由约定名推断存在或完成清理。不得将凭据写入端点或标签。
+
+**意图、轮次与执行权**
+
+| 关系 | 目标物理列 | 完整性 |
+|---|---|---|
+| sandbox_intents | intent_id、sandbox_id、generation、operation TEXT、caller TEXT、request_ref TEXT、registered_at、parameters JSONB、status TEXT、result_code TEXT?、result_state TEXT?、completed_at? | PK(intent_id)，U(generation,intent_id)，U(caller,operation,request_ref)。按 (sandbox_id,generation) 引用实例。原绑定、时间及核准参数不可变。 |
+| 同表续租结果 | decided_at?、effective_max_seconds?、effective_grace_seconds?、effective_student_limit?、effective_host_limit?、lease_expires_at? | 仅成功续租须成组写入，配置按该次有效值核验。租期计算仍取本代创建 TTL。重复请求只回读原结果。 |
+| 同表清理轮次 | parent_intent_id?、attempt_no?、failure_confirmed_at?、next_attempt_at? | U(parent_intent_id,attempt_no)。父键与轮号仅清理子意图必填，父键按 (generation,parent_intent_id) 引用同代清理根意图，拒绝自指或嵌套子意图。 |
+| sandbox_steps | generation、intent_id、step TEXT、attempt_no、epoch、result TEXT?、verified_at? | PK(intent_id,step,attempt_no)。按 (generation,intent_id) 引用意图。轮号与清理子意图一致，其他步骤固定为 0。epoch 从 0 开始，0 表示尚未领取。 |
+| sandbox_claims | intent_id、step TEXT、attempt_no、epoch、claimed_at、revoked_at?、outcome TEXT?、revocation_basis TEXT?、revocation_verified_at?、external_result TEXT?、external_verified_at? | PK(intent_id,step,attempt_no,epoch)，前三列引用步骤，epoch 正数。收权依据与核验时刻、外部结论与核验时刻分别成对，已核结论不可覆盖。 |
+
+1. operation 区分创建、续租、停止、清理根、清理轮、对账、丢失及临时执行，status 取 §5.7.1 五态。完成时需结果码及完成时间，适用时写定结果状态。parameters 只容纳原操作必要的非敏感参数白名单，禁止原请求、密钥、票据及自由内容。不可独立核对的重放拒绝。
+2. 各代按 generation 分别建创建、停止、清理根的部分唯一索引。提交时须恰有一个创建意图。实例的 (generation,stop_intent_id) 延迟引用对应同代停止意图，停止与清理根一旦登记均不可替换。
+3. 清理轮号 0–3 连续且从 0 起。已用重试数取同一根下已登记的最大轮号，后继仅在上一轮确认失败且达到 next_attempt_at 时登记。第 0、1、2 轮确认失败后依次等待 1、3、9 秒，其余情况无下一次时间。待处理索引 (next_attempt_at) WHERE next_attempt_at IS NOT NULL。对账不新增第四轮。
+4. step 仅允许 §5.7.1 适用步骤。清理需显式核对容器、端点和网络，未证实释放或不适用均待核。同一步同轮只允许一条未收回领取，建前三列 WHERE revoked_at IS NULL 的唯一索引。每次领取使用新的更大 epoch，收回时先使旧 epoch 失效。所有写回均须在锁内匹配当前有效领取。
+5. 收权核实后另验已受理操作的最终结果，外部结论只区分未执行、已终结和未知。未知按待核处理，不写入最终核验结论。前两类才可结束在途核查，仅未执行允许重领原步骤。每次退占检查全部关联步骤及历次领取，不能只读最新 epoch。退占后代次与操作结果均冻结。
+
+**丢失、交接与关联重建**
+
+- sandbox_losses 含 generation PK、loss_intent_id U、session_id、sandbox_id、prior_state TEXT、lost_at 和 reason TEXT。以 (session_id,sandbox_id,generation) 引用实例，(generation,loss_intent_id) 引用同代丢失意图。仅 range，prior_state 限 ready 或 running，reason 固定 sandbox_lost。提交后只读，建立 U(session_id,loss_intent_id) 和扫描索引 (lost_at,generation)。
+- sessions.loss_intent_id 允许为空，仅非空值唯一，(session_id,loss_intent_id) 引用上述同序键。空值表示未据此完成交接，写定后禁止修改，须同步满足 aborted、sandbox_failed 及 ended_at=lost_at。原任务、事件和评价按 §5.7.2 在各自提交点核对，禁止清理时删除丢失事实。
+- sessions.rebuild_from_session_id 允许为空，仅非空值唯一，自引用 sessions.session_id，禁止自指，插入后不可变。锁后核对已提交的前驱、交接、清理与退占，四项归属一致且新编号严格递增。新旧会话保持独立，禁止回填旧分数或复用旧凭据。
+
+**存量与切换**
+
+- 扩展期允许 0005 旧台账 current_generation 为空。关闭旧写方后核对切换前基线，未映射行一律隔离。独立证明旧资源已完全释放的行只作历史，否则保持原占位。归属或余量未知则停相应准入，禁止同一占位在旧行和新代间重复计数或漏计。
+- 仅可核实原归属、必要快照、意图及恢复进度的旧行允许逐行建立唯一映射。锁内同事务转移占位并设置指向。切换后禁止新增空指向或清空指向，不允许未映射的旧行恢复执行。先验证全部引用、占位守恒和无双写，再按 §3.10.1 审查启用及回退。
+
+#### 2.4.4 验证专用记录（R-066，目标）
+
+沿用 §2.4.3 的列与索引约定。系统只为 §3.10.1 的认证、防重和受限事务保存必要状态。业务台账和短时协议记录分开，普通 SM 不能访问后者。使用数据库实时时刻作判断，消息中的 Unix 秒仅在边界转换。记录主键和绑定在提交后不可换绑。
+
+| 关系 | 目标物理列及约束 |
+|---|---|
+| users、class_members 增量 | 各加 access_version UUID?，仅扩展期未换版存量行允许为空，缺任一版本拒绝签发与验证。锁内逐行补新版本，核验无空值并收紧为 NOT NULL 后方可切换。原账号和班级成员的写方在对应变更事务内触发换版，数据库拒绝直接指定版本、退回历史值或沿用旧版恢复资格。两处版本按 §3.10.1 串接为 auth_version VARCHAR(73)，严格核验两段规范 UUID。 |
+| terminal_tickets 增量 | 保留第 25 表及原 ticket_id。增加 ticket_ref UUID? U、generation?、auth_version?。CHECK 限三列全空或全非空，仅经切换前基线证实的存量票据允许三列全空，作为失效历史冻结。插入时强制三列全非空，写入后不可更改。按 (sandbox_id,generation) 引用 sandbox_generations，签发及消费均核对同一学生、会话和 range。consumed_at 只能从空写一次且严格早于 expires_at，不新增 IP 采集。 |
+| 验证专区 access_nonces | caller TEXT、nonce UUID、signed_at、accepted_at、purge_after，PK(caller,nonce)。仅验证路径按 §3.10.1 强制校时和唯一占用。按原签名时间含边界保留整个允许窗口，时钟异常或无法确认窗口时停用并保留。 |
+| 同区 access_preparations | caller TEXT、access_id UUID、student_id、session_id、sandbox_id、generation、auth_version、port INTEGER、credential_exp TIMESTAMPTZ、challenge UUID、issued_at、expires_at、first BOOLEAN、consumed_at?、purge_after。PK(caller,access_id)，U(challenge)。port 限 1–65535 且须与原场景一致。失效不迟于 §3.10.1 的四项上界。 |
+| 同区 access_proofs | evidence_id UUID PK、source TEXT、caller TEXT、session_id、student_id、sandbox_id、generation、auth_version、verified_at、expires_at、registration_xid XID8、consumed_at?、result TEXT?、purge_after。来源限 range 或 terminal。消费时间与结果成对，消费只允许一次，结果限 first 或 already_active。 |
+| 同表来源互斥列 | range 组为 access_id UUID?、upstream_status INTEGER?、receipt_digest BYTEA?，由 (caller,access_id) 唯一引用原准备记录，核对状态、挑战及其余绑定。terminal 组为 ticket_ref UUID?、connection_ref UUID?，两列各自唯一，前者引用票据内部 ticket_ref，后者绑定同次实际连接。CHECK 按 source 强制对应组逐列非空、另一组逐列为空，拒绝混填、半填及全空。 |
+
+1. 准备与依据均按 (session_id,sandbox_id,generation) 引用同一实例。学生与版本在签发或验证时锁后比对，不将历史版本外键指向可变的当前版本。验证专区的 caller 限 range_proxy。准备记录只受理一次有效收据，查证沿用原绑定与摘要，只读已提交结果。
+2. registration_xid 由库内登记步骤取得当前顶层事务标识，应用不得传值。激活必须在原连接同事务核对该值与当前事务一致，不能把它当作身份凭据。提交时约束检查拒绝未消费的成功依据、孤立消费或缺失结果。回滚不留下可供另一个事务认领的依据。
+3. 每张专区表建 (purge_after) 索引。截止后即使未清理也拒绝使用。清除时须严格越过原有效期和所有关联消息的可重放窗口，按依赖先清依据、再清准备，nonce 独立核对。清理接口仅可删除已过窗口的协议行，不碰事件、票据消费历史或业务台账。回退、重启和并发清理不得缩短窗口。
+4. 原票据只按既有票据表和交付链路处理。短时记录限内部引用、协议所需绑定和规范收据摘要，不复制票据正文或添加业务内容摘要。禁止将签名、密钥、挑战、凭据或专区行写入日志、事件、指标标签、异常详情、报告或验收附件。
+
 ### 2.5 事务与并发约定
 
 - 会话/沙箱/任务状态变更与对应 `events` 插入同事务；提交后 `pg_notify('cyberlab_events', seq)`。
@@ -1013,7 +1089,7 @@ EXECUTE FUNCTION public.guard_config_history();
 - 校验通过后在锁内按同一学生、同一作业的全部历史会话取 `COALESCE(max(attempt_no), 0) + 1` 并插入。`aborted` 不消耗尝试，其编号仍参与取最大值。唯一索引冲突返回 409 `ATTEMPT_CONFLICT`，前端重新查询，不自增。
 - 并发验收（R-045）：使用独立数据库连接同时发起两个不同创建请求，其余条件满足。相同学生同一作业无历史且额度充足时，验证编号为 1、2。相同学生跨作业仅剩一个活动名额时，验证一成一拒（429），拒绝方不新增会话或启动事件。首事务回滚时，等待者按已提交记录分配。
 - 日志提交（R-051）在一个 READ COMMITTED 事务内先限本人并锁定会话行（FOR UPDATE），再按 §3.3.6 的准入资源顺序锁定授权依据及本会话推演行。等待结束后另起语句按 §3.3.8 复核权限、当前数据库时间和最新提交。所有锁持有至提交或回滚。同一会话的两个写入必须按锁内看到的已提交版本判定。
-- 终端票据消费（R-063）：按 §3.10.1 锁后取数据库实时时刻 T，`UPDATE terminal_tickets SET consumed_at=T WHERE ticket_id=? AND consumed_at IS NULL AND expires_at>T RETURNING ...`；无返回即 401 `TERMINAL_TICKET_INVALID`。
+- 终端票据消费（R-063、R-066）：仅隔离验证路径按 §3.10.1 核实票据全部绑定后，在锁内取数据库实时时刻 T，`UPDATE terminal_tickets SET consumed_at=T WHERE ticket_id=? AND consumed_at IS NULL AND expires_at>T RETURNING ...`；无返回即 401 `TERMINAL_TICKET_INVALID`。
 - 黑板更新 `UPDATE ... WHERE session_id=? AND version=?`；失败 409 `BLACKBOARD_VERSION_CONFLICT`。
 - 教师评分 `evaluations.version` 乐观锁；冲突 `EVALUATION_VERSION_CONFLICT`；复评次数由 `evaluation_revisions.revision_kind='re_review'` 计数判定。
 - 任务幂等：`(requester_id, idempotency_key)` 唯一；JSON 规范化后比较 `input_json`，不一致 409。
@@ -1088,11 +1164,11 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 ```
 
 - 业务服务账号不得 `CREATE`/`ALTER`/`DROP`；migrate 独占 DDL。
-- §3.10.1 单独规定未来仅向 SM 授予的受限激活函数执行能力。表级授权矩阵不变，未经独立迁移验收不能据此操作。
+- §2.6.1、§3.10.1 规定目标权限。普通 SM 无验证登记或激活执行权。原表级矩阵留作迁移前对照，未经验收不得切换。
 - 每条连接串独立凭据；泄露一个服务不导致全库可写。
 - 契约审计脚本校验矩阵与实际 GRANT 一致；C-18 当前口径见下方实现约束第 5 条。
 
-**实现约束（R-014，2026-12-06 用户批准；R-017，2026-12-07 修订）**：
+**0003 基线实现约束（R-014，2026-12-06 用户批准；R-017，2026-12-07 修订）**：
 1. `0003_grants` 必须覆盖本矩阵全部 25 张表；授权语句**逐表单条 `GRANT`**，禁止 `GRANT ... ON t1, t2 TO role` 多表逗号合并（C-18 解析器仅识别单表，合并语句会整条漏检）。按 v1.6 矩阵重算：表级 GRANT 合计 **58 条**——api 25、worker 22、llm_gateway 3、sandbox_manager 8。
 2. 迁移必须包含 `REVOKE ALL ON SCHEMA public FROM PUBLIC`，并对 `cyberlab_api`、`cyberlab_worker`、`cyberlab_llm_gateway`、`cyberlab_sandbox_manager` 四个业务角色逐一执行 `GRANT USAGE ON SCHEMA public TO <role>`。
 3. 矩阵 25×4=100 格：58 格授权、**42 个 `-` 格必须逐格显式 `REVOKE ALL ON TABLE <table> FROM <role>`**（58 授 + 42 撤）；C-18 不解析 REVOKE 语句，42 格的负向验证由 W1-T07 的 `test_matrix_permissions_against_information_schema` 与 `test_negative_denied_operations` 覆盖。
@@ -1100,6 +1176,35 @@ REVOKE ALL ON TABLE events FROM cyberlab_llm_gateway;                           
 5. C-18 在 W1-A02 完成前只能表述“仅证明无多授权”（矩阵外写权限、无权限表被授予、未知角色会 FAIL），不证明“少授权”完整；R-014 条件③的“少授权”检测由 W1-A02 补齐（须带“缺一条 GRANT 即 FAIL”的负向夹具），完成前不得宣称权限矩阵完整。
 6. **事件写入者切换（R-044 P0-1）**：盘点 API、worker、sandbox manager，以及实际写事件的迁移、脚本和运维入口。切换前停用不受 §2.5 约束的旧写入路径并排空在途事务，或证明等效约束已覆盖全部路径。禁止与不受约束的写入者混跑，沿用本节权限矩阵。
 7. **共享入口权限**：worker 与 sandbox manager 对 `events` 保持 INSERT-only。共享入口依赖第 4 条已有序列授权，在锁内分配序号，再写入事件，无需发出要求事件表列 SELECT 权限的 `RETURNING seq`。
+
+#### 2.6.1 沙箱启用前的有效权限差分（R-066）
+
+以上 §2.6 的授权、示例与计数只对应现行基线。下表是切换后必须证明的权限上限。用户仅批准在设计中增加一个隔离的验证身份。下列身份、授权收缩、受限函数、存储和连接变更均未实施，需另行批准。缺少安全替代路径时保持关闭，不能先撤销生产写权再试错。
+
+| 主体 | 0003 与现状 | 目标有效权限 |
+|---|---|---|
+| range_proxy、浏览器、场景、LLM 网关 | 代理及场景无数据库连接，网关无沙箱权限 | 无任何验证、票据、状态或专区权限。网关原三表边界不变。 |
+| cyberlab_sandbox_manager（普通 SM） | sandbox_sessions 和 terminal_tickets 为 RW，events 为 W，有序列权限，sessions 只读 | 禁止直写投影、分代、丢失事实、票据和事件，撤销票据读取、事件序列、验证登记、激活及结果读取。仅保留普通生命周期所需的受限读取和非激活转换。不能读取密码、答案或验证路径专用密钥。 |
+| cyberlab_api | sessions 为 RW，票据为 W，events 为 R+W | 保留既有本人准入、授权管理、日志会话和受限签发。禁止任意写消费字段、旧版本、Web 激活、交接标记和已提交的重建关系。只允许按 §5.7.2 受限创建后继。无专区或验证权限。 |
+| cyberlab_worker | sessions 为 RW，events 为 W，无票据权 | 仅按 §5.7.2 读取必要的丢失关联并执行受限交接与任务调度，保留原非激活职责。禁止直写 Web 激活、伪造丢失事实、重建关系或绕过前驱核实。无票据、验证和专区权限。 |
+| cyberlab_range_validator（SM 隔离验证身份） | 不存在 | 仅可执行固定的防重、准备、票据消费、依据登记、激活、原结果查证及到期清理入口。无表、序列、DDL、授权或通用写权。不得创建实例、交接、中止、改分或自行追加事件。 |
+| 受限函数所有者 | 未创建 | §3.10.1 的无登录专用所有者，仅限固定函数需要的列与同事务共享事件入口。无业务表所有权、角色切换或任意事件写权。其他职责不可复用该所有者借权。 |
+| cyberlab_migrate | 受控 DDL 身份 | 保持离线迁移职责，不能作为应用账号、连接池后备或日常验证者。运行主体不得继承或切换到该身份。 |
+
+**保护对象与锁**
+
+1. 普通 SM 的创建、续租、停止、清理、对账须通过校验原角色、意图、代次和状态的固定写路径。任何路径都不得直接创建 running、改投影伪造 running 或绕过 §5.7.2 确证丢失。API、worker 不得借旧表的插入、更新、删除再插入或改绑场景把 Web 会话置为 active。日志会话按 §3.3.6 保持独立规则。
+2. 收回 API、worker 与普通 SM 对 events 的直接追加及对应序列的直接取号能力。保留 API 合法重放读取。非激活事件依 §2.5 由受约束共享入口按调用身份和原事务事实追加。仅激活路径能追加本代 sandbox.running 与配对 Web session.activated，拒绝调用者自选触发源、另造同名事件或单独提交半对。未完成现有事件写方兼容迁移不得切换。
+3. 激活所有者只读授权依据列。users 限 user_id、role、status、must_change_password、access_version，class_members 限 class_id、student_id、status、access_version，classes 限 class_id、status，assignments 限 assignment_id、class_id、scenario_id、status、start_at、due_at。scenarios 限标识、版本、类型、状态和经裁剪的授权端口，不允许整列读取 spec_json。
+4. 业务读取限 sessions 的归属、场景版本、状态、开始和结束字段及交接标记，台账与本代的身份、当前指向、状态、租约与宽限、停止和丢失事实及相关操作状态。只可改 sessions.status、started_at 与当前代及台账 state。不得改归属、配额、期限、成绩或重建关系。
+5. 登记路径只按专区关系执行本次所需的唯一占用、绑定、单次消费、查证与到期清除。票据按原键及其内部引用、学生、范围、代次、版本、时限和消费状态核验，只可写 consumed_at。激活步骤只读本次绑定、入口判据和状态，仅可更新准备消费时间、依据消费时间及结果。专区物理写入只经受限入口，调用身份无直接表权。
+6. §3.10.1 的只读共享事务锁必须与所有相关授权、成员及状态写方的同键排他事务锁配对。不存在的成员等也按稳定业务键锁定。先锁再取新快照，等待事件锁后复验。任何遗漏写方、角色无法安全核验、版本撤销未同步或无法重取锁后实时时刻均阻断启用。
+
+**有效权限验收**
+
+- 逐对象盘点 PUBLIC、直接及继承成员、可切换角色、对象所有权、默认授权、模式 CREATE、表与列、序列、视图、触发器和所有函数重载。撤销宽泛表权后才核对列权。禁止以单列撤销、NOINHERIT、路径约定或单次授权导出证明无旁路。
+- 仅可信模式和完全限定对象参与名称解析。拒绝运行时角色创建同名对象、修改函数或取得所有者能力。创建与换版都须在同一事务撤销默认 PUBLIC 执行和所有旧调用权，只向隔离身份开放指定验证入口。验证授权继承链、存量长连接、连接池残留和旧对象均不可复用。
+- 在另批的隔离库逐角色开独立连接，先验证合法普通生命周期、登录授权、日志会话和交接，再核实伪登记、过期重放、跨事务消费、任一状态或事件单写、撤权后查证、对象遮蔽及回退复归均被拒绝。核对拒绝后的状态、事件和票据，不能只看错误码。原 0003 权限回归与目标有效权限检查分开保留。
 
 ### 2.7 场景规格 `spec_json` JSON Schema（A-01）
 
@@ -2363,7 +2468,7 @@ CANONICAL_BODY = JSON 键排序、无多余空白、UTF-8；空 body 用空串
 CANONICAL_QUERY = 键排序后的 k=v 以 & 连接；无查询用空串
 ```
 
-请求头：`X-Cyberlab-Caller`（`api|worker|range_proxy|scheduler`）、`X-Cyberlab-Timestamp`（Unix 秒，**建议窗口 ±30s**）、`X-Cyberlab-Nonce`（UUID）、`X-Cyberlab-Signature`。服务端校验：时间窗、nonce 未使用（单实例内 TTL 60s 缓存；多实例需集中存储）、HMAC 常量时间比较、调用方与端点 allowlist。密钥按调用方独立（`sm_api_api_key` 等），Compose secrets 挂载 `/run/secrets/sm_api_*`，禁 env 明文。
+请求头：`X-Cyberlab-Caller`（`api|worker|range_proxy|scheduler`）、`X-Cyberlab-Timestamp`（Unix 秒，**建议窗口 ±30s**）、`X-Cyberlab-Nonce`（UUID）、`X-Cyberlab-Signature`。服务端校验：时间窗、nonce 未使用（普通路径单实例内 TTL 60s 缓存，多实例需集中存储。两种代理控制入口强制 §2.4.4 持久防重）、HMAC 常量时间比较、调用方与端点 allowlist。密钥按调用方独立（`sm_api_api_key` 等），Compose secrets 挂载 `/run/secrets/sm_api_*`，禁 env 明文。
 
 | Method | Path | 允许调用方 | 请求 | 响应 / 幂等 |
 |---|---|---|---|---|
@@ -2413,7 +2518,7 @@ US-002、US-003、US-019。仅授权设计代理到 SM 的专用通道及下述�
 
 **最小数据库权限与原子性（§2.6、§5.4、§5.6）**
 
-- 仅 cyberlab_sandbox_manager 可执行专用激活转换。函数固定所有者与可信解析路径，使用限定对象名、固定参数及固定语句，取消 PUBLIC 和其他业务角色的执行权。执行身份仅具该转换所需的列级读写、锁与事件追加能力，无通用 DDL、角色切换、任意 SQL 或可指定目标状态的入口。不得给 SM 增授 sessions 通用写权，API 和 worker 不得写 sandbox_sessions，代理不得获得数据库凭据。
+- 仅 cyberlab_range_validator 可执行专用激活转换，普通 cyberlab_sandbox_manager 禁止执行。函数固定所有者与可信解析路径，使用限定对象名、固定参数及固定语句，取消 PUBLIC 和其他业务角色的执行权。执行身份仅具该转换所需的列级读写、锁与事件追加能力，无通用 DDL、角色切换、任意 SQL 或可指定目标状态的入口。不得给 SM 增授 sessions 通用写权，API 和 worker 不得写 sandbox_sessions，代理不得获得数据库凭据。
 - 输入只引用本代已核实的 HTTP 成功收据或一次性终端连接依据，不能仅靠调用者声明成功。输出只区分首次转换、同代已激活与拒绝，不返回记录。锁序为会话、当前授权依据、沙箱及本次操作依据，按 §2.5 最后取事件锁。锁后重新取数据库时间及最新授权，核对双方关联、主体、场景、代次、端口或终端范围、操作资格、有效期、租约、撤权与清理状态。任何不符拒绝，旧结果不得解锁新请求。
 - WS 必须通过原 terminal-attach 调用方校验、同代一次性票据原子消费且终端实际建立成功，失败不激活，不恢复已消费票据。与 HTTP 竞争时，仅首个有效成功将 sandbox ready→running、session provisioning→active。严格按 §3.8 经共享入口依次追加 sandbox.running、session.activated，trigger 取获胜的 range 或 terminal。状态、证据消费、结果与两事件同事务，任一步失败整笔回滚。确认提交才按 §5.4 通知并确认放行。
 - 相同代次已 running/active 时仅允许独立合法请求按自身绑定完成，不重写状态、触发来源、事件或租约。配对状态不一致、停止已先提交或撤权超期均不得补写。测试须覆盖双入口竞争、过期排队、旧代凭据和 ACK、错端口、越权调用、故障回滚、提交未知与结果查证，并证明代理无法直连数据库。
@@ -2424,29 +2529,38 @@ US-002、US-003、US-019。仅授权设计代理到 SM 的专用通道及下述�
 3. §5.16 Cookie 保持四段载荷，代理只能从有效签名提取 B 的代次、版本、学生、沙箱和失效时间。终端票据由 API 随原行写入 generation 和 auth_version。旧格式、缺版本、跨代、主体或授权版本不一致均拒绝，重新申请凭据。代理不得自行替换过期绑定。业务 Cookie 或票据原文不进控制证据。
 4. 撤销与签发、消费、查证共用以下授权锁。撤销提交后旧版本的准备、凭据、成功结果和已建立通道均丧失放行资格。停止或丢失按代封闭。既有连接失权即关闭，继续放行前无法证明当前有效也关闭。不得依赖通知必达或仅等缓存超时。
 5. SM 在隔离且核实对端的控制连接上完成 §3.10 验签、调用方限制、时窗和防重。拒绝经浏览器或场景进入的控制请求。控制连接的身份及机密性无法核实时不得降级到仅凭内部网络地址信任。传输保护与业务流隔离须先独立验收。
-6. 仅 SM 受信验证路径可生成短时依据，逻辑上独立于多角色台账。以不可预测的 evidence_id UUID 为主键，绑定来源、原请求、主体、会话、沙箱、本代、版本、作用域、验证时间、失效时刻、消费时间和结果。未消费时消费时间与结果为空，消费只可成功一次。禁止以调用者自填行、临时表、连接参数、事件、日志或任务成功代替。
+6. 仅 SM 的隔离验证进程可生成短时依据，逻辑上独立于多角色台账。以不可预测的 evidence_id UUID 为主键，绑定来源、原请求、主体、会话、沙箱、本代、版本、作用域、验证时间、失效时刻、消费时间和结果。未消费时消费时间与结果为空，消费只可成功一次。禁止以调用者自填行、临时表、连接参数、事件、日志或任务成功代替。
 7. HTTP 按上文 (caller, access_id) 唯一保存准备记录。仅同一准备对应的首份有效代理收据，经 SM 核对完整绑定、挑战、状态和时限后才产生可消费依据。保留 B、C、first、已核准状态与规范收据摘要，不存原收据。prepare、失败收据和 result 不得生成成功依据。
 8. WS 先校验代理、同代授权与票据作用域，按 §2.5 独立提交一次性票据消费。仅 SM 验证同次 attach 实际成功且连接仍在时生成一次短时依据。按原票据内部关联和该次连接唯一，使用原票据和连接授权截止的较早者。失败或回滚不复原票据，断链不能复用原成功。
 9. 认证 nonce 的唯一占用须独立提交，不因后续业务回滚解除。两类依据仅限本次验证链路，不能从普通 SQL 会话移入。登记可消费依据、消费和结果写入同一激活事务，回滚不得留下可再次使用的成功证明。结果查证只读已提交记录。失效立即拒用，按上文窗口清除，终端消费仍保留原票据语义。
-10. 受信根是既有 SM 验证路径。普通 SM 数据库凭据不能直接读写隔离依据或生成受信登记上下文，函数不得相信仅凭角色名、客户端设置或裸 SQL 传入的验证结论。数据库不判断上游或终端物理成功，不持有协议密钥，不保证抵御 SM 整体失陷。不能证明验证路径与普通 SQL 隔离及同库事务一致性时禁止启用，不以增加角色、秘密或存储权限补足。
+10. 受信根是 SM 的隔离验证进程。普通 SM 数据库凭据不能直接读写隔离依据或生成受信登记上下文，函数不得相信仅凭角色名、客户端设置或裸 SQL 传入的验证结论。数据库不判断上游或终端物理成功，不持有协议密钥，不保证抵御 SM 整体失陷。不能证明验证路径与普通 SQL 隔离及同库事务一致性时禁止启用。除本次获准设计的隔离验证身份外，不得自行增加角色、秘密或存储权限补足。
 
-**受限激活事务（R-063）**
+**验证身份与三个独立提交点（R-066）**
 
-- 固定逻辑签名 `activate_range(evidence_id UUID) → first | already_active | denied`。只接受验证路径本事务已登记的唯一依据引用。不可传主体、目标、时间、成功标志、状态、事件内容或原始请求。未匹配、已消费、非本验证上下文均拒绝，错误不回显记录。仅 SM 调用，代理不能执行。
+- 下文及 §4 时序图中的 SM 表示模块。验证工作由模块内独立的验证进程承担，使用 §2.6.1 唯一隔离验证身份。其数据库凭据、连接池、内存和代理控制密钥不得与普通管理进程共享。严格区分数据库连接身份与现有内部消息 caller，不新增外部端点、调用方或签名协议。
+- 验证进程不持 Docker socket。普通管理进程不得通过运行时控制权、共享卷、调试、日志、代连或池回收取得验证凭据、密钥或控制该进程。§1.2 原服务清单及只读挂载标记不能证明此隔离。验证者不能独立核实控制连接、原收据或同次终端真实建立，或无法排除普通进程代签及自报成功时，禁止启用。
+- 验证连接禁止角色切换、跨身份复用或降级到普通 SM。验证者仅在原受信链路上核验实际结果，禁止对外提供代登记能力。数据库检查原生连接身份、授权、事务和记录绑定，不信任应用自设变量。该设计不保证验证身份或受信进程本身失陷后的真实性。
+- 第一步，每条控制消息通过签名、时窗和调用方核验后独立提交 nonce 占用。冲突或占用结果未知均拒绝。重发查询使用新 nonce。后续任一步回滚均不得撤销本次防重占用。
+- 第二步，HTTP 准备须独立提交后才签发 prepared，WS 按 §2.5 独立提交票据消费后才尝试建立终端。任一提交不明不得继续，确认前不持有跨外部调用的事务。实际失败不归还票据，准备和票据消费均不构成成功依据。
+- 第三步，原验证进程在同一专用连接和同一事务登记短时成功依据并调用 activate_range。锁序、失效检查、事件、状态和消费的原子性按下文执行。失败全部回滚，不允许先提交登记再跨连接激活。已证明提交才放行，未知时 HTTP 仅按上文查证，WS 关闭连接且不复用原票据。
+
+**受限激活事务（R-063、R-066）**
+
+- 固定逻辑签名 `activate_range(evidence_id UUID) → first | already_active | denied`。只接受验证路径本事务已登记的唯一依据引用。不可传主体、目标、时间、成功标志、状态、事件内容或原始请求。未匹配、已消费、非本验证上下文均拒绝，错误不回显记录。仅由隔离验证身份调用，普通 SM 与代理不能执行。
 - 目标为 SECURITY DEFINER，固定无登录、不可被运行角色继承或切换的专用所有者。限定可信只读模式，pg_catalog 在首、pg_temp 在末，完全限定对象及函数签名，不解析调用者提供的对象。所有者不拥有业务表，无超级权限、建库建角色、转授权或绕过行安全能力。
 - 仅限查会话及沙箱归属、场景版本、授权状态与版本、代次、期限及操作依据所需列。仅能将本会话 status 和首次 started_at、本代 state 及其台账投影、受限依据消费和结果按固定转换写入。事件只允许下述共享入口两条固定追加。不得读取密码、答案、其他事件或修改结束原因、租约、任务、评价、归属。权限是待独立批准的最小实现边界，本版不创建角色或授予权限。
 - READ COMMITTED。预读仅定位，先取会话互斥锁，再按 §3.3.6 顺序取适用的授权依据锁，再依次锁台账、本代、原操作和短时依据。读依赖共享，状态和消费排他。只读角色不得为行锁增授 UPDATE。对只读依赖采用按资源类型与主键确定的事务级共享 advisory lock，所有相关写方在同行锁前取同键排他锁。缺任一写方配合则不启用。
 - 所有会话结束、激活、丢失、重建与接入路径统一先取同一会话键事务锁再取对应行锁。锁按会话、班级、账号、成员、作业、场景、沙箱、代次、操作、依据相对顺序，跳过无关项，同类按键升序。会话创建的学生锁始终在上述锁之前。只读方无权访问的资源不得借锁读取，授权版本在原授权写方同步变更。
 - 先完成绑定与状态复核。需要首次事件时在最后取得 §2.5 同一事件事务锁，不预取号。每次等待后使用新语句，尤其在取得事件锁后再取 clock_timestamp()，重验身份、版本、凭据、证据新鲜性、租约、宽限、停止或丢失事实及两表状态。仅锁前有效一律拒绝。禁止跨上游操作持锁。
 - 首次转换由函数执行固定条件更新并在同一事务经 §2.5 append_event 共享写入契约追加两事件，载荷从已锁定记录和依据来源导出。共享入口须提供同事务的受限调用能力，沿用校验、取锁、取号及通知语义，不单独直接写 events。不能保证两事件随状态一起提交时不得开放函数。重复合法独立入口仅消费自身依据、记结果，禁止二次追加。
-- 未命中预期行数、任一校验、事件或结果写入失败均回滚整笔激活。拒绝无消费成功记录。提交结果未知按上文查证，不以函数返回值作提交证明。由 SM 事务调用方在确认提交后按 §5.4 通知，通知缺失不触发重放。
+- 未命中预期行数、任一校验、事件或结果写入失败均回滚整笔激活。拒绝无消费成功记录。提交结果未知按上文查证，不以函数返回值作提交证明。由隔离验证事务调用方在确认提交后按 §5.4 通知，通知缺失不触发重放。
 
 **切换与回退顺序（R-063，仅实施前判据）**
 
 1. 先关闭受影响的新建、接入与写入口，排空旧操作，按 §5.7.1 收权和核验外部终结。记录原约束、权限和可复核的一致基线。未知在途继续隔离并计额，不能靠重启完成切换。
 2. 经另批后才可扩展可空逻辑字段和隔离存储，先禁止旧写方再回填。只有可独立证明原绑定、期限、快照及进度的存量才能转入受管代，映射唯一且可重复核对。缺证据保留旧记录并隔离，确认无残留后仅作历史，不伪造新代或来源。无证据的旧请求不重放。
 3. 为现有有效授权建立新的版本，废止存量未消费票据和 Cookie。旧协议拒绝，等待所有旧重放窗口结束。验明归属、无分叉、旧退占与当前占位、历史计次和双向引用后，方可启用新写入约束。新旧路径不得并行处理同一资源。
-4. 函数创建、所有者约束、撤销 PUBLIC 及其他调用权、核对最小权限与限定 SM 执行须同一授权事务完成。先验隔离依据、共享事件和所有撤权写方，再验进程恢复和代理。逐项通过且另获实施及运行批准后才可开放。
+4. 函数创建、所有者约束、撤销 PUBLIC 及其他调用权、核对最小权限与限定隔离验证身份执行须同一授权事务完成。先验隔离依据、共享事件和所有撤权写方，再验进程恢复和代理。逐项通过且另获实施及运行批准后才可开放。
 5. 回退先关闭流量和新领取，撤销执行入口，排空与对账，失效旧凭据并保留防重证据至窗口结束。保留已提交事实、事件、历史和占位，不回删已用列或改写成功。不能证明旧版安全理解新数据时保持关闭，只允许兼容修复。
 6. 离线分别模拟普通 SQL 假登记、换引用、伪造终端成功、重入、撤权再授权、事件锁等待过期、第二事件失败、部分迁移、旧写方复归及回退。将来用独立连接和实际业务角色证明越权不能发生、回滚无半状态、未知结果不放行。离线样本不等同于数据库权限或运行时验证。
 
@@ -2497,7 +2611,7 @@ sequenceDiagram
         A-->>W: 一次性票据 / 签名 Cookie
         W->>P: WS 或 /range 请求
         P->>M: terminal-attach 或独立 range-access 控制（§3.10.1）
-        M->>M: 真实成功后受限函数原子激活，仅首次写两事件
+        M->>M: 真实成功后隔离验证进程同事务登记、激活，仅首次写两事件
         M->>E: 提交后通知 sandbox.running + session.activated
       end
     else 启动失败/超时
@@ -2595,7 +2709,7 @@ sequenceDiagram
       P->>M: /terminal-attach（HMAC，原子消费票据）
       alt 票据有效
         M->>K: exec_run(tty) 建 TTY
-        M->>M: 原子幂等 ready→running + session active
+        M->>M: 隔离验证进程核实实际连接后，同事务登记、激活并确认提交
         M-->>P: attach_token/流
         P-->>W: output 帧
       else 已消费/过期
@@ -2612,7 +2726,7 @@ sequenceDiagram
       P->>K: 本次业务请求至多发送一次
       K-->>P: 上游响应，核验前不向浏览器释放
       P->>M: range-access commit（同一绑定的成功收据）
-      M->>M: 锁后复核，受限原子转换与提交
+      M->>M: 隔离验证进程锁后复核，同事务登记、激活并提交
       M-->>P: 已提交结果的签名 ACK
       opt 提交 ACK 丢失
         P->>M: range-access result（新 nonce，仅查原结果）
@@ -3187,7 +3301,7 @@ US-002、US-009、US-019～021，M-01、M-02。本节为逻辑约束，适用于
 - 离线样本按同一代次和故障阶段配对。覆盖锁等待越过期限、到期等值与超界、快照与热更新、首次心跳、双重续租、停止与续租竞争、旧代迟到、重复回调和错误绑定。分别断言到期时间、原始原因、状态、事件及占位无越权推进。
 - 逐项覆盖意图未提交、意图已提交但未执行、外部部分完成、结果提交不明、通知遗漏、各次退避中断、重启重复对账、清理耗尽与后续收敛。核对同一代次不会重复创建、重复退占或误删其他实例。缺证据不得判通过。离线结果不代表真实隔离、清理或容量达标。
 - §2.2 旧行缺代次、快照或历史进度时禁止从当前配置、最近回调、标签、JSON 或计时器猜补。实施前须审定兼容迁移、完整性校验及新旧写入切换，隔离旧写入者，逐代核实既存资源和占位。不能证明归属或排除旧副作用时不得视为空闲。
-- 台账与多角色可读记录不得存放控制协议机密、挑战、票据、收据、签名或业务内容。短时控制证据按 §3.10.1 单独处理，不进入分代历史。物理映射、调用绑定和权限迁移须另行审定。
+- 台账与多角色可读记录不得存放控制协议机密、挑战、票据、收据、签名或业务内容。短时控制证据按 §3.10.1 单独处理，不进入分代历史。目标物理映射见 §2.4.3，实施时调用绑定和权限迁移须另行审定。
 - 首次访问可信通道与原子转换按 §3.10.1。恢复流程不得绕过权限和代次校验，不得以收养名义复活中止会话。无法核实前置条件时保持相应能力关闭。
 
 #### 5.7.2 已确认丢失后的关联重建（R-062，P0-2）
@@ -3616,7 +3730,7 @@ K=32；hint_multiplier = 0.5（本 session 使用过任意提示，否则 1.0）
 
 ### 5.16 终端票据与 `/range` 签名 Cookie（B-03/A-06）
 
-- 终端票据：API 签发时写 `terminal_tickets`；WS 握手由 range_proxy 调 SM `/terminal-attach`，SM 原子消费（`consumed_at IS NULL` 条件更新）；60s；访问日志脱敏 `ticket`。
+- 终端票据：API 签发时写 `terminal_tickets`；WS 握手由 range_proxy 调 SM `/terminal-attach`，SM 的隔离验证路径独立提交一次性消费（§2.5、§3.10.1）；60s；访问日志脱敏 `ticket`。
 - `/range` Cookie：`POST /sandboxes/{id}/range-session` 签发；
   - Cookie 名 `cyberlab_range`；值 = `base64url(payload) + "." + hex(HMAC-SHA256(RANGE_COOKIE_KEY, payload))`；
   - payload：`sandbox_id|student_id|exp|nonce`（nonce 按 §3.10.1 绑定代次）；`exp = now + range.cookie_ttl_seconds`（默认 1800s）；
@@ -3683,7 +3797,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 ### 5.18 OpenAPI 生成与前端类型锁定（R-004）
 
 1. **权威关系**：§3.4 为人工可读规范；§3.5 Pydantic 为可执行源（后端唯一 schema 源，`extra=forbid`）；`artifacts/openapi.json` 与 `frontend/src/api/schema.gen.ts` 为**派生锁定物，不得手改**；冲突以 §3.4/§3.5 为准。
-2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.35"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
+2. **生成器**（W3 实现）：`python -m cyberlab.tools.export_openapi --output artifacts/openapi.json`；写出格式 `json.dumps(spec, sort_keys=True, indent=2, ensure_ascii=False) + "\n"`；`info.version = cyberlab.contracts.PHASE2_VERSION = "v1.36"`；排除 `/internal/v1/*`、`/docs`、`/redoc`、`/openapi.json`；保留 `/healthz`；`/range/{sandbox_id}/{path}` 显式生成 GET/POST/PUT/DELETE 四个 operation；WS 握手不写成 HTTP operation，放入 `x-cyberlab-websocket-paths`；security schemes 为 `BearerAuth`（JWT）与 `RangeCookie`（`cyberlab_range`），按 §3.3 鉴权列生成；公开路由 `security: []`。
 3. **CI 漂移检查**：生成到临时文件后 `diff -u artifacts/openapi.json <tmp>` 非空即 FAIL；前端用 `openapi-typescript`（MIT，D-03 已批准，devDependency 精确锁定）生成 `frontend/src/api/schema.gen.ts`，首行 `// AUTO-GENERATED from artifacts/openapi.json; DO NOT EDIT.`，顶层只导出与 §3.4 同名的类型别名；`git diff --exit-code -- frontend/src/api/schema.gen.ts` 非零即 FAIL。
 4. **C-04/C-07/C-08 语义**：C-04 读 openapi 产物，operation/schema/security 与 §3.3/§3.5 对齐，SM 内部路由与 FastAPI 自带路由出现即 FAIL；C-07 每个后端模型必须 `extra="forbid"`；C-08 以 §3.4 为唯一参考对 `schema.gen.ts` 做字段级比对，生成物不得自证，helper 类型只允许嵌套在 `components["schemas"]`/`$defs`，顶层多出类型=P0。
 5. **已知实现差距**：审计脚本 v2.2 尚未实现 schema/security diff、`extra=forbid` 检查与 `schema.gen.ts` 字段级比对；W3 前不得宣称 C-04/C-07/C-08 PASS。
@@ -3791,7 +3905,7 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 | S-09 | 【已拍板·2026-12-04 固化】 | `/range` Cookie 1800s、Path=/range/{sandbox_id}/、HttpOnly、Secure、SameSite=Lax；不滑动续期 | §5.16、§2.3.2 |
 | S-10 | 【已拍板·2026-12-04 固化】 | CSV 初始凭据仅在导入响应一次性返回，不落库/日志；不新增领取接口 | §5.14、§3.4 |
 | S-11 | 【已拍板·2026-12-04 固化】 | flag 文件 root:root 0400；root 入口生成后降权；app 经受限 flagd 读取；禁 env；验收命令 | §5.17、§5.15、§5.8 第 15 条 |
-| S-12 | 【已拍板·2026-12-04 固化】 | SM 内部 API 30s 时间窗 + 单实例 nonce 缓存 60s；多实例需集中存储 | §3.10 |
+| S-12 | 【已拍板·2026-12-04 固化】 | SM 内部 API 30s 时间窗，普通路径单实例 nonce 缓存 60s、多实例集中存储，代理控制入口按 R-066 持久防重 | §3.10 |
 | S-13 | 【已拍板·2026-12-04 固化】 | 复评以 `revision_kind='re_review'` 至多 1 次；本班教师/管理员可发起 | §2.2、§2.5、§3.3 |
 | S-14 | 【已拍板·2026-12-04 固化】 | `must_change_password=true` 仅允许 `/auth/me` 与 `/auth/change-password`；不允许浏览只读页 | §5.14、§3.3 |
 | S-15 | 【已拍板·2026-12-04 固化】 | 全部默认值入 `system_config` 迁移种子：180s 宽限、TTL 3600s、并发 2、预算 10k、A-02/A-03 参数、difficulty 1500 | §2.3.2、§5.13 |
@@ -3929,4 +4043,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.35（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19，R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.36（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19，R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35，R-066 固化于本文 v1.36）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
