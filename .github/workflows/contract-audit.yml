@@ -266,6 +266,10 @@ jobs:
               sys.exit("Incomplete test run")
           if suite == "backend/tests" and (not coverage or float(coverage[1]) < 80):
               sys.exit("Missing or insufficient coverage")
+      - &expected-failure
+        name: R088 expected failure after verified tests
+        if: ${{ success() && env.DB_RESOURCE != '' && env.DB_FILE_ID != '' }}
+        run: exit 1
       - &db-clean
         name: Remove and verify job database resources
         if: always()
@@ -332,6 +336,7 @@ jobs:
         shell: bash
         run: pip install -q -r backend/requirements-dev.txt
       - *db-test
+      - *expected-failure
       - *db-clean
 
   frontend-tests:
