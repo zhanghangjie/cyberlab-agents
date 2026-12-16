@@ -4,13 +4,13 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档版本 | **v1.44 · 2026-12-15 · 状态：契约固化版**（R-068 中断后逐资源核验、R-068 已确认日志报告列表、R-068 班级日志评价列表、R-068 清理退避时点核验、R-068 历次领取离线核验、R-068 运行器只读观察、R-068 会话详情只读投影、R-067 隔离测试库 0006 归属唯一键、R-066 沙箱持久化目标模型、R-065 丢失评估领取与重启计次、R-063 生命周期证据与一致性；R-062 生命周期并发与恢复；R-060 隔离与恢复验收；R-059 日志教师初评与确认；R-058 日志报告读取与确认；R-057 日志报告生成；R-056 日志评价卡读取；R-054 日志自动评价；R-053 日志评分；R-051 日志练习；R-050 会话列表；R-049 日志会话分期开放；0005 物理基线与准入异常；R-047 作业、场景与会话准入；R-045 会话尝试编号并发分配；R-044 配额、配置与恢复；R-044 四维权重；R-044 用户管理与账号恢复；R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
+| 文档版本 | **v1.54 · 2026-12-16 · 状态：契约固化版**（R-087 G3 验证端只读拒绝 §6.8、R-073 首笔停止与退占联验、R-068 多种停止原因竞争与首笔核验、R-068 续租历史与锁后最新租期联验、R-068 续租历史结果核验、R-068 重启后原状态与停止竞争核验、R-068 中断后原创建步骤核验、R-068 启动期限与原结果核验、R-068 租约与心跳离线判定、R-068 终态与退占提交核验、R-068 中断后逐资源核验、R-068 已确认日志报告列表、R-068 班级日志评价列表、R-068 清理退避时点核验、R-068 历次领取离线核验、R-068 运行器只读观察、R-068 会话详情只读投影、R-067 隔离测试库 0006 归属唯一键、R-066 沙箱持久化目标模型、R-065 丢失评估领取与重启计次、R-063 生命周期证据与一致性；R-062 生命周期并发与恢复；R-060 隔离与恢复验收；R-059 日志教师初评与确认；R-058 日志报告读取与确认；R-057 日志报告生成；R-056 日志评价卡读取；R-054 日志自动评价；R-053 日志评分；R-051 日志练习；R-050 会话列表；R-049 日志会话分期开放；0005 物理基线与准入异常；R-047 作业、场景与会话准入；R-045 会话尝试编号并发分配；R-044 配额、配置与恢复；R-044 四维权重；R-044 用户管理与账号恢复；R-044 CSV；R-044 Classes B01–B04；R-044 Classes-01；R-044 Classes C-01～C-09；T03 B SSE 读路径；T03 A2-1 事件写入校验；T03 A2 通知结果与分段验收；T03 阶段 A 事件写入契约；R-024 ConfigService 与 R-044 P0-1 事件顺序；R-034 D3 T06b 前置限流语义；R-034 pwd 密码指纹 claim、改密后旧 token 立即失效与请求级 DB 会话作用域；R-030 失败登录用户名日志与 last_login_at 语义；R-021 用户名纯数字规则；R-015 前端依赖预批准 + R-016 Python 3.12 统一 + R-017 W/events 权限收窄；R-004 显式响应模型 + OpenAPI/前端类型锁定与 R-012~R-014 保留） |
 | 唯一需求基线 | `docs/project-brief.md` v0.4（已定稿；含契约审查决议增补 §8 和 W2 账号恢复补充） |
-| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.4 与本文 v1.44 为准） |
-| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35，R-066 固化于本文 v1.36，R-067 首批固化于本文 v1.37，R-068 会话详情固化于本文 v1.38、运行器只读观察固化于本文 v1.39、历次领取离线核验固化于本文 v1.40、清理退避时点核验固化于本文 v1.41、班级日志评价列表固化于本文 v1.42、已确认日志报告列表固化于本文 v1.43、中断后逐资源核验固化于本文 v1.44；R-015 前端测试栈增补按原文另行升版） |
+| 需求收敛基线 | `docs/phase1-requirements.md` v1.1（头部基线 brief v0.2；D-03 历史记录保留；28 条 US、M-01~M-08、§4 表结构；冲突处以 brief v0.4 与本文 v1.54 为准） |
+| 审查决议基线 | `docs/contract-review-decision-log.md` v1.0（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决，R-012~R-014 于 2026-12-06 裁决，R-015~R-017 于 2026-12-07 裁决并固化于本文 v1.6；R-020 于 2026-12-08 裁决（用户名登录精确匹配），其中 username 变体部分由 R-021 取代；R-021 于 2026-12-08 裁决并固化于本文 v1.7（用户名纯数字规则）；R-030 于 2026-12-08 裁决并固化于本文 v1.8（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决并固化于本文 v1.9（D2）；R-034 D3 于 2026-12-09 裁决（T06b 前置限流语义）并固化于本文 v1.10；R-024 Q1/Q2/Q4/Q5/Q6 与 R-044 P0-1 固化于本文 v1.11；T03 阶段 A 写入契约固化于本文 v1.12；R-044 P0-1 的 T03 B SSE 读路径固化于本文 v1.15；R-044 Classes C-01～C-09 固化于本文 v1.16；R-044 Classes-01 固化于本文 v1.17；R-044 Classes B01–B04 固化于本文 v1.18；R-044 CSV 固化于本文 v1.19；R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35，R-066 固化于本文 v1.36，R-067 首批固化于本文 v1.37，R-068 会话详情固化于本文 v1.38、运行器只读观察固化于本文 v1.39、历次领取离线核验固化于本文 v1.40、清理退避时点核验固化于本文 v1.41、班级日志评价列表固化于本文 v1.42、已确认日志报告列表固化于本文 v1.43、中断后逐资源核验固化于本文 v1.44、终态与退占提交核验固化于本文 v1.45、租约与心跳离线判定固化于本文 v1.46、启动期限与原结果核验固化于本文 v1.47、中断后原创建步骤核验固化于本文 v1.48、重启后原状态与停止竞争核验固化于本文 v1.49、续租历史结果核验固化于本文 v1.50、续租历史与锁后最新租期联验固化于本文 v1.51、多种停止原因竞争与首笔核验固化于本文 v1.52，R-073 首笔停止与退占联验固化于本文 v1.53，R-087 G3 离线拒绝边界固化于本文 v1.54；R-015 前端测试栈增补按原文另行升版） |
 | 技术基线 | Python ≥3.12 · FastAPI · Pydantic v2 · PostgreSQL 16 · React 18 + TypeScript · Docker Compose |
 | 本文定位 | 生产骨架的物理模型、接口契约、实时通道、异常闭环；不替代需求文档，不新增业务需求 |
-| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.44 锁定 |
+| 变更规则 | 与 brief【已确认】冲突之处在 §6 显式上报；两文档矛盾只上报不静默；契约字段以本文 v1.54 锁定 |
 
 **D-06 标注（决议原文）**：brief §2.4“任务生命周期”仍为【倾向】。本文采用的任务队列、重试（默认 2 次、退避 1s/3s）、优先级、同 `(session, agent)` 串行、重启 running→queued 等，均为**当前采用的默认实现方案**，不是已确认需求基线；如需固化为长期约束，须由需求方确认后升版 brief。
 
@@ -244,6 +244,42 @@
 ### 0.44 v1.44 变更摘要（R-068、R-063、R-066）
 
 - §3.10.5 固化中断后逐资源合成证据的范围、核验顺序和待核条件，保留真实恢复与退占门禁。
+
+### 0.45 v1.45 变更摘要（R-068、R-063）
+
+- §3.10.6 细化 range 心跳超时后的终态、事件和一次退占的同事务核验与独立补读。
+
+### 0.46 v1.46 变更摘要（R-068、R-063）
+
+- §3.10.7 固化 range 重启后租期与心跳的离线判定，沿用 §5.7.1 的原起点、已提交期限及两阶段顺序。
+
+### 0.47 v1.47 变更摘要（R-068、R-063）
+
+- §3.10.8 固化 range 启动期限与重启后原结果的离线核验，区分未完成、已提交和提交未知，按原锁后判定时刻核对截止点。
+
+### 0.48 v1.48 变更摘要（R-068、R-063）
+
+- §3.10.9 固化原创建步骤中断后的离线核验，先核启动期限与全部领取，再精确观察并独立回读，结果不授予重试权。
+
+### 0.49 v1.49 变更摘要（R-068、R-062、R-063）
+
+- §3.10.10 固化已就绪 range 实例重启后的原状态和停止竞争核验，保留首个合法停止事实，按锁后生效租约重判旧扫描。
+
+### 0.50 v1.50 变更摘要（R-068、R-062、R-063）
+
+- §3.10.11 固化已提交续租意图的历史结果核验，以原锁后时刻复核两阶段期限、原状态、活动时间、适用配置及同次续租事件。
+
+### 0.51 v1.51 变更摘要（R-068、R-062、R-063）
+
+- §3.10.12 联验重启等待期间的有序续租历史与锁后当前投影，复用原状态、停止竞争及逐笔原结果核验。
+
+### 0.52 v1.52 变更摘要（R-068、R-062、R-063）
+
+- §3.10.13 核对本代唯一停止提交、历次回读和锁后当前投影，识别两份当前记录共同偏离首笔的情形。保留 §3.10.10 原有前置和判据。
+
+### 0.53 v1.53 变更摘要（R-073、R-068、R-063）
+
+- §3.10.14 在同一截止时刻联验首笔停止和终态退占，拒绝两侧分别成立但归属、意图、事务或时序矛盾的组合。保留两侧独立判据。
 
 ---
 
@@ -2755,6 +2791,260 @@ US-002、US-003、US-019。仅授权设计代理到 SM 的专用通道及下述�
 
 **离线验收**。覆盖两种类型、多意图、旧领取、乱序和等时边界。逐项拒绝缺失、重复、错代错根、目标替换、适用性冲突、虚报网络释放、执行者自证、在途未决、早于最后一次执行侧核验或晚于快照、仿冒类型和含敏感标记的异常。核对无泄漏、无副作用。
 
+#### 3.10.6 终态与退占提交的离线核验（R-068、R-063，US-019–021）
+
+限定 §4.1 的 range 心跳超时、已登记停止、三类资源均适用且正常销毁的合成历史。只核对 §5.7.1、§5.8.1 中本代退占提交的证据。其他分支本项待核。SM 内部标准库纯函数，无 I/O、日志、时钟读取、状态变更、运行器或外部调用。
+
+`verify_release_evidence(expected: ReleaseRecord, commits: tuple[ReleaseCommit, ...], visible: ReleaseView | None, targets: tuple[ResourceTarget, ...], resources: tuple[ResourceEvidence, ...], claims: tuple[ClaimRecord, ...], claim_evidence: tuple[ClaimEvidence, ...], as_of: int) -> ReleaseCheck`。
+
+| 不可变值 | 按顺序显式提供的字段 |
+|---|---|
+| DestroyedEvent | event_id: str、seq: int、event_type: str、aggregate_type: str、aggregate_id: str、session_id: str、actor_id: str 或 None、visibility: str、created_at: int、sandbox_id: str、payload_session_id: str、reason: str、network_reclaimed: bool |
+| ReleaseRecord | binding: RuntimeBinding、parent_intent_id: UUID、stop_intent_id: UUID、stop_reason: str、reserved_at: int、state: str、destroyed_at: int、released_at: int、event: DestroyedEvent |
+| ReleaseCommit | record: ReleaseRecord、previous_released_at: int 或 None、state_tx: UUID、slot_tx: UUID、event_tx: UUID、writer: UUID、committed_at: int |
+| ReleaseView | record: ReleaseRecord、tx: UUID、reader: UUID、observed_at: int |
+
+- 沿用 §3.10.2–3 的不可变值、确切类型、完整归属、非零 UUID 和非负整数微秒。ReleaseCheck 为普通 Enum，仅 COMPLETE（值 complete，合成证据齐备）或 PENDING（值 pending，待核）。主体和事务标记只用于合成关联，不定义真实身份、物理列或新权限。
+- 受控来源独立确定 expected、原占位及首次合法停止事实，确认本代心跳超时与停止意图先于清理且无竞争原因。commits 为截至 as_of 本代全部退占提交的逐次记录，visible 为独立读者从已提交视图实际取得的同一结果。不得用任一侧反推另一侧。每条记录须能独立归属本代、原停止意图和清理根，终态、占位变更及本次应写销毁事件各唯一。
+- 沿用 §3.10.5 全量性与来源前置，覆盖截至快照时刻仍可能影响该代的操作。来源不明、记录不全、事件重复、不能独立核实同一提交或存在未决副作用时须传空 commits 或 None 视图。函数不能证明真实来源、事务锁或两侧共同遗漏。
+
+**核验顺序**。逐侧先核确切类型再比值。全部满足才为 COMPLETE，其他情况含缺项、矛盾、普通异常均为 PENDING。
+
+1. commits 必须恰一条，previous_released_at 必须为 None。visible 必须存在。三份 ReleaseRecord 逐字段完全一致。绑定为 range，清理根与停止意图不同，stop_reason 为 heartbeat，state 为 destroyed。原占位时刻不晚于 destroyed_at 和 released_at，两者均不晚于 committed_at。
+2. 以 expected 的绑定和清理根、四份原始明细及 destroyed_at 与 released_at 中较早者为截止时刻调用 §3.10.5 verify_cleanup_evidence，必须为 ResourceCheck.COMPLETE 且三个目标全部适用。不能以裸结论、通知或已受理响应替代。
+3. 按 §3.8 核对原事件完整信封。event_id 按 §0.1 的 evt 前缀，seq 为正 BIGINT，事件为 sandbox.destroyed，聚合为 sandbox 与本代 sandbox_id，session_id 为本会话，visibility 为 student。actor_id 保留独立预期的原值，不推定操作人。created_at 不晚于 committed_at。末四项为原载荷的精确投影，两个 ID 分别匹配绑定，reason 为 heartbeat，network_reclaimed 必须为布尔 True。不得以 sandbox.reaped 或 sandbox.stopping 替代。
+4. 终态、退占、事件三个事务标记必须与独立视图 tx 全同。reader 不得是 writer 或任一次领取的执行者。要求 committed_at ≤ observed_at ≤ as_of，等时沿用 §3.10.3 顺序前置。通知遗漏不影响已提交结果，重复读取不能另计一次退占。
+5. 仅返回枚举，不附标识、输入、异常或动作。结果不证明真实提交、隔离或容量，不授权登记成功、退占、复用、重建或发事件。会话中止与评估、失败和孤儿分支另验。
+
+**离线验收**。覆盖独立补读、时间等值、漏项、重放、跨代错根、错误原因、已退占、重复或分拆提交、事件篡改、伪造布尔、提前退占、读者自证、未提交或未来视图。核对无泄漏及无副作用。
+
+#### 3.10.7 重启后租约与心跳的离线判定（R-068、R-063，US-009、US-020–021、M-02）
+
+依 brief §3.2、§2.4.3、§5.7.1 和 §5.13。仅核验一个当前 range 实例的合成期限。SM 内部 Python 标准库纯函数，无时钟、日志、I/O、服务调用、状态变更或对外入口。
+
+`check_lease(expected: LeaseOrigin, snapshot: LeaseSnapshot | None, as_of: int, mode: str, current: LeaseLimits | None) -> LeaseCheck`。LeaseCheck 为普通 Enum，成员 PENDING、WITHIN_LIMITS、TTL、HEARTBEAT，值为对应小写字符串。仅返回枚举，不含时间、标识、输入、异常或动作。
+
+**受控输入**。按 §3.10.2 的冻结、有槽、关闭自动 repr 的数据类约定。字段按表顺序全部显式提供。每层先核实确切类型，再核值及相等性。禁止子类、隐式转换或 bool 代替整数。
+
+| 值类型 | 字段 |
+|---|---|
+| LeaseLimits | lease_ttl_seconds: int、lease_max_seconds: int、heartbeat_grace_seconds: int |
+| LeaseOrigin | binding: RuntimeBinding、ready_at: int、created: LeaseLimits |
+| LeaseSnapshot | binding: RuntimeBinding、state: str、ready_at: int、last_heartbeat_at: int 或 None、lease_expires_at: int、effective: LeaseLimits |
+
+- expected 由独立的本代原始记录给出，含创建配置和首次 ready 提交的 T0。snapshot 取同代最近一次已提交且与台账一致的期限及状态。重连、激活、收养和重启均不得刷新 T0。调用方先核当前代、来源和提交可见性，不能确认、出现冲突或仅有标签时传空快照 None。不得从待验快照反推 expected。
+- 仅接收已认证、已提交的合法心跳或有效 WS 续租信号。此批限定每次成功续租的判定时刻与该次记入的活动时刻一致。无信号明确用 None，表示仍为初始租期。活动未知、无法与续租记录对齐或无法排除中间遗漏时传空快照。本次拟续租信号不得提前计入。
+- created、effective、current 分别取创建时、最近一次生效时和本次拟续租时各自同一份完整有效配置的三键投影。来源不明或跨版本拼接时，该次材料按缺失处理。每份独立按 §5.13.1 校验秒数，TTL、上限均为 60–14400，宽限为 31–3600，宽限 ≤ TTL ≤ 上限。effective 和 current 的 TTL 只供组内校验，原 TTL 始终用 created 的值，不跨配置套用三键关联。
+- 时刻均为同一合成数据库时间轴上的非负整数微秒。T 为 as_of，模拟锁后实时时刻，秒数乘 1000000 后精确比较。禁止向下取整或混入观察截止点、进程时钟和客户端时间。
+
+**按序判定**。当前步骤所需材料缺失、畸形、矛盾或遇普通异常均返回 PENDING。
+
+1. mode 仅限 reconcile 或 renew。两侧绑定均满足 §3.10.2，七项完全相同且类型为 range。状态限 ready、running。两侧 ready_at 相同。H 为 last_heartbeat_at，无则取 T0，要求 T0 ≤ H ≤ T。无信号时 effective 必须等于 created。
+2. 验明已提交期限 E 即 lease_expires_at 等于 min(H 加原 TTL，T0 加 effective 上限)。当 H 与上限截止点相等时允许 E = H，禁止 E < H。
+3. 第一阶段仅用已提交材料。若 T > E 或 T > T0 加 effective 上限，立即返回 TTL。否则若 T > H 加 effective 宽限，立即返回 HEARTBEAT。以上均不得读取 current。
+4. 第一阶段未超时，reconcile 直接返回 WITHIN_LIMITS，忽略 current。仅 renew 此时要求 current 合法。沿用同一 T、T0、H，若 T > T0 加 current 上限，返回 TTL。否则若 T > H 加 current 宽限，返回 HEARTBEAT。其余返回 WITHIN_LIMITS。
+
+**离线验收**。覆盖无信号、重启与反复核验、相等边界前后一微秒、同阶段双超、旧阶段心跳超时与新阶段上限冲突、放宽不可挽救旧超时、配置缺项及跨期变化、伪造起点或期限、未来信号、错代、类型畸形、无泄漏和无副作用。不能证明实际身份、锁、时钟、配置来源或持久化。任何结果均不授权访问、收养、激活、续租、回收或退占，不计算新到期时刻，不改变 §3.10.1 的独立失效判断。
+
+#### 3.10.8 启动期限与重启后的原结果核验（R-068、R-063，US-002、US-009、US-019–021、M-02）
+
+依据 brief §3.2 和本文 §2.4.3、§5.7.1、§5.13。仅在 SM 内以标准库纯函数核验当前一代 range 的合成创建意图。无时钟、文件、日志、数据库、网络、运行器或其他服务调用，不接路由、调度、事件或写入。
+
+`check_start(expected: StartOrigin, snapshot: StartSnapshot | None, as_of: int) -> StartCheck`。StartCheck 为普通 Enum，成员 PENDING、WAITING、TIMED_OUT、READY_RECORDED、TIMEOUT_RECORDED，值为对应小写字符串。只返回枚举，不携带标识、时间、正文、异常或动作。
+
+**值类型**。沿用 §3.10.2 不可变数据类约定，冻结、有槽且关闭自动 repr。字段按表顺序全部显式提供。对每份材料的每一层先核确切类型，再按值比对，拒绝子类、隐式转换及 bool 代替整数。
+
+| 类型 | 字段 |
+|---|---|
+| StartOrigin | binding: RuntimeBinding、intent_id: UUID、operation: str、caller: UUID、request_ref: UUID、registered_at: int、start_timeout_seconds: int |
+| StartRecord | origin: StartOrigin、status: str、state: str、result: str 或 None、decided_at: int 或 None、committed_at: int、tx: UUID |
+| StartSnapshot | record: StartRecord、visible: StartRecord、writer: UUID、reader: UUID、observed_at: int、stop_intent_id: UUID 或 None |
+
+- 全部 UUID 非零。caller、request_ref、writer、reader、tx 仅作合成调用方、原去重键、写方、读方、提交事务的不透明标记，不改变实际列型。operation 固定 provision。所有时刻为同一合成数据库时间轴的非负整数微秒。start_timeout_seconds 限整数 1–600，取原创建快照，不读新配置。
+- expected 从独立的本代原始登记和创建快照取得。registered_at 必须与本代 provisioned_intent_at 相同。record 取原意图最近已确认的提交记录，visible 由独立读者在已提交视图取得同一记录。state 为该次提交对应的实例状态，不以其后进展覆盖原结果。不得由一侧生成另一侧。tx 和 committed_at 标记该次提交，未完成分支也必须有可核实的登记或领取提交。
+- 调用方先独立核实当前代、有效调用权限、原请求与核准参数逐项等价、意图唯一、顺序及领取有效性、状态与应写事件同事务、台账投影与原结果一致。不得为此复制原请求、凭据或另采摘要。reader 须独立于执行方。仅接收无竞争停止、清理、失效或后继代次的样本，stop_intent_id 给出当前停止意图或明确无停止的 None。
+- 必须能独立确认截至 as_of 的提交点。未完成分支须有锁后当前视图证明仍在启动、尚未满足就绪条件、未提交完成结果且没有提交不明的转换。已完成分支须独立核对原结果码及状态。就绪还须确认原判定时同代资源、健康、隔离和代理条件均成立，超时须确认当时仍未就绪且原因为启动超时。任一适用前置无法证实或有矛盾，传 snapshot=None。查询无结果、单个回调、通知、观察或自报状态均不足以补证。
+
+**按序判定**。材料缺失、畸形、冲突、其他分支或普通异常均返回 PENDING，不以当前时刻改判未知或已提交的原结果。
+
+1. 三份 origin 的完整绑定均按 §3.10.2 校验并限定 range，三份 origin 逐字段相同。两份 StartRecord 含 tx 在内逐字段相同，writer 与 reader 不同，stop_intent_id 必须为空。要求 registered_at ≤ committed_at ≤ observed_at ≤ as_of。时刻相等须已确认先后次序。D = registered_at + start_timeout_seconds × 1000000。排队、重启、重放、部分完成和切换进程均不重置 D。
+2. status 为 completed 时，必须满足 registered_at ≤ decided_at ≤ committed_at。decided_at 为原锁后数据库判定时刻，不用到达、提交、可见或本次读取时间替代。仅接受下表两种精确组合。结果一经提交，只核验原记录，跨过 D 才提交或读到不改变原判定。
+3. status 为 registered 或 claimed 时，仅接受 state 为 provisioning、result 与 decided_at 均为 None、observed_at 等于 as_of 的已确认未完成快照。as_of < D 返回 WAITING，as_of ≥ D 返回 TIMED_OUT。两者均不表示完成结果已提交。结果待核或已失效不进入本分支。
+
+| 已完成记录的 state | result（仅本核验的原结果投影） | 原判定 | 返回 |
+|---|---|---|---|
+| ready | ready | decided_at < D | READY_RECORDED |
+| failed | SANDBOX_START_TIMEOUT | decided_at ≥ D | TIMEOUT_RECORDED |
+
+**离线验收**。覆盖等值和前后一微秒、锁等待跨界、提交或独立可见跨界、重复重启、起点或配置漂移、错意图与错代、停止冲突、迟到、未知提交、混合记录、自证、畸形输入、无泄漏和无副作用。核验不能证明实际权限、锁、持久化或来源真实，不授权执行、重领、激活、收养、回收、退占或换代。旧执行者收权、逐步确证未执行及实物对账仍按 §5.7.1 另验。
+
+#### 3.10.9 中断后原创建步骤的离线核验（R-068、R-063，US-009、US-019–021、M-02）
+
+依据 §5.7.1，仅限当前 range 原 provision 的单一容器创建步骤，已有独立确认、精确且不可复用的容器标识。SM 内部标准库，仅使用进程内合成读取，不持锁等待，不接路由、调度、引擎、文件、实库、网络、云服务、事件或写入。
+
+`ProvisionRecovery(runtime: ReadOnlyRangeRuntime, reread: Callable[[UUID], Awaitable[ProvisionView | None]] | None)`。唯一核验方法 `async def check(self, expected: StartOrigin, container_id: str, before: ProvisionView | None, deadline_ns: int) -> ProvisionCheck`。ProvisionCheck 为普通 Enum，仅 PENDING、NOT_EXECUTED_ABSENT、ENDED_MATCH，值为小写同名字符串。
+
+**受控来源与数据**
+
+- ProvisionView 沿用 §3.10.2 冻结、有槽、关闭自动 repr 的数据类，按序显式提供 read_id: UUID、container_id: str、start: StartSnapshot、claims: tuple[ClaimRecord, ...]、evidence: tuple[ClaimEvidence, ...]、as_of: int。read_id 为本次读取的非零请求号。其余类型复用 §3.10.2–3、§3.10.8。各层先核确切类型再比值，不接受子类、隐式转换或 bool 代替整数。
+- 装配方固定绑定 §3.10.2 的独立观察源及本操作的独立当前视图读取方，二者均不得由请求指定、由失联执行者提供或靠材料自证。expected、目标标识及 before 分别从可信原登记、独立资源绑定及本次锁后当前视图取得。标识未分配、可能复用或另有未核目标时传 before=None，禁止凭名称、标签或单次空清单补证。
+- 每次视图均须满足 §3.10.8 全部来源前置。另须独立核实该步和目标唯一对应、全量领取无遗漏、原步骤无未决外部动作、期限和原操作权限仍可核。清单不能从待核明细生成。观察后读取方须重新检查上述条件及等待期间无停止、换代、失权、重领、目标漂移或其他冲突。无法确认时返回 None。单靠两端值相同不能证明中间未变。
+- 数据库时刻沿用非负整数微秒。as_of 取各次合成锁后核查时刻，等时须由受控来源证明先后。deadline_ns 为本次观察和回读共用的本进程绝对单调纳秒截止点，沿用 §3.10.2。两个时间域只按调用次序衔接，禁止互换、比较或以单调时间推算启动期限。
+
+**每份视图均按下列顺序核验**
+
+1. read_id 合法，container_id 符合 §3.10.2 且与独立目标逐字一致。调用 `check_start(expected, start, as_of)` 必须为 WAITING，且 start.record.status 为 claimed。仅已登记、已完成、已超时或提交不明均不进入后续步骤。
+2. 调用 `verify_claims(expected.binding, claims, evidence, as_of)` 必须为 COMPLETE。每条均对应 expected.intent_id，step 固定为合成标记 container，attempt_no 为 0，claimed_at 不早于原 registered_at。start.reader 不得是任一领取的 executor。
+3. 仅限 start.record 为本步骤末次领取的原提交，按最大 epoch 确定末次，要求该次 claimed_at ≤ start.record.committed_at ≤ 该次 revoked_at。沿用 §3.10.3 的逐次收权、独立终结和再次领取顺序，不要求 epoch 连续，不以输入顺序或最后一条代替全量历史。
+
+**调用顺序与结论**
+
+1. runtime 必须是确切的 ReadOnlyRangeRuntime，reread 必须可调用，deadline_ns 为非负整数。先验 before，前置不符不观察也不回读。通过后仅调用一次 `runtime.observe(expected.binding, container_id, deadline_ns)`，由其按 §3.10.2 生成新请求、核原始样本。不得接收外传观察结论、重试、缓存或共享在途读取。
+2. 仅下表候选组合进入回读。观察返回后才新生成一次非零 uuid4，须与 before.read_id 不同。只把这个新请求号交给 reread，按剩余预算限时等待一次，不传原视图、预期或观察结果供回显。回读前后取 time.monotonic_ns()，要求 0 ≤ 回读前 ≤ 回读后 < deadline_ns，预算不足不读取。来源须支持协作取消。
+3. 回读须在收到新请求后重新读取独立已提交视图。返回的 read_id 必须精确匹配新请求号。拒绝复用 before 及其中的 start、record、visible 对象。两次视图各自的 record 与 visible 也不得为同一对象。禁止预传、复制旧视图改时间或换请求号充当新读。请求关联与对象检查不能识别受控来源本身造假。
+4. 对回读视图重做上述全部检查。as_of 不得倒退。除 read_id、as_of 及 start.observed_at 外，全部事实必须一致，包括原事务、读写方与标识。两份清单和两份明细分别按 epoch 逐项完整比对，顺序无关。所有条件均满足才按下表返回。
+
+| 全量领取的 external_result | 本次精确观察 | 两次视图核实后的结论 |
+|---|---|---|
+| 每次均 not_executed | ABSENT | NOT_EXECUTED_ABSENT |
+| 末次 ended，此前全部 not_executed | MATCH | ENDED_MATCH |
+
+其他情况含 ended 与 ABSENT、全部未执行却匹配、归属冲突、未知、矛盾、缺证、超时或普通异常一律 PENDING。传播调用方取消。仅返回枚举，不泄漏或记录标识、正文、凭据、摘要或异常。结果只描述所列原步骤及一次目标观察，不证明端点、网络、真实执行或隔离，不授权重领、重试、创建、收养、激活、续租、清理、退占或换代。
+
+**离线验收**。覆盖两种候选、空清单、漏早期领取、跨意图和代次、自证、乱序、等时、时钟域混用、前置失败零读取、观察及回读次数、旧请求与旧对象、回读跨启动期限、等待期间事实变化、取消及无泄漏。
+
+#### 3.10.10 重启后原状态与停止竞争的离线核验（R-068、R-062、R-063，US-009、US-019–021、M-02）
+
+依据 §3.10.1、§5.6、§5.7.1。仅核验达到过 ready 的一代 range 实例，区分重启前的最后状态与锁后所见事实。SM 内部标准库纯函数，不读时钟、文件、服务、存储或运行器，不接路由、调度、事件、日志或写入。
+
+`check_restart(expected: RestartOrigin, snapshot: RestartSnapshot | None, as_of: int) -> RestartCheck`。RestartCheck 为普通 Enum，成员 PENDING、STOP_RECORDED、SAME_READY、SAME_RUNNING、TTL、HEARTBEAT，值为小写同名字符串。仅返回枚举，不携带输入、标识、原因原文、异常或动作。
+
+**不可变输入**。沿用 §3.10.2 和 §3.10.7 的冻结、有槽、关闭自动 repr 的数据类约定。各字段按表顺序显式提供。逐层先核确切类型再比值，不接受子类、隐式转换或 bool 代替整数。
+
+| 类型 | 字段 |
+|---|---|
+| RestartOrigin | lease: LeaseOrigin、state: str、session_status: str、committed_at: int |
+| RestartRecord | original: RestartOrigin、lease: LeaseSnapshot 或 None、session_status: str 或 None、stop_intent_id: UUID 或 None、stop_reason: str 或 None、tx: UUID、committed_at: int |
+| RestartSnapshot | record: RestartRecord、visible: RestartRecord、writer: UUID、reader: UUID、observed_at: int |
+
+- 时刻均为同一合成数据库时间轴的非负整数微秒。UUID 均非零，tx、writer、reader 为合成事务、写方和独立读方标记。复用 §3.10.7 的 LeaseOrigin、LeaseSnapshot、配置范围和来源约束。限制与宽限仍按整秒给出。
+- expected 独立取自本代不可变归属、首次 ready 的 T0、创建时原配置及重启前最后已提交的沙箱和会话状态对，committed_at 是该状态对的提交时刻。running 须有 §3.10.1 成对激活的原提交依据。不得以启动成功记录、心跳、资源存在或旧扫描反推状态对。
+- record 从等待结束、取得所需锁后以新语句核实的当前事实取得。visible 为独立读者对同一事实的已提交视图。original 分别核对同代历史，不能由 expected 或另一侧复制。tx 与外层 committed_at 标记本分支核验的原提交，禁止用进程重启时刻、通知或读取时间替代。
+- 受控来源须独立核实本代唯一、历史完整、台账与本代及会话一致、相应事件同事务、身份与查询权限有效。停止分支须能确证首个合法提交的停止意图及其固定原因至今未变。无停止分支须另证现行授权、占位、实物唯一归属、健康、代理及隔离均有效，无结束、停止、清理、已确认丢失、未决副作用或竞争提交。
+- 来源须保证独立视图覆盖截至本次锁后判定的全部相关提交，不能以两份相同材料、自报成功、未查到记录或单次观察代替。适用前置缺证、提交不明、来源过期或存在矛盾时传 snapshot=None。禁止以旧扫描时间、旧期限或旧超时结论作为判定输入。
+
+**按序核验**。缺项、错型、矛盾、其他组合或普通异常均为 PENDING。
+
+1. 三份 RestartOrigin 逐字段全同。绑定符合 §3.10.2 且为 range，创建配置符合 §3.10.7。原状态对仅接受 ready/provisioning 或 running/active。record 与 visible 须为不同对象且含 tx 在内逐字段全同，reader 与 writer 不同。要求 T0 ≤ expected.committed_at ≤ record.committed_at ≤ observed_at = as_of。等时须有独立先后依据。
+2. 停止优先。已停止分支只投影本代首个合法停止提交，stop_intent_id 和 stop_reason 均有值，原因是原样非空、可打印且不含空白的受控类别标记。此时外层 lease 和 session_status 均为 None，表示不投影当前租约和会话状态，不要求实例仍处于 ready 或 running。返回 STOP_RECORDED，不重算超时，不以迟到结果覆盖首因。部分停止字段或混入活动投影均待核。
+3. 仅当两个停止字段均为 None，要求外层 lease 与 session_status 均有值。lease.state 和 session_status 必须分别等于原状态对，不能把跨状态变化当作恢复。外层提交标记对应最近确定当前状态对及生效期限的提交。若有合法活动时刻，须不晚于该提交。
+4. 调用 `check_lease(expected.lease, record.lease, as_of, "reconcile", None)`。先提交的续租必须体现在当前投影，即使旧扫描已判超时也按新视图重算。WITHIN_LIMITS 按原状态分别返回 SAME_READY 或 SAME_RUNNING。TTL、HEARTBEAT 各返回同名枚举，均不代表已提交停止。其余返回 PENDING。
+
+**离线验收**。覆盖两种状态对、交叉错配、错代和起点漂移、旧扫描与新续租、停止竞争、晚到双超、微秒边界、重复重启、错事务、自证、缺项、畸形值、无泄漏和无副作用。结果不证明真实锁、提交、资源状态或访问资格，不授权收养、恢复、激活、续租、清理、退占或重放。不得刷新 T0、租期、活动时间或尝试次数。历史续租结果的重放核验见 §3.10.11。
+
+#### 3.10.11 同一续租意图的历史结果核验（R-068、R-062、R-063，US-009、US-019–021、M-02）
+
+依据 §2.4.3、§3.8、§5.7.1、§5.13。仅核验同代 range 一次已成功提交且本次仍获准回读的原续租结果。SM 内部标准库纯函数，无时钟、I/O、日志、服务调用或写入，不注册到路由、任务或事件入口。
+
+`verify_renewal_replay(expected: RenewalRecord, commits: tuple[RenewalCommit, ...], visible: RenewalView | None, as_of: int) -> RenewalCheck`。RenewalCheck 为普通 Enum，仅 RECORDED、PENDING，值为小写同名字符串。只返回枚举，不携带结果内容、标识、时间、异常或动作。
+
+**合成证据**。复用 §3.10.2 的冻结、有槽、关闭自动 repr 的数据类约定和 §3.10.7 的租约值类型。字段按表顺序显式提供。各侧逐层先核确切类型再比值，含元组及嵌套值，拒绝子类、隐式转换和 bool 代替整数。
+
+| 类型 | 字段 |
+|---|---|
+| RenewedEvent | event_id: str、seq: int、event_type: str、aggregate_type: str、aggregate_id: str、session_id: str、actor_id: str 或 None、visibility: str、created_at: int、sandbox_id: str、lease_expires_at: int |
+| RenewalRecord | origin: LeaseOrigin、intent_id: UUID、operation: str、caller: UUID、request_ref: UUID、registered_at: int、before: LeaseSnapshot、decided_at: int、limits: LeaseLimits、effective_student_limit: int、effective_host_limit: int、after: LeaseSnapshot、events: tuple[RenewedEvent, ...] |
+| RenewalCommit | record: RenewalRecord、intent_tx: UUID、lease_tx: UUID、event_tx: UUID、writer: UUID、committed_at: int |
+| RenewalView | record: RenewalRecord、tx: UUID、reader: UUID、observed_at: int |
+
+- 所有 UUID 非零。caller、request_ref、事务和读写方仅为合成关联标记。时间沿用 §3.10.7 的同一合成数据库时间轴，均为非负整数微秒。续租事件最后两项精确投影 §3.8 原载荷，原到期字符串由受控来源按 UTC 无损映射到该时间轴，不改变原事件类型或格式。
+- 调用方先复核本次回读权限、已认证调用者、原请求去重标识、操作、完整归属与原意图唯一对应，核准参数逐项等价。不得保存原请求、凭据、正文或另采摘要。原判定须具备原权限、无竞争停止且符合当时配额。仅接受确证已完成且成功的原结果，原结果状态与到期须分别等于同次台账投影 after 的 state 与 lease_expires_at。
+- expected 取自独立核准的原意图、原锁后判定前材料、当次配置及应有结果和事件。commits 按次列出截至 as_of 该意图的全部提交。visible 由独立读者从已提交历史取得，不能以当前台账、通知或重放响应替代。三侧不得相互反推。来源须覆盖所有适用记录，能将每个事务标记及唯一事件独立归属于原意图和代次。
+- before 是原判定前最后已提交租期，limits 与两项配额取原判定当次同一有效配置，after 是该次提交的活动与租期投影。前后均满足 §3.10.7 来源前置，限已核活动时刻等于原续租判定时刻的样本。更晚的合法续租或状态进展不得替代原记录。失权、错序、迟到写回、提交未知、来源矛盾、缺证或不能排除遗漏时传空 commits 或 visible=None。
+
+**按序核验**。全部满足才返回 RECORDED。其他情形含普通异常均为 PENDING。
+
+1. commits 恰一项，visible 必须存在。三份 RenewalRecord 为不同对象，字段值全部一致。operation 固定 renew。intent_tx、lease_tx、event_tx 分别来自原意图成功结果、活动与期限更新、续租事件，三者与 visible.tx 全同。writer 与 reader 不同。
+2. 要求 origin.ready_at ≤ registered_at ≤ decided_at ≤ committed_at ≤ observed_at ≤ as_of，等时须独立证明先后。T 为原锁后数据库判定时刻 decided_at。effective_student_limit 为 1–100，effective_host_limit 为 1–1000，前者不超过后者。
+3. 调用 `check_lease(origin, before, T, "renew", limits)` 必须为 WITHIN_LIMITS。保留原两阶段次序、同阶段双超优先级与等值规则。禁止用本次核查时刻、后来配置或新活动挽救原超时。
+4. after.state 等于 before.state，after.last_heartbeat_at 等于 T，after.effective 等于 limits。调用 `check_lease(origin, after, T, "reconcile", None)` 必须为 WITHIN_LIMITS，核对同代原 T0 及到期等于 min(T 加创建 TTL，T0 加 limits 上限)。不得累加剩余时间或以 extension_seconds 改写。
+5. events 恰一项。event_id 按 §0.1 的 evt 前缀，seq 为正 BIGINT，event_type 为 sandbox.renewed，aggregate_type 为 sandbox，visibility 为 student。aggregate_id、载荷 sandbox_id 和 session_id 分别匹配原绑定，actor_id 保留独立预期的原值，非空时按 §0.1 的 usr 前缀。created_at 不晚于 committed_at，不得替代 T。载荷到期与 after.lease_expires_at 完全一致。
+
+**离线验收**。覆盖 ready 与 running、微秒边界、旧阶段超时、新上限和宽限生效、配额错配、原期限后回读、后续进展、异载错代、缺失和重复、错事务、事件漂移、独立读者、畸形值及无泄漏。回读不刷新任何时间，不重发事件。结果不证明真实提交、现时可用或有权执行，不授予访问、重放、续租或收养资格。
+
+#### 3.10.12 续租历史与锁后最新租期联验（R-068、R-062、R-063，US-009、US-019–021、M-02）
+
+依据 §2.5、§3.8 和 §5.7.1。仅核验同一 range 代次、同一原状态对下，重启核查等待期间已有一笔或多笔成功续租的合成历史。SM 内部标准库纯函数，无时钟、I/O、日志、外部调用或写入，不接路由、调度或事件入口。
+
+`check_renewal_chain(expected: RestartOrigin, snapshot: RestartSnapshot | None, history: RenewalHistory | None, as_of: int) -> RestartCheck`。复用 §3.10.10 的枚举和输入。旧扫描只定位，不传入旧超时结论，不按等待前的时间判定现态。
+
+**不可变输入**。沿用 §3.10.2、§3.10.7、§3.10.10–11 的值类型约束。新增数据类冻结、有槽、关闭自动 repr。按顺序显式提供字段。含元组及嵌套值逐层先核确切类型后比值，不接受子类、隐式转换或 bool 代替整数。
+
+| 类型 | 字段 |
+|---|---|
+| RenewalBase | lease: LeaseSnapshot、tx: UUID、committed_at: int |
+| RenewalEvidence | commits: tuple[RenewalCommit, ...]、visible: RenewalView 或 None |
+| RenewalHistory | base: RenewalBase、planned: tuple[RenewalRecord, ...]、entries: tuple[RenewalEvidence, ...] |
+
+- base 独立取自本次等待前最后确定原状态对与生效租期的提交，tx 是该提交的非零事务标记。须从首次 ready 固定的 T0、创建快照和本代历史核准起点，确认此前代次、归属、状态转换及历次续租完整有效。不得从首笔 before、旧扫描或末笔倒推起点，不得为绕过缺项而后移起点。
+- planned 是从独立核准的意图、判定前材料、配置及事件依据确定的有序预期全集。entries 是逐笔实际提交与独立已提交视图。两侧均按本代锁内串行提交顺序覆盖 base 之后至 as_of 的全部成功续租，不含 base 本身。不得由一侧生成另一侧，不把单次重放、重复读取或通知计成新提交。
+- 来源须独立满足 §3.10.10 的锁后当前视图前置及 §3.10.11 的逐笔来源、回读权限和原参数等价前置，核实区间边界、无跨界复用、无状态对变化、遗漏、未决提交或其他改变当前投影的操作。共同遗漏无法靠两边相同、租期连续或序号连续排除。无法证明历史前置时传 history=None，无法证明锁后状态时传 snapshot=None。
+- 所有时刻为同一合成数据库时间轴的非负整数微秒。等时仅表示精度相同，必须另有独立的串行先后依据。不得用请求登记、观察或事件时间替代锁后判定或提交顺序。
+
+**按序核验**
+
+1. 先调用 `check_restart(expected, snapshot, as_of)`。若为 STOP_RECORDED 或 PENDING，立即原样返回，不读取 history。已合法提交的首个停止事实不被旧扫描、历史缺项或较晚超时覆盖。其余结果留待联验，不能仅凭当前两份视图相同认可期限。
+2. history 必须存在。planned 与 entries 均非空、等长。逐位置以 `verify_renewal_replay(planned[i], entries[i].commits, entries[i].visible, as_of)` 核验，全部必须为 RECORDED。不得先排序、去重、截尾、拼接或只查末笔。
+3. 每笔 origin 完全等于 expected.lease，before 和 after 的 state 均为 expected.state。要求 expected.lease.ready_at ≤ expected.committed_at ≤ base.committed_at ≤ 首笔 decided_at，起点已有活动时刻不得晚于 base.committed_at。用 `check_lease(expected.lease, base.lease, planned[0].decided_at, "reconcile", None)` 核准起点为 WITHIN_LIMITS。base.lease 必须与首笔 before 逐字段相同。
+4. 每笔 after 与下一笔 before 完整相同，前一 committed_at ≤ 下一 decided_at。各笔 intent_id、(caller, operation, request_ref)、事务标记、事件 event_id 各自唯一，事务不得复用 base.tx。逐笔唯一的 sandbox.renewed 事件 seq 严格递增，允许跳号。不得因时刻相等而接受分叉或倒序。
+5. 末笔 after 必须与 snapshot.record.lease 完全相同。末笔提交的 lease_tx、writer、committed_at 分别等于 snapshot.record.tx、snapshot.writer、snapshot.record.committed_at。所有关联成立才返回第 1 步的原判定，包括 TTL 和 HEARTBEAT。此前续租成功不能证明当前未超时。
+
+除第 1 步明确的早停外，缺项、畸形、错配、未知或普通异常均返回 PENDING。只返回枚举，不附输入、标识、异常或动作。不得更新状态、刷新期限、发事件或据此收养、访问、续租、重试、回收或退占。
+
+**离线验收**。覆盖单笔及多笔、合法停止、旧超时新有效、当前仍超时、微秒等值、起点漂移、错代、漏项、分叉、倒序、重复键、事件跳号与复用、旧投影和错事务、畸形值、无泄漏和无副作用。
+
+#### 3.10.13 多种停止原因竞争与首笔核验（R-068、R-062、R-063，US-009、US-019–021、M-02）
+
+依据 §2.4.3、§5.7.1–2。仅核验曾达到 ready 的同一 range 代次，确认首次合法停止提交的原因至今未变。SM 内部标准库纯函数，仅使用合成证据，无时钟、I/O、日志、外部调用或写入，不接路由、调度或事件入口。
+
+`check_stop_evidence(expected: RestartOrigin, snapshot: RestartSnapshot | None, history: StopHistory | None, as_of: int) -> RestartCheck`。复用 §3.10.10，仅返回 STOP_RECORDED 或 PENDING。
+
+**不可变输入**。沿用 §3.10.10。StopHistory 为冻结、有槽、关闭自动 repr 的数据类。按表序显式提供字段。元组及嵌套值逐层先核确切类型再比值，不接受子类、隐式转换或 bool 代替整数。
+
+| 类型 | 字段 |
+|---|---|
+| StopHistory | commits: tuple[RestartSnapshot, ...]、rereads: tuple[RestartSnapshot, ...] |
+
+- expected 取本代独立核准的重启前原状态对及归属。commits 按锁内串行提交顺序逐笔列出截至 as_of 的本代停止提交全集，每笔取原提交及其独立可见证据。不得由后续投影反推原笔，不得按原因、请求到达或回调时间重排。原笔重放回读和已确证未提交的迟到请求均不计作新提交。
+- rereads 为原笔首次独立可见之后、本次锁后核查之前的零或多次中间回读，按实际观察顺序列全。snapshot 是本次锁后新语句取得的当前事实及独立可见视图。各份均投影原停止事务及其写方，各次读方可以相同，但须独立于原写方。不得从另一份复制或仅凭对象不同认定来源独立。
+- 受控来源须逐份满足 §3.10.10，独立核实首笔操作合法、原绑定完整、台账与会话及应写事件一致、回读获准，排除先行结束、丢失、未决交接及遗漏。共同遗漏不能由本项发现。所有时刻为同一合成数据库时间轴的非负整数微秒，等时须另证串行顺序。提交不明、历史不全或顺序无据时传 history=None，当前来源不可信时传 snapshot=None。
+
+**按序核验**
+
+1. history 和 snapshot 均须存在，commits 恰一笔。即使同因、同刻或内容相同，第二笔提交也须待核，不合并、不去重。
+2. 依次核对原笔、各次中间回读及当前份。全部 record 与 visible 在份内和跨份均须为互不复用的 RestartRecord 对象。每条记录的 lease 和 session_status 均须先确认为 None，发现活动投影立即待核，不进入租期计算。
+3. 每份以 `check_restart(expected, item, item.observed_at)` 核验，均须为 STOP_RECORDED。各份 observed_at 非递减，当前份 observed_at 等于 as_of。各份 writer 与原笔相同，record 与原笔逐字段全同，含完整原状态、stop_intent_id、stop_reason、tx 及 committed_at。不得用回读时刻替代原提交时刻。
+4. 全部成立才返回 STOP_RECORDED。缺项、错型、矛盾、未知或普通异常均为 PENDING。不得重算超时、变更首因或回退到活动分支。结果不附输入、标识、原文或异常，不授予访问、激活、续租、收养、清理、重试或退占权限。
+
+**离线验收**。覆盖两种原状态对、零次与多次回读、同刻与倒序、迟到双超、重复提交、错代、错事务、中途或当前双侧漂移、活动回退、跨份自证、畸形输入、无泄漏和无副作用。
+
+#### 3.10.14 首笔停止与退占联验（R-073、R-068、R-063，US-009、US-019–021、M-02）
+
+仅供 Sandbox Manager 进程内离线核验同代 range、无竞争的心跳超时停止。纯函数，无 I/O、日志或接线。
+
+`verify_stopped_release(origin: RestartOrigin, snapshot: RestartSnapshot | None, history: StopHistory | None, expected: ReleaseRecord, commits: tuple[ReleaseCommit, ...], visible: ReleaseView | None, targets: tuple[ResourceTarget, ...], resources: tuple[ResourceEvidence, ...], claims: tuple[ClaimRecord, ...], claim_evidence: tuple[ClaimEvidence, ...], as_of: int) -> ReleaseCheck`。
+
+**来源前置**。沿用 §3.10.5–6、10、13 的不可变输入和独立来源要求。受控调用方须独立确定原占位、首笔停止、停止意图与清理根的归属关系，确认无竞争且停止提交先于清理起点。不得从待核结果反推预期。归属、顺序（含等时先后）、全量性或在途副作用未核清时传 None 视图。允许创建领取早于停止，不以全部领取的最早时刻推定清理起点。
+
+**核验顺序**。同一合成数据库时间轴，先核确切类型再比值。
+
+1. 依次调用 `check_stop_evidence(origin, snapshot, history, as_of)` 和 `verify_release_evidence(expected, commits, visible, targets, resources, claims, claim_evidence, as_of)`，分别须为 RestartCheck.STOP_RECORDED 和 ReleaseCheck.COMPLETE。任一不满足即返回 PENDING。
+2. 取首笔投影 `s = snapshot.record`。origin.lease.binding 与 expected.binding 七项逐字段相同，s.stop_intent_id 与 expected.stop_intent_id 相同，双方 stop_reason 均为 heartbeat。s.tx 必须不同于 commits[0].state_tx。
+3. 要求 expected.reserved_at ≤ origin.lease.ready_at ≤ origin.committed_at ≤ s.committed_at。对 resources 中每一项，s.committed_at ≤ verified_at ≤ min(expected.destroyed_at, expected.released_at)。另须 s.committed_at ≤ expected.event.created_at。回读时刻不能代替首笔提交时刻。
+4. 全部满足才返回 ReleaseCheck.COMPLETE。缺项、矛盾、未知或普通异常均返回 ReleaseCheck.PENDING。仅返回枚举，不证明真实来源、清理或提交，不授予清理、退占、重建或发事件权限。
+
+**离线验收**。用两侧单独通过的样本核对跨代、错意图、错首因、事务复用和时序倒置，保留早期创建领取与迟到回读的合法恢复。
+
 ---
 
 ## 4. 核心时序图
@@ -4168,6 +4458,29 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 | B03 | 建班接口未显式锁定新班级的 ID 前缀。 | **已关闭（v1.18，选项 A）**。新建班级由应用层生成 `cls_{ULID}`。 |
 | B04 | 建班和批量添加成员缺少明确的成功状态码。 | **已关闭（v1.18，选项 A）**。建班返回 201 `ClassView`，批量添加成功一律返回 200 `ClassMemberView[]`。 |
 
+### 6.8 G3 验证端只读记录与权威来源缺口（v1.54，R-087，M-02、US-019、US-021）
+
+**已闭合的离线范围**。仅对验证端独立取得的脱敏合成记录做结构解析、联验和拒绝。沿用 §3.10.2–3、§3.10.5 的内部不可变值。仅用标准库，不设外部接口、供应商格式、读取器、信任开关或持久列。
+
+`inspect_verifier_record(expected: VerifierExpectation | None, record: VerifierRecord | None, as_of: int) -> VerifierRejection`。纯函数。输入只认下表确切类型，按列出顺序全部必填。
+
+| 不可变值 | 唯一字段白名单 |
+|---|---|
+| VerifierExpectation | request_id: UUID、binding: RuntimeBinding、parent_intent_id: UUID、started_at: int、deadline: int、sm_id: UUID、verifier: UUID、claims: tuple[ClaimRecord, ...]、targets: tuple[ResourceTarget, ...] |
+| VerifierRecord | version: int、request_id: UUID、binding: RuntimeBinding、parent_intent_id: UUID、observed_at: int、verifier: UUID、claim_evidence: tuple[ClaimEvidence, ...]、resources: tuple[ResourceEvidence, ...] |
+
+1. 两值均为 `@dataclass(frozen=True, slots=True, repr=False)`。解析仅逐字段读取上述内存值。逐层先验确切类型再比较，含元组、UUID、成员与原始标量。拒绝子类、映射、可变集合、缺项、附加字段、隐式转换及布尔冒充整数。version 仅整数 1。所有 UUID 非零。
+2. 验证端独立给出本次新 uuid4 请求号、时间窗、完整七项归属含代次、清理根、普通 SM 与指定核验人标记、全量历次领取和三类目标。按 §3.10.5 独立确认意图归属、适用性和完整性。未知、可替换、存在未领取步骤或其他未排除的副作用时传 None。禁止用待核记录反推预期、复用请求或从普通 SM 接收核验结论。
+3. 请求号、绑定、根和核验人逐项相等。时间统一为 §3.10.3 同一合成轴非负整数微秒，要求 started_at ≤ observed_at ≤ as_of < deadline。历史核验可早于本次读取，均不得晚于 observed_at。拒绝旧请求、串答、未来、超窗和恰好到期。
+4. 普通 SM 和任一次领取的执行者均不得担任记录核验人或任何收权、外部终结、资源核验人。主体标记只用于排除冲突，标记不同不能证明权限隔离。
+5. 复用 `verify_cleanup_evidence(expected.binding, expected.parent_intent_id, expected.targets, record.resources, expected.claims, record.claim_evidence, record.observed_at)`，仅 ResourceCheck.COMPLETE 可进入来源拒绝判定。按 §3.10.3 逐笔核清收权和在途终结，再按 §3.10.5 逐项核验 container、endpoint、network，含显式不适用。禁止用最新领取、空清单、单次观察或汇总结论代替。
+
+**唯一输出**。VerifierRejection 为普通 Enum。缺失、任一不符或普通异常返回 INVALID（值 invalid）。全部结构与关联检查满足仍返回 UNTRUSTED（值 untrusted）。禁止提供通过分支、返回可复用证据或将任一枚举按真值放行。无 I/O、时钟读取、缓存、日志、事件或状态改变，不透出输入和异常。保持隔离与计额，不激活、退占、重领、清理或换代。
+
+**离线验收**。两种沙箱、完整乱序记录仅得 UNTRUSTED。逐项替换、错版、重放到新请求、边界过期、旧领取未决、缺项重复、错根错代、资源核验过早、跨领取自证、普通 SM 自签、仿冒类型和异常均验 INVALID 及无泄漏、无副作用。
+
+**待确认 G3-01**。普通 SM 与执行方有管理权限，权威来源及其不可替换性未证。纯函数不能识别双侧共同遗漏、同一请求重复提交或身份伪造。真实接线保持关闭，须另证来源独立、身份及完整性、时效与防重放并另行裁决。离线结果不能替代 §5.8.1 实测。
+
 ## 7. 阶段三开工前置检查表 (Definition of Ready)
 
 > **闭合定义**：契约层定稿并落盘（本章引用的章节/SQL/TS/JSON Schema/事件表可审计）；实现验证在阶段三由契约审计脚本（E-01）与 e2e 测试完成。本表全部 `[x] 已闭合`，未闭合项为 0。
@@ -4234,4 +4547,4 @@ docker exec -u 10002 "$C" sh -c 'grep -r "flag{" / --exclude-dir=proc --exclude-
 
 ---
 
-> 本文为阶段二契约基线 v1.44（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19，R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35，R-066 固化于本文 v1.36，R-067 首批固化于本文 v1.37，R-068 会话详情固化于本文 v1.38、运行器只读观察固化于本文 v1.39、历次领取离线核验固化于本文 v1.40、清理退避时点核验固化于本文 v1.41、班级日志评价列表固化于本文 v1.42、已确认日志报告列表固化于本文 v1.43、中断后逐资源核验固化于本文 v1.44）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
+> 本文为阶段二契约基线 v1.54（S-01~S-18 于 2026-12-04 固化；R-001~R-006 于 2026-12-05 裁决；R-012~R-014 于 2026-12-06 裁决；R-015~R-017 于 2026-12-07 裁决；R-020 于 2026-12-08 裁决（username 变体部分由 R-021 取代）；R-021 于 2026-12-08 裁决（用户名纯数字规则）；R-030 于 2026-12-08 裁决（失败登录日志引用与 last_login_at 语义）；R-034 于 2026-12-09 裁决（pwd claim / 改密后旧 token 失效 / session scope；D3 T06b 前置限流语义固化于本文 v1.10）；R-024 与 R-044 P0-1 固化于本文 v1.11，T03 阶段 A 写入契约固化于本文 v1.12，A2 通知契约固化于本文 v1.13，A2-1 写入校验固化于本文 v1.14，T03 B SSE 读路径固化于本文 v1.15，R-044 Classes C-01～C-09 固化于本文 v1.16，R-044 Classes-01 固化于本文 v1.17，R-044 Classes B01–B04 固化于本文 v1.18，R-044 CSV 固化于本文 v1.19，R-044 用户管理与账号恢复固化于本文 v1.20，R-044 P0-4 权重固化于本文 v1.21，R-044 P0-2/5/6 固化于本文 v1.22，R-045 会话尝试编号分配固化于本文 v1.22.1，R-047 固化于本文 v1.23，R-049 固化于本文 v1.24，R-050 固化于本文 v1.25，R-051 固化于本文 v1.26，R-053 固化于本文 v1.26.1，R-054 固化于本文 v1.27，R-056 固化于本文 v1.28，R-057 固化于本文 v1.29，R-058 固化于本文 v1.30，R-059 固化于本文 v1.31，R-060 固化于本文 v1.32，R-062 固化于本文 v1.33，R-063 固化于本文 v1.34，R-065 固化于本文 v1.35，R-066 固化于本文 v1.36，R-067 首批固化于本文 v1.37，R-068 会话详情固化于本文 v1.38、运行器只读观察固化于本文 v1.39、历次领取离线核验固化于本文 v1.40、清理退避时点核验固化于本文 v1.41、班级日志评价列表固化于本文 v1.42、已确认日志报告列表固化于本文 v1.43、中断后逐资源核验固化于本文 v1.44、终态与退占提交核验固化于本文 v1.45、租约与心跳离线判定固化于本文 v1.46、启动期限与原结果核验固化于本文 v1.47、中断后原创建步骤核验固化于本文 v1.48、重启后原状态与停止竞争核验固化于本文 v1.49、续租历史结果核验固化于本文 v1.50、续租历史与锁后最新租期联验固化于本文 v1.51、多种停止原因竞争与首笔核验固化于本文 v1.52，R-073 首笔停止与退占联验固化于本文 v1.53，R-087 G3 离线拒绝边界固化于本文 v1.54）。任何与 brief【已确认】冲突的改动必须先更新 §6 并获得用户确认；前端类型以 §3.4 与 OpenAPI 生成物为准，后端以 §3.5 Pydantic 为准，字段名不得单侧修改。
