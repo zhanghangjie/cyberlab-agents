@@ -1,0 +1,378 @@
+name: R090 isolated backend cancellation proof
+on:
+  push:
+    branches: ["ops/w3-gb-r090"]
+permissions:
+  contents: read
+jobs:
+  backend-tests:
+    name: R090 backend cancellation only
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install backend test dependencies
+        shell: bash
+        run: pip install -q -r backend/requirements-dev.txt
+      - name: R090 establish isolated pytest execution
+        timeout-minutes: 9
+        shell: python
+        run: |
+          import asyncio, asyncpg, os, re, secrets, subprocess, sys
+          from pathlib import Path
+
+          import time, tempfile, signal
+          if len(sys.argv) == 1:
+              proof = Path(tempfile.mkdtemp(prefix="r090-", dir=os.environ["RUNNER_TEMP"]))
+              with open(os.environ["GITHUB_ENV"], "a") as env:
+                  print("PROOF_DIR=" + str(proof), file=env)
+              worker = subprocess.Popen([sys.executable, __file__, str(proof)],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, start_new_session=True)
+              for _ in range(900):
+                  if worker.poll() is not None:
+                      sys.exit("Worker ended before live proof")
+                  if (proof / "passed").is_file():
+                      sys.exit(0)
+                  time.sleep(0.5)
+              (proof / "stop").touch()
+              sys.exit("No live proof")
+          proof = Path(sys.argv[1])
+          signal.alarm(1200)
+          import ctypes
+          # PR_SET_CHILD_SUBREAPER retains orphan descendants for the no-child check.
+          if ctypes.CDLL(None).prctl(36, 1, 0, 0, 0):
+              sys.exit(1)
+
+          job = os.environ["GITHUB_JOB"]
+          suite = {"backend-tests": "backend/tests", "contract-db-tests": "tests/contract"}[job]
+          name = "db-" + "-".join(os.environ[k] for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"))
+          name += "-" + secrets.token_hex(8)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("DB_RESOURCE=" + name, file=env)
+          image = "postgres@sha256:e8a7960781a4aeb21928aa4565124f0e469bd27e0bcc4321d8b9102145312f84"
+          key = Path("/dev/shm") / name
+          label = "cyberlab.job=" + name
+          os.umask(0o077)
+
+          def docker(*args):
+              return subprocess.check_output(["docker", *args], text=True, timeout=120).strip()
+
+          # Only the path enters container metadata. Never stream service logs.
+          docker("pull", "--platform", "linux/amd64", image)
+          network_id = docker("network", "create", "--internal", "--label", label, name)
+          password = secrets.token_hex(32)
+          print(f"::add-mask::{password}", flush=True)
+          with key.open("x") as stream:
+              created = os.fstat(stream.fileno())
+              with open(os.environ["GITHUB_ENV"], "a") as env:
+                  print(f"DB_FILE_ID={created.st_dev}:{created.st_ino}", file=env)
+              stream.write(password)
+          container_id = docker("run", "-d", "--name", name, "--label", label, "--network", name,
+                 "--platform", "linux/amd64", "--pull", "never", "--log-driver", "none",
+                 "--cpus", "2", "--memory", "2g", "--memory-swap", "2g",
+                 "--tmpfs", "/var/lib/postgresql/data:rw,size=8g",
+                 "--mount", f"type=bind,src={key},dst=/run/db-pass,readonly",
+                 "-e", "POSTGRES_PASSWORD_FILE=/run/db-pass", "-e", "POSTGRES_DB=cyberlab_test",
+                 image, "postgres", "-c", "max_connections=100",
+                 "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse")
+          mounts = docker("inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}volume{{end}}{{end}}', name)
+          if mounts:
+              sys.exit("Unexpected persistent volume")
+          # A Docker internal bridge need not publish a host port. Pin this job's only endpoint.
+          import atexit, ipaddress, json, select, socket, socketserver, threading
+
+          def job_address(network, container_id):
+              members = network.get("Containers") or {}
+              if (network["Name"] != name or network["Driver"] != "bridge" or network["Internal"] is not True
+                      or network["Labels"].get("cyberlab.job") != name or set(members) != {container_id}
+                      or members[container_id]["Name"] != name):
+                  sys.exit("Unexpected job network")
+              address = ipaddress.IPv4Interface(members[container_id]["IPv4Address"]).ip
+              if (not address.is_private or address.is_loopback or address.is_link_local
+                      or address.is_unspecified or address.is_reserved):
+                  sys.exit("Unexpected job address")
+              return str(address)
+
+          network, = json.loads(docker("network", "inspect", network_id))
+          target = (job_address(network, container_id), 5432)
+
+          class DatabaseRelay(socketserver.BaseRequestHandler):
+              def handle(self):
+                  try:
+                      with socket.create_connection(target, timeout=5) as upstream:
+                          upstream.settimeout(30)
+                          self.request.settimeout(30)
+                          peers = {upstream: self.request, self.request: upstream}
+                          while True:
+                              for src in select.select(list(peers), [], [])[0]:
+                                  block = src.recv(65536)
+                                  if not block:
+                                      return
+                                  peers[src].sendall(block)
+                  except OSError:
+                      return
+
+          class JobServer(socketserver.ThreadingTCPServer):
+              daemon_threads = True
+              request_queue_size = 128
+
+          relay = JobServer(("127.0.0.1", 0), DatabaseRelay)
+          threading.Thread(target=relay.serve_forever, daemon=True).start()
+          atexit.register(relay.server_close)
+          atexit.register(relay.shutdown)
+          binding = "127.0.0.1:" + str(relay.server_address[1])
+          async def ready():
+              for attempt in range(10):
+                  try:
+                      conn = await asyncpg.connect(host="127.0.0.1", port=int(binding.split(":")[1]),
+                                                   user="postgres", password=password, database="cyberlab_test",
+                                                   timeout=5, command_timeout=5)
+                  except (OSError, TimeoutError, asyncpg.PostgresConnectionError):
+                      await asyncio.sleep(5)
+                      continue
+                  try:
+                      return await conn.fetchval("SELECT current_database()='cyberlab_test' AND "
+                                                 "current_user='postgres' AND current_setting('server_version_num')::int=160016")
+                  finally:
+                      await conn.close(timeout=5)
+              return False
+
+          try:
+              healthy = asyncio.run(ready())
+          except Exception:
+              healthy = False
+          if not healthy:
+              sys.exit("Runner could not verify the isolated PostgreSQL 16.16 endpoint")
+          if not os.path.samestat(created, key.lstat()):
+              sys.exit("Credential file identity changed")
+          with key.open("r+") as stream:
+              stream.truncate(0)
+          key.unlink()
+          url = f"postgresql+asyncpg://postgres:{password}@{binding}/cyberlab_test"
+          print(f"::add-mask::{url}", flush=True)
+          print(f"python -m pytest {suite} -q", flush=True)
+          # Never forward raw tracebacks, DSNs, test parameters or SQL to public logs.
+          limit = 4 * 1024 * 1024
+          test_env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "LD_LIBRARY_PATH", "CI") if k in os.environ}
+          plugin = """
+          import ctypes, os, signal, sys, pytest
+          # PR_SET_PDEATHSIG. Fail closed if the worker has already gone.
+          if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != int(sys.argv.pop(2)):
+              sys.exit(1)
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          class Proof:
+              seen = False
+              def pytest_sessionfinish(self, session, exitstatus):
+                  (path / "finished").touch()
+              def pytest_runtest_logreport(self, report):
+                  if report.when == "call" and report.passed and not self.seen:
+                      self.seen = True
+                      (path / "next").write_text(str(os.getpid()))
+                      (path / "next").rename(path / "passed")
+          sys.exit(pytest.main(sys.argv[2:], plugins=[Proof()]))
+          """
+          with subprocess.Popen([sys.executable, "-c", plugin, str(proof), str(os.getpid()), suite, "-q"],
+                                env=dict(test_env, CYBERLAB_DATABASE_URL=url),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as test:
+              def watch():
+                  for _ in range(1080):
+                      if (proof / "stop").exists():
+                          break
+                      time.sleep(1)
+                  if test.poll() is None:
+                      if (proof / "stop").is_file():
+                          test.terminate()
+                          (proof / "stopping").touch()
+                      else:
+                          test.terminate()
+                      try:
+                          test.wait(4)
+                      except subprocess.TimeoutExpired:
+                          test.kill()
+                          (proof / "escalated").touch()
+              def ticks(pid):
+                  return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+              (proof / "ids").write_text(f"{os.getpid()} {ticks(os.getpid())} {test.pid} {ticks(test.pid)}")
+              watcher = threading.Thread(target=watch, daemon=True)
+              watcher.start()
+              data = test.stdout.read(limit + 1)
+              if len(data) > limit:
+                  test.kill()
+                  sys.exit("Test output over budget")
+          if (proof / "stop").exists():
+              watcher.join(5)
+          signal_name = {-signal.SIGTERM: "term", -signal.SIGKILL: "kill"}.get(test.returncode, "other")
+          (proof / "exit-kind").write_text(signal_name)
+          until = time.monotonic() + 6
+          while time.monotonic() < until:
+              try:
+                  child, _ = os.waitpid(-1, os.WNOHANG)
+              except ChildProcessError:
+                  (proof / "drained").touch()
+                  break
+              if child == 0:
+                  time.sleep(0.1)
+          output = data.decode(errors="replace")
+          print(f"pytest exit={test.returncode}")
+          summary = output.strip().splitlines()[-1] if output.strip() else ""
+          counts = re.findall(r"\b(\d+) (passed|failed|errors?|skipped|xfailed|xpassed|warnings?|subtests passed)\b", summary)
+          for count, kind in counts:
+              print(f"{count} {kind}")
+          if "InsecureKeyLengthWarning:" in output:
+              print("Known JWT key-length warning detected")
+          if any(kind.startswith("warning") for _, kind in counts):
+              print("::warning::Review test warnings before merging")
+          coverage = re.search(r"Required test coverage of 80% reached\. Total coverage: (\d+(?:\.\d+)?)%", output)
+          if coverage:
+              print(f"coverage={coverage[1]}% threshold=80%")
+          if test.returncode:
+              sys.exit(test.returncode)
+          if not any(kind == "passed" and int(count) > 0 for count, kind in counts):
+              sys.exit("Missing positive test count")
+          if any(kind in {"skipped", "xfailed", "xpassed", "failed", "error", "errors"} for _, kind in counts):
+              sys.exit("Incomplete test run")
+          if suite == "backend/tests" and (not coverage or float(coverage[1]) < 80):
+              sys.exit("Missing or insufficient coverage")
+      - name: R090 pytest passed first call and is running
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "${DB_RESOURCE:-}" && -n "${DB_FILE_ID:-}" ]]
+          while [[ -e "$PROOF_DIR/ids" && ! -e "$PROOF_DIR/finished" ]]; do
+            read -r worker wt test tt < <(cat "$PROOF_DIR/ids"; echo)
+            [[ "$test" == "$(cat "$PROOF_DIR/passed")" ]]
+            [[ "$(awk '{print $22}' "/proc/$test/stat")" == "$tt" ]]
+            [[ "$(awk '{print $4}' "/proc/$test/stat")" == "$worker" ]]
+            [[ "$(awk '{print $3}' "/proc/$test/stat")" != Z ]]
+            sleep 1
+          done
+          exit 1
+      - name: R090 live identity before stop
+        if: always()
+        timeout-minutes: 1
+        shell: python
+        run: |
+          import os, time
+          from pathlib import Path
+          p = Path(os.environ["PROOF_DIR"])
+          def alive(pid, tick, parent=None):
+              try:
+                  s = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+              except FileNotFoundError:
+                  return False
+              return s[19] == tick and s[0] != "Z" and (parent is None or s[1] == parent)
+          try:
+              w, wt, t, tt = (p / "ids").read_text().split()
+              live = ((p / "passed").read_text() == t and alive(w, wt)
+                      and alive(t, tt, w) and os.getsid(int(t)) == int(w)
+                      and os.environ.get("DB_RESOURCE") and os.environ.get("DB_FILE_ID"))
+          finally:
+              (p / "stop").touch()
+          if not live or (p / "finished").exists():
+              raise SystemExit("Missing live pair")
+      - name: R090 worker and test exited
+        if: always()
+        timeout-minutes: 1
+        shell: python
+        run: |
+          import os, time
+          from pathlib import Path
+          p = Path(os.environ["PROOF_DIR"])
+          w, wt, t, tt = (p / "ids").read_text().split()
+          def alive(pid, tick):
+              try:
+                  s = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+              except (FileNotFoundError, ProcessLookupError):
+                  return False
+              return s[19] == tick and s[0] != "Z"
+          for _ in range(150):
+              if not alive(w, wt) and not alive(t, tt):
+                  break
+              time.sleep(0.2)
+          else:
+              raise SystemExit("Process drain incomplete")
+      - name: R090 no natural finish
+        if: always()
+        shell: bash
+        run: |
+          [[ -f "$PROOF_DIR/stop" && -f "$PROOF_DIR/exit-kind" && ! -e "$PROOF_DIR/finished" ]]
+      - name: R090 signal exit
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$PROOF_DIR/stopping"
+          case "$(cat "$PROOF_DIR/exit-kind")" in
+            term) echo "::notice::R090 signal TERM" ;;
+            kill) test -f "$PROOF_DIR/escalated"; echo "::notice::R090 signal KILL" ;;
+            *) exit 1 ;;
+          esac
+      - name: R090 no child after reaping
+        if: always()
+        shell: bash
+        run: |
+          test -f "$PROOF_DIR/drained"
+      - name: R090 session empty
+        if: always()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROOF_DIR"])
+          w, wt, t, tt = (p / "ids").read_text().split()
+          for proc in Path("/proc").glob("[0-9]*/stat"):
+              try:
+                  fields = proc.read_text(errors="replace").rsplit(")", 1)[1].split()
+              except (FileNotFoundError, ProcessLookupError):
+                  continue
+              if fields[3] == w and fields[0] != "Z":
+                  raise SystemExit("Live process in worker session")
+      - name: Remove and verify job database resources
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="${DB_RESOURCE:-}"
+          [[ -n "$name" ]] || exit 0
+          [[ "$name" =~ ^db-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}-[a-f0-9]{16}$ ]]
+          label="label=cyberlab.job=$name"
+          key="/dev/shm/$name"
+          if [[ -f "$key" && ! -L "$key" && "$(stat -c '%d:%i' "$key")" == "${DB_FILE_ID:-}" ]]; then
+            rm -- "$key"
+          fi
+          ids=$(docker ps -aq --no-trunc --filter "$label")
+          volumes=""
+          if [[ -n "$ids" ]]; then
+            volumes=$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}' "$ids")
+            docker rm -fv "$ids"
+          fi
+          networks=$(docker network ls -q --no-trunc --filter "$label")
+          if [[ -n "$networks" ]]; then docker network rm "$networks"; fi
+          ids=$(docker ps -aq --filter "$label")
+          networks=$(docker network ls -q --filter "$label")
+          [[ -z "$ids" && -z "$networks" && ! -e "$key" && ! -L "$key" ]]
+          if [[ -n "$volumes" ]]; then
+            remaining=$(docker volume ls -q)
+            if grep -Fxq -f <(printf '%s\n' "$volumes") <<< "$remaining"; then exit 1; fi
+            echo "::error::Unexpected volume attached to database"
+            exit 1
+          fi
+          echo "No job container, network or credential file remains."
+      - name: R090 remove private status files
+        if: always()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROOF_DIR"])
+          if p.parent != Path(os.environ["RUNNER_TEMP"]) or not p.name.startswith("r090-") or p.is_symlink():
+              raise SystemExit("Bad proof directory")
+          for name in ("stop", "ids", "next", "passed", "finished", "drained", "exit-kind", "stopping", "escalated"):
+              (p / name).unlink(missing_ok=True)
+          p.rmdir()
