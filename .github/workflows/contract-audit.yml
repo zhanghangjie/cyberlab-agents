@@ -143,7 +143,7 @@ jobs:
 
           # Only the path enters container metadata. Never stream service logs.
           docker("pull", "--platform", "linux/amd64", image)
-          docker("network", "create", "--internal", "--label", label, name)
+          network_id = docker("network", "create", "--internal", "--label", label, name)
           password = secrets.token_hex(32)
           print(f"::add-mask::{password}", flush=True)
           with key.open("x") as stream:
@@ -151,20 +151,60 @@ jobs:
               with open(os.environ["GITHUB_ENV"], "a") as env:
                   print(f"DB_FILE_ID={created.st_dev}:{created.st_ino}", file=env)
               stream.write(password)
-          docker("run", "-d", "--name", name, "--label", label, "--network", name,
+          container_id = docker("run", "-d", "--name", name, "--label", label, "--network", name,
                  "--platform", "linux/amd64", "--pull", "never", "--log-driver", "none",
                  "--cpus", "2", "--memory", "2g", "--memory-swap", "2g",
                  "--tmpfs", "/var/lib/postgresql/data:rw,size=8g",
                  "--mount", f"type=bind,src={key},dst=/run/db-pass,readonly",
                  "-e", "POSTGRES_PASSWORD_FILE=/run/db-pass", "-e", "POSTGRES_DB=cyberlab_test",
-                 "-p", "127.0.0.1::5432", image, "postgres", "-c", "max_connections=100",
+                 image, "postgres", "-c", "max_connections=100",
                  "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse")
           mounts = docker("inspect", "-f", '{{range .Mounts}}{{if eq .Type "volume"}}volume{{end}}{{end}}', name)
           if mounts:
               sys.exit("Unexpected persistent volume")
-          binding = docker("port", name, "5432/tcp")
-          if not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", binding):
-              sys.exit("Unexpected database binding")
+          # A Docker internal bridge need not publish a host port. Pin this job's only endpoint.
+          import atexit, ipaddress, json, select, socket, socketserver, threading
+
+          def job_address(network, container_id):
+              members = network.get("Containers") or {}
+              if (network["Name"] != name or network["Driver"] != "bridge" or network["Internal"] is not True
+                      or network["Labels"].get("cyberlab.job") != name or set(members) != {container_id}
+                      or members[container_id]["Name"] != name):
+                  sys.exit("Unexpected job network")
+              address = ipaddress.IPv4Interface(members[container_id]["IPv4Address"]).ip
+              if (not address.is_private or address.is_loopback or address.is_link_local
+                      or address.is_unspecified or address.is_reserved):
+                  sys.exit("Unexpected job address")
+              return str(address)
+
+          network, = json.loads(docker("network", "inspect", network_id))
+          target = (job_address(network, container_id), 5432)
+
+          class DatabaseRelay(socketserver.BaseRequestHandler):
+              def handle(self):
+                  try:
+                      with socket.create_connection(target, timeout=5) as upstream:
+                          upstream.settimeout(30)
+                          self.request.settimeout(30)
+                          peers = {upstream: self.request, self.request: upstream}
+                          while True:
+                              for src in select.select(list(peers), [], [])[0]:
+                                  block = src.recv(65536)
+                                  if not block:
+                                      return
+                                  peers[src].sendall(block)
+                  except OSError:
+                      return
+
+          class JobServer(socketserver.ThreadingTCPServer):
+              daemon_threads = True
+              request_queue_size = 128
+
+          relay = JobServer(("127.0.0.1", 0), DatabaseRelay)
+          threading.Thread(target=relay.serve_forever, daemon=True).start()
+          atexit.register(relay.server_close)
+          atexit.register(relay.shutdown)
+          binding = "127.0.0.1:" + str(relay.server_address[1])
           async def ready():
               for attempt in range(10):
                   try:
