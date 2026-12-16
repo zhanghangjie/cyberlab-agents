@@ -150,3 +150,138 @@ class ObservationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertNoLogs(level="DEBUG"), redirect_stderr(stream), redirect_stdout(stream):
             self.assertIs(await observe(fail), O.PENDING)
         self.assertEqual(stream.getvalue(), "")
+
+    async def test_caller_cancel_survives_reader_cleanup(self):
+        for fails in (False, True):
+            entered = asyncio.Event()
+            calls = []
+
+            async def read(q):
+                calls.append(q)
+                entered.set()
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    if fails:
+                        raise RuntimeError(BOX)
+                    return sample(q)
+
+            task = asyncio.create_task(observe(read))
+            await asyncio.wait_for(entered.wait(), 1)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError) as caught:
+                await task
+            self.assertIsNone(caught.exception.__context__)
+            self.assertEqual(caught.exception.args, ())
+            self.assertEqual((len(calls), task.cancelling()), (1, 1))
+
+    async def test_existing_cancel_count_and_internal_timeout(self):
+        async def read(q):
+            return sample(q)
+
+        async def late(q):
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return sample(q)
+
+        async def worker():
+            task = asyncio.current_task()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.sleep(0)
+            self.assertEqual(task.cancelling(), 1)
+            self.assertIs(await observe(read), O.MATCH)
+            self.assertIs(await observe(late, deadline=time.monotonic_ns()+50_000_000), O.PENDING)
+            self.assertEqual(task.cancelling(), 1)
+
+        await asyncio.wait_for(asyncio.create_task(worker()), 1)
+
+    async def test_pending_and_reader_cancellation_are_private(self):
+        calls = []
+
+        async def read(q):
+            calls.append(q)
+            try:
+                await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                if pending:
+                    return sample(q)
+                raise asyncio.CancelledError(BOX) from RuntimeError(BOX)
+
+        async def worker():
+            task = asyncio.current_task()
+            if pending:
+                task.cancel(BOX)
+            else:
+                asyncio.get_running_loop().call_soon(task.cancel)
+            with self.assertRaises(asyncio.CancelledError) as caught:
+                await observe(read)
+            self.assertEqual(caught.exception.args, ())
+            self.assertIsNone(caught.exception.__cause__)
+            self.assertIsNone(caught.exception.__context__)
+            self.assertEqual(task.cancelling(), 1)
+
+        for pending in (True, False):
+            await asyncio.create_task(worker())
+            self.assertEqual(len(calls), 0 if pending else 1)
+
+    async def test_cancel_checkpoint_preserves_original_window(self):
+        calls = []
+
+        async def read(q):
+            calls.append(q)
+
+        async def worker():
+            task = asyncio.current_task()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.sleep(0)
+            for resumed in (9, 10**9):
+                with patch.object(rt, "time") as clock:
+                    clock.monotonic_ns.side_effect = (10, resumed, resumed)
+                    self.assertIs(await observe(read, deadline=10**9), O.PENDING)
+            self.assertEqual((calls, task.cancelling()), ([], 1))
+
+            async def stale(q):
+                return rt.ObservationSample(q.request_id, BOX, 14, "present", B)
+
+            for checked in (15, 21):
+                with self.subTest(checked=checked), patch.object(rt, "time") as clock:
+                    clock.monotonic_ns.side_effect = (10, 20, checked)
+                    self.assertIs(await observe(stale, deadline=10**9), O.PENDING)
+
+        await asyncio.create_task(worker())
+
+    async def test_same_adapter_overlapping_observations(self):
+        for mode in ("cross", "stale", "deadline"):
+            with self.subTest(mode=mode), patch.object(rt, "time") as clock:
+                start = 10
+                early = start + 2_000_000_000
+                clock.monotonic_ns.return_value = start
+                calls = []
+                ready = asyncio.Event()
+                replies = {}
+
+                async def read(query):
+                    name = asyncio.current_task().get_name()
+                    calls.append((name, query.request_id))
+                    stamp = start - 1 if mode == "stale" and name == "first" else start
+                    replies[name] = replace(sample(query), observed_ns=stamp)
+                    if len(replies) == 2:
+                        # Both calls have started. Only the first deadline expires.
+                        if mode == "deadline":
+                            clock.monotonic_ns.return_value = early
+                        ready.set()
+                    await ready.wait()
+                    if mode == "cross":
+                        return replies["second" if name == "first" else "first"]
+                    return replies[name]
+
+                adapter = rt.ReadOnlyRangeRuntime(read)
+                first = asyncio.create_task(adapter.observe(B, BOX, early), name="first")
+                second = asyncio.create_task(adapter.observe(B, BOX, early + 10**9), name="second")
+                results = await asyncio.wait_for(asyncio.gather(first, second), 1)
+                self.assertCountEqual([name for name, _ in calls], ["first", "second"])
+                self.assertEqual(len({request for _, request in calls}), 2)
+                self.assertEqual(results, [O.PENDING, O.PENDING if mode == "cross" else O.MATCH])
