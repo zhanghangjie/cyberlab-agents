@@ -62,12 +62,20 @@ async def platform_error_handler(request: Request, exc: PlatformError) -> JSONRe
     return _json_error(exc.status_code, exc.code, exc.message, _clean_details(exc.details), _request_id(request))
 
 
+def _is_session_or_review_post(request: Request) -> bool:
+    path = request.scope["path"]
+    return request.method == "POST" and (
+        path == "/api/v1/sessions"
+        or re.fullmatch(r"/api/v1/evaluations/[^/]+/teacher-review", path) is not None
+        or re.fullmatch(r"/api/v1/sessions/[^/]+/(?:log-analysis/submissions|end|reports)", path) is not None
+    )
+
+
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """404/405/401/403/429 -> phase2 §3.2；其他状态保守 500，不泄露 detail 原文。"""
     request_id = _request_id(request)
     # FastAPI wraps byte decoding failures before request-model validation.
-    if (exc.status_code == 400 and request.method == "POST"
-            and re.fullmatch(r"/api/v1/evaluations/[^/]+/teacher-review", request.scope["path"])
+    if (exc.status_code == 400 and _is_session_or_review_post(request)
             and exc.detail == "There was an error parsing the body"
             and isinstance(exc.__cause__, (ValueError, RecursionError))):
         return _json_error(400, "VALIDATION_ERROR", "Invalid request parameters", {}, request_id)
@@ -89,11 +97,7 @@ async def request_validation_error_handler(request: Request, exc: RequestValidat
     loc = (exc.errors()[0].get("loc") or ()) if exc.errors() else ()
     field = next((p for p in reversed(loc) if isinstance(p, str) and p not in {"body", "query", "path", "header", "cookie"}), None)
     # Extra JSON keys can themselves contain request identifiers or digests.
-    if request.method == "POST" and (
-        request.scope["path"] == "/api/v1/sessions"
-        or re.fullmatch(r"/api/v1/evaluations/[^/]+/teacher-review", request.scope["path"])
-        or re.fullmatch(r"/api/v1/sessions/[^/]+/(?:log-analysis/submissions|end|reports)", request.scope["path"])
-    ):
+    if _is_session_or_review_post(request):
         field = None
     logger.warning("request_validation_error request_id=%s field=%s", request_id, field)
     details = {"field": field} if field else {}
