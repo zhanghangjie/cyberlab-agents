@@ -62,6 +62,33 @@ async def test_skip_unrelated_tasks(queue, change):
     assert not notices and await state(engine) == ("queued", 0, None)
 
 
+@pytest.mark.parametrize("running,damage", [
+    *[(running, damage) for running in (False, True) for damage in (
+        "priority=4", "max_attempts=3", "timeout_seconds=31", "output_json='{}'",
+        "output_json='null'::jsonb",
+    )],
+    (False, "started_at=now()"), (False, "error_code='AGENT_TIMEOUT'"),
+    (True, "finished_at=now()"), (True, "error_code='INTERNAL_ERROR'"), (True, "attempts=0"),
+])
+async def test_invalid_evaluation_is_never_claimed_or_recovered(queue, running, damage):
+    factory, engine, notices = queue
+    snapshot = text("SELECT t.*, (SELECT count(*) FROM events) AS event_count FROM agent_tasks t")
+    async with engine.begin() as db:
+        if running:
+            await db.execute(text("""UPDATE agent_tasks SET status='running', attempts=1,
+                started_at=now()-interval '1 minute'"""))
+        await db.exec_driver_sql("UPDATE agent_tasks SET " + damage)
+        before = (await db.execute(snapshot)).one()
+    if running:
+        claim = worker.Claim(before.task_id, before.attempts, before.started_at)
+        assert not await worker._fail(factory, claim=claim)
+    assert not await worker.run_once(factory)
+    await worker.recover_on_restart(factory)
+    async with engine.connect() as db:
+        assert (await db.execute(snapshot)).one() == before
+    assert not notices
+
+
 async def test_retry_delays_and_exhaustion(queue, caplog):
     factory, engine, notices = queue
     async with engine.begin() as db:

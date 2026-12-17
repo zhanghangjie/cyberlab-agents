@@ -45,6 +45,12 @@ _SCOPE = """
     JOIN sessions s ON s.session_id=t.session_id
     JOIN scenarios sc ON sc.scenario_id=s.scenario_id AND sc.kind='log_analysis'
     WHERE t.task_id ~ '^tsk_[0-7][0-9A-HJKMNP-TV-Z]{25}$'
+      AND t.priority=5 AND t.max_attempts=2 AND t.timeout_seconds=30
+      AND t.output_json IS NULL
+      AND ((t.status='queued' AND t.started_at IS NULL AND t.attempts BETWEEN 0 AND 2
+            AND (t.error_code IS NULL OR t.error_code='INTERNAL_ERROR'))
+           OR (t.status='running' AND t.started_at IS NOT NULL AND t.attempts BETWEEN 1 AND 3
+               AND t.finished_at IS NULL AND t.error_code IS NULL))
       AND (
         (t.agent_kind='evaluator' AND t.task_kind='agent_run' AND s.student_id=t.requester_id
          AND t.idempotency_key='log-evaluation:' || t.session_id
@@ -54,12 +60,7 @@ _SCOPE = """
         (t.agent_kind='reporter' AND t.task_kind='report_draft'
          AND s.status='completed' AND sc.version=s.scenario_version
          AND t.idempotency_key='log-report:' || t.session_id
-         AND t.priority=5 AND t.max_attempts=2 AND t.timeout_seconds=30
-         AND t.output_json IS NULL AND t.input_json->>'report_version'='1'
-         AND ((t.status='queued' AND t.started_at IS NULL AND t.attempts BETWEEN 0 AND 2
-               AND (t.error_code IS NULL OR t.error_code='INTERNAL_ERROR'))
-              OR (t.status='running' AND t.started_at IS NOT NULL AND t.attempts BETWEEN 1 AND 3
-                  AND t.finished_at IS NULL AND t.error_code IS NULL))
+         AND t.input_json->>'report_version'='1'
          AND EXISTS (SELECT 1 FROM assignments a WHERE a.assignment_id=s.assignment_id
                      AND a.class_id=s.class_id AND a.scenario_id=s.scenario_id)
          AND EXISTS (
@@ -86,6 +87,13 @@ _RECOVER = text(_SCOPE + """
     AND t.status='running' AND (:restart OR
         t.started_at + t.timeout_seconds * interval '1 second' <= statement_timestamp())
 """ + _LOCK)
+
+
+async def lock_task_output(db, task_id):
+    """Distinguish SQL NULL from JSON null in the same read that locks the task."""
+    query = (select(AgentTask, AgentTask.output_json.is_(None))
+             .where(AgentTask.task_id == task_id).with_for_update().execution_options(populate_existing=True))
+    return (await db.execute(query)).one_or_none()
 
 
 async def next_log_task(db):

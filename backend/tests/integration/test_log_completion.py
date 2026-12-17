@@ -95,12 +95,22 @@ async def test_finish_releases_one_slot(claimed, submitted):
     assert await start() == 202
 
 
-@pytest.mark.parametrize("failure", ["event", "owner", "input", "expired", "penalty"])
+@pytest.mark.parametrize("failure", [
+    "json_null",
+    "event", "owner", "input", "expired", "penalty", "priority", "retries", "timeout", "output", "finished", "error",
+])
 async def test_failure_preserves_slot(claimed, monkeypatch, failure):
     engine, finish, start, notices, token = claimed
     changes = {
         "owner": "UPDATE agent_tasks SET requester_id='s2'",
         "input": "UPDATE agent_tasks SET input_json='{}'",
+        "priority": "UPDATE agent_tasks SET priority=4",
+        "retries": "UPDATE agent_tasks SET max_attempts=3",
+        "timeout": "UPDATE agent_tasks SET timeout_seconds=31",
+        "output": "UPDATE agent_tasks SET output_json='{}'",
+        "json_null": "UPDATE agent_tasks SET output_json='null'::jsonb",
+        "finished": "UPDATE agent_tasks SET finished_at=now()",
+        "error": "UPDATE agent_tasks SET error_code='INTERNAL_ERROR'",
         "expired": "UPDATE agent_tasks SET started_at=started_at-interval '1 minute'",
         "penalty": """UPDATE system_config SET config_json='{"block_weight": 30,"mask_weight": 2,"cap": 40}'
                       WHERE config_key='evaluation.process_penalty'""",
