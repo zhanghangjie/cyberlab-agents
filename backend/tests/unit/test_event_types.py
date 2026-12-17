@@ -61,6 +61,17 @@ async def test_assignment_audit_denied_before_sequence(bad):
             await append_event(db, Event(**(fields | bad)))
 
 
+@pytest.mark.parametrize("visibility", ["", "public", "Student", 1, []])
+async def test_invalid_visibility_rejected_before_sql(visibility):
+    event = Event(event_id="e", event_type="session.completing", aggregate_type="session",
+                  aggregate_id="s", session_id="s", actor_id="u", visibility=visibility,
+                  payload_json={"session_id": "s", "reason": "manual"})
+    # The unbound session would fail at the first SQL statement.
+    async with AsyncSession() as db, db.begin():
+        with pytest.raises(ValueError, match="visibility"):
+            await append_event(db, event)
+
+
 @pytest.mark.parametrize("nested", [{"hidden": "example"}, {"value": "fla" "g{fixture}"}])
 def test_payload_no_flag_hidden(nested):
     with pytest.raises(ValueError, match="Sensitive event payload"):
