@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.evaluation_read import read_evaluation
+from cyberlab.common.db.repositories.tasks import lock_task_output
 from cyberlab.common.report_template import log_draft
 from cyberlab.db.models.agent_tasks import AgentTask
 from cyberlab.db.models.reports import Report
@@ -25,7 +26,11 @@ def report_evidence(row):
     _require(0 <= row.process_penalty <= 20 and all(value is None for value in (
         row.innovation_score, row.literacy_score, row.teamwork_score, row.weighted_total,
         row.evaluator_teacher_id, row.confirmed_at)))
-    _require(row.practical_score is None if missing else 0 <= row.practical_score <= 100)
+    score = row.practical_score
+    if missing:
+        _require(score is None)
+    else:
+        _require(score is not None and type(score) is not bool and 0 <= score <= 100)
     weights = json.loads(row.weights, parse_float=Decimal, parse_int=Decimal)
     _require(isinstance(weights, dict) and weights.keys() == {"practical", "innovation", "teamwork", "literacy"})
     _require(all(type(v) is Decimal and 0 <= v <= 1 and v == v.quantize(Decimal("0.0001"))
@@ -54,10 +59,13 @@ def report_input(task, evaluation_id):
 
 
 async def lock_report(db, task_id, attempts, started_at):
-    task = await db.get(AgentTask, task_id, with_for_update=True, populate_existing=True)
+    locked = await lock_task_output(db, task_id)
+    if locked is None:
+        return None
+    task, output_is_null = locked
     if not task or (task.status, task.attempts, task.started_at) != ("running", attempts, started_at):
         return None
-    _require(started_at and 1 <= attempts <= 3 and task.output_json is None
+    _require(started_at and 1 <= attempts <= 3 and output_is_null
              and task.finished_at is None and task.error_code is None)
     ended = await db.scalar(text("""
         SELECT ended_at FROM sessions WHERE session_id=:sid AND status='completed' FOR UPDATE
@@ -218,6 +226,10 @@ async def report_for_user(db, user, *, sid=None, rid=None, reauthenticate=None):
 
 async def linked_report(db, user, sid, row, rid=None):
     records = (await db.scalars(select(Report).where(Report.session_id == sid).limit(2))).all()
+    return check_report_links(user, row, records, rid)
+
+
+def check_report_links(user, row, records, rid=None):
     if not records:
         _require(row.version != 2)
         raise ReportDenied("NOT_FOUND" if rid is None else "FORBIDDEN")
@@ -232,11 +244,20 @@ async def linked_report(db, user, sid, row, rid=None):
 
 
 async def verify_report(db, row, report):
+    task_id = report_task_id(row, report)
+    task = await db.get(AgentTask, task_id)
+    check_report_content(row, report, task)
+
+
+def report_task_id(row, report):
     _require(report.version == 1 and report.status in ("draft", "student_confirmed"))
     _require(row.session_status == "completed" and row.ended_at is not None)
     _require(report.student_notes is report.teacher_comment is report.archived_at is None)
+    return "tsk_" + report.report_id[4:]
+
+
+def check_report_content(row, report, task):
     rid = report.report_id
-    task = await db.get(AgentTask, "tsk_" + rid[4:])
     _require(task is not None and task.status == "succeeded" and task.session_id == report.session_id
              and report_input(task, report.evaluation_id) == rid and task.output_json == {"report_id": rid})
     markdown, sections = log_draft(row.ended_at, row.practical_score, report_evidence(row))

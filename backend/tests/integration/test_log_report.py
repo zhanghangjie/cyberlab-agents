@@ -99,6 +99,7 @@ async def test_draft_and_postcommit(report_claim):
     "evaluations SET evidence_refs=evidence_refs-'degraded'",
     """agent_tasks SET input_json=input_json || '{"report_version":true}' WHERE agent_kind='reporter'""",
     """agent_tasks SET input_json=input_json || '{"evaluation_id":"other"}' WHERE agent_kind='reporter'""",
+    "agent_tasks SET output_json='null'::jsonb WHERE agent_kind='reporter'",
     "rollback",
 ])
 async def test_reject_or_rollback(report_claim, change, monkeypatch):

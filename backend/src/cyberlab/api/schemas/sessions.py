@@ -1,10 +1,10 @@
 """Session start request and response contracts (phase2 §3.5)."""
-import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 
+from cyberlab.common.instants import INSTANT as _INSTANT, stored_instant as _instant
 from cyberlab.domain.auth.models import ContractModel
 
 
@@ -64,6 +64,16 @@ class SandboxView(ContractModel):
     created_at: datetime
 
 
+class SessionDetailView(ContractModel):
+    session: SessionView
+    sandbox: SandboxView | None
+    @model_validator(mode="after")
+    def _check_projection(self):
+        if self.sandbox is not None or self.session.score_summary is not None:
+            raise ValueError("Invalid session detail projection")
+        return self
+
+
 class AgentTaskView(ContractModel):
     task_id: str
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
@@ -105,22 +115,31 @@ class SuspiciousSource(ContractModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
-# fromisoformat normalizes invalid UTC offsets such as +01:70. Validate
-# the offset before conversion, keeping both basic and extended ISO forms.
-_INSTANT = re.compile(
-    r"[0-9]{4}-?(?:[0-9]{2}-?[0-9]{2}|W[0-9]{2}(?:-?[1-7])?)"
-    r"[Tt ][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2})?)?(?:[.,][0-9]+)?"
-    r"(?:Z|[+-](?:[01][0-9]|2[0-3])(?::?[0-5][0-9])?)"
-)
+def _list_instant(raw: str) -> datetime:
+    """Section 3.3.1: an ISO fraction applies to the least significant supplied unit."""
+    match = _INSTANT.fullmatch(raw) if isinstance(raw, str) else None
+    if not match:
+        raise ValueError
+    fraction = match["fraction"]
+    clock_digits = len(match["clock"].replace(":", ""))
+    if not fraction or clock_digits == 6:
+        return _instant(raw)
+
+    # fromisoformat reads even a fractional hour or minute as fractional seconds.
+    whole = raw[:match.end("clock")] + raw[match.end("fraction"):]
+    local = datetime.fromisoformat(whole)
+    if local.tzinfo is None:
+        raise ValueError
+    unit_us = 3_600_000_000 if clock_digits == 2 else 60_000_000
+    micros = 0
+    # Multiply decimal digits from right to left, keeping only the integer carry.
+    for digit in reversed(fraction):
+        micros = (int(digit) * unit_us + micros) // 10
+    return (local + timedelta(microseconds=micros)).astimezone(timezone.utc)
 
 
-def _instant(raw: str) -> datetime:
-    if not isinstance(raw, str) or not _INSTANT.fullmatch(raw):
-        raise ValueError
-    value = datetime.fromisoformat(raw)
-    if value.tzinfo is None:
-        raise ValueError
-    return value.astimezone(timezone.utc)
+# Only server-side readback of persisted items may use the historical parser.
+_STORED_TIMELINE = object()
 
 
 class TimelineEntry(ContractModel):
@@ -132,9 +151,9 @@ class TimelineEntry(ContractModel):
 
     @field_validator("occurred_at", mode="before")
     @classmethod
-    def validate_timestamp(cls, value):
+    def validate_timestamp(cls, value, info: ValidationInfo):
         try:
-            return _instant(value)
+            return _instant(value) if info.context is _STORED_TIMELINE else _list_instant(value)
         except OverflowError:
             raise ValueError from None
 

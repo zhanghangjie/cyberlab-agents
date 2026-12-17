@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, select, text, true, tuple_
+from sqlalchemy import and_, false, select, text, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -204,6 +204,48 @@ async def visible_sessions(
     )
     rows = (await db.scalars(query)).all()
     return [row for row in rows if row is not None] if rows else None
+
+
+def _session_detail_query(user: UserView, session_id: str):
+    # A NUL cannot match a PostgreSQL text key. Still recheck the actor before 404.
+    scope = [false() if "\0" in session_id else Session.session_id == session_id]
+    if user.role != "admin":
+        scope.append(select(Assignment.assignment_id).where(
+            Assignment.assignment_id == Session.assignment_id,
+            Assignment.class_id == Session.class_id,
+            Assignment.scenario_id == Session.scenario_id,
+        ).correlate(Session).exists())
+        if user.role == "student":
+            scope.append(Session.student_id == user.user_id)
+        elif user.role == "teacher":
+            scope.append(select(Class.class_id).where(
+                Class.class_id == Session.class_id, Class.teacher_id == user.user_id,
+            ).correlate(Session).exists())
+        else:
+            raise AdmissionDenied("FORBIDDEN")
+
+    return (
+        select(
+            Session.session_id, Session.student_id, Session.class_id, Session.assignment_id,
+            Session.scenario_id, Session.scenario_version, Session.attempt_no, Session.status,
+            Session.end_reason, Session.started_at, Session.ended_at, Session.last_heartbeat_at,
+            Session.created_at,
+        ).select_from(User)
+        .outerjoin(Session, and_(*scope))
+        .where(User.user_id == user.user_id, User.role == user.role, User.status == "active",
+               User.must_change_password.is_(False))
+    )
+
+
+async def read_session_detail(db: AsyncSession, user: UserView, session_id: str) -> dict:
+    """§3.3.14: no actor row means revoked access, even for a former administrator."""
+    result = await db.execute(_session_detail_query(user, session_id))
+    row = result.mappings().one_or_none()
+    if row is None:
+        raise AdmissionDenied("FORBIDDEN")
+    if row["session_id"] is None:
+        raise AdmissionDenied("NOT_FOUND" if user.role == "admin" else "FORBIDDEN")
+    return dict(row, score_summary=None)
 
 
 async def read_log_run(db: AsyncSession, user: UserView, session_id: str):
