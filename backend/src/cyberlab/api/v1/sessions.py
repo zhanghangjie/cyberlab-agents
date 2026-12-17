@@ -2,6 +2,7 @@
 import hashlib
 import re
 import secrets
+from base64 import urlsafe_b64encode
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
@@ -10,13 +11,15 @@ from sqlalchemy.exc import IntegrityError
 
 from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
+from cyberlab.api.schemas.errors import error_responses
 from cyberlab.api.schemas.classes import Page
+from cyberlab.api.schemas.sessions import SessionDetailView, _STORED_TIMELINE, _list_instant
 from cyberlab.api.schemas.sessions import LogAnalysisSubmissionRequest, LogAnalysisSubmissionView, LogDatasetView, _instant
 from cyberlab.api.schemas.sessions import EndSessionRequest, SessionStatus, SessionView, StartSessionRequest, StartSessionResponse
 from cyberlab.api.v1.classes import CurrentUser, Database, Limit, _after, _page
 from cyberlab.common.db.repositories.classes import ClassesRepository
 from cyberlab.common.db.repositories.sessions import AdmissionDenied, LogAdmission, admit_log_session, visible_sessions
-from cyberlab.common.db.repositories.sessions import lock_log_write, read_log_run
+from cyberlab.common.db.repositories.sessions import lock_log_write, read_log_run, read_session_detail
 from cyberlab.common.db.repositories.tasks import log_task
 from cyberlab.common.db.repositories.users import _constraint_name
 from cyberlab.db.models.events import Event
@@ -60,7 +63,16 @@ async def _create_log_run(db, student_id, assignment_id, digest, admission: LogA
     return session, await append_event(db, event)
 
 
-@router.post("", response_model=StartSessionResponse, status_code=202)
+@router.post("", response_model=StartSessionResponse, status_code=202, openapi_extra={
+    "parameters": [{
+        "in": "header", "name": "Idempotency-Key", "required": False,
+        "schema": {"type": "string", "minLength": 8, "maxLength": 64},
+        "description": (
+            "If supplied, send exactly once. The raw value must match the UTF-8 bytes of "
+            "client_request_id without trimming or normalization. Empty, duplicate or mismatched values return 400."
+        ),
+    }],
+})
 async def start_session(body: StartSessionRequest, request: Request, user: CurrentUser,
                         db: Database, tasks: BackgroundTasks) -> StartSessionResponse:
     if user.role != "student":
@@ -120,15 +132,15 @@ def _session_boundary(cursor: str | None) -> tuple[datetime, str] | None:
     key = _after(cursor)
     if key is None:
         return None
-    instant, _, session_id = key.partition("|")
-    if not session_id:
+    instant, session_id = key.split("|")
+    if not session_id or urlsafe_b64encode(f":{key}".encode()).decode() != cursor:
         raise ValueError
-    return _instant(instant), session_id
+    return _list_instant(instant), session_id
 
 
-@router.get("", response_model=Page[SessionView])
+@router.get("", response_model=Page[SessionView], responses=error_responses(400, 401, 403))
 async def list_sessions(
-    user: CurrentUser, db: Database, student_id: str | None = None, class_id: str | None = None,
+    user: deps.SnapshotUser, db: Database, student_id: str | None = None, class_id: str | None = None,
     assignment_id: str | None = None, status: SessionStatus | None = None,
     from_time: str | None = Query(None, alias="from"), to: str | None = None,
     limit: Limit = 20, cursor: str | None = None,
@@ -140,8 +152,8 @@ async def list_sessions(
             student_id = None
         if any("\0" in value for value in (student_id, class_id, assignment_id) if value is not None):
             raise ValueError
-        start = _instant(from_time) if from_time is not None else None
-        end = _instant(to) if to is not None else None
+        start = _list_instant(from_time) if from_time is not None else None
+        end = _list_instant(to) if to is not None else None
         if start and end and start > end:
             raise ValueError
         after = _session_boundary(cursor)
@@ -155,6 +167,17 @@ async def list_sessions(
         raise PlatformError(403, "FORBIDDEN", "Forbidden")
     return _page([SessionView.model_validate(row) for row in rows], limit,
                  lambda item: f"{item.created_at.isoformat()}|{item.session_id}")
+
+
+@router.get("/{session_id}", response_model=SessionDetailView, responses=error_responses(401, 403, 404))
+async def session_detail(session_id: str, user: deps.SnapshotUser, db: Database) -> SessionDetailView:
+    try:
+        row = await read_session_detail(db, user, session_id)
+    except AdmissionDenied as exc:
+        if exc.args == ("NOT_FOUND",) and user.role == "admin":
+            raise PlatformError(404, "NOT_FOUND", "Session not found") from None
+        raise PlatformError(403, "FORBIDDEN", "Forbidden") from None
+    return SessionDetailView(session=SessionView.model_validate(row), sandbox=None)
 
 
 def _unavailable():
@@ -180,9 +203,14 @@ def _log_state(run) -> dict:
         raise _unavailable()
     try:
         _instant(state["submitted_at"])
-        parsed = LogAnalysisSubmissionRequest(client_seq=sub["client_seq"], **sub["items"])
+        parsed = LogAnalysisSubmissionRequest.model_validate(
+            {"client_seq": sub["client_seq"], **sub["items"]}, context=_STORED_TIMELINE,
+        )
     except (ValueError, TypeError, OverflowError):
         raise _unavailable() from None
+    # Only a larger positive sequence can advance the version by one.
+    if sub["version"] > parsed.client_seq:
+        raise _unavailable()
     # Compare canonical values without rewriting a historical JSON representation.
     items = parsed.model_dump(mode="json", exclude={"client_seq"})
     return dict(state, submission=dict(sub, items=items))
@@ -206,8 +234,9 @@ async def _read_log(db, user, session_id, *, reauthenticate=None, ending=False):
         raise PlatformError(status, code, "Log access denied") from None
 
 
-@router.get("/{session_id}/log-analysis/dataset", response_model=LogDatasetView)
-async def get_log_dataset(session_id: str, user: CurrentUser, db: Database,
+@router.get("/{session_id}/log-analysis/dataset", response_model=LogDatasetView,
+            responses=error_responses(400, 401, 403, 404, 422, 503))
+async def get_log_dataset(session_id: str, user: deps.SnapshotUser, db: Database,
                           limit: int = Query(200, ge=1, le=500), cursor: str | None = None) -> LogDatasetView:
     scenario_id, version, run = await _read_log(db, user, session_id)
     key = (scenario_id, version, _log_state(run)["dataset_id"])
@@ -226,14 +255,23 @@ def _submission_view(run, state):
     return LogAnalysisSubmissionView(
         submission_id=sub["submission_id"], session_id=run.session_id, sim_run_id=run.sim_run_id,
         dataset_id=state["dataset_id"], randomization_seed=run.seed, version=sub["version"],
-        submitted_at=state["submitted_at"], **sub["items"],
+        submitted_at=_instant(state["submitted_at"]), **sub["items"],
     )
 
 
-@router.get("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView)
-async def latest_submission(session_id: str, user: CurrentUser, db: Database) -> LogAnalysisSubmissionView:
+@router.get("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView,
+            responses=error_responses(401, 403, 404, 422, 503))
+async def latest_submission(session_id: str, user: deps.SnapshotUser, db: Database) -> LogAnalysisSubmissionView:
     _, _, run = await _read_log(db, user, session_id)
     return _submission_view(run, _log_state(run))
+
+
+def _is_replay(last: dict | None, client_seq: int, items: dict) -> bool:
+    if last is None or client_seq > last["client_seq"]:
+        return False
+    if client_seq == last["client_seq"] and items == last["items"]:
+        return True
+    raise PlatformError(409, "IDEMPOTENCY_CONFLICT", "Submission conflict")
 
 
 @router.post("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView, status_code=201)
@@ -246,13 +284,13 @@ async def submit_log(session_id: str, body: LogAnalysisSubmissionRequest, reques
         return await deps.get_current_user(request, await deps._bearer(request), db)
 
     scenario_id, version, run = await _read_log(db, user, session_id, reauthenticate=reauthenticate)
+    if run.ended_at is not None:
+        raise _unavailable()
     state = _log_state(run)
     last = state["submission"]
     items = body.model_dump(mode="json", exclude={"client_seq"})
-    if last and body.client_seq <= last["client_seq"]:
-        if body.client_seq == last["client_seq"] and items == last["items"]:
-            return _submission_view(run, state)
-        raise PlatformError(409, "IDEMPOTENCY_CONFLICT", "Submission conflict")
+    if _is_replay(last, body.client_seq, items):
+        return _submission_view(run, state)
     try:
         asset_for((scenario_id, version, state["dataset_id"]))
     except ValueError:
