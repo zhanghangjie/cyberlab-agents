@@ -36,6 +36,8 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
     except ValidationError:
         raise ValueError("Invalid event payload") from None
     visibility = EVENT_SCHEMAS[event.event_type][0] if event.visibility is None else event.visibility
+    if type(visibility) is not str or visibility not in ("student", "teacher", "admin"):
+        raise ValueError("Invalid event visibility")
     if event.event_type == "policy.masked" and visibility == "student":
         raise ValueError("Invalid policy.masked visibility")
     revision = event.event_type == "system.config_revision"
