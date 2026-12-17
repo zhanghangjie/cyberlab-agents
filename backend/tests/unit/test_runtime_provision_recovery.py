@@ -8,6 +8,7 @@ from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest.mock import patch
+from time import monotonic_ns
 from uuid import UUID
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "src"), *sys.path]):
@@ -190,3 +191,198 @@ class ProvisionTests(unittest.IsolatedAsyncioTestCase):
             await self.verify(view(), calls=1, reply=fail)
             await self.verify(view(), fresh=fail)
         self.assertEqual(output.getvalue(), "")
+
+    async def test_cancel_during_each_read_stops_recovery(self):
+        for stage in ("observe", "reread"):
+            for failure in (False, True):
+                with self.subTest(stage=stage, failure=failure):
+                    entered = asyncio.Event()
+                    calls = []
+
+                    async def wait_for_cancel():
+                        entered.set()
+                        try:
+                            await asyncio.Event().wait()
+                        except asyncio.CancelledError:
+                            if failure:
+                                raise RuntimeError(BOX)
+
+                    async def observe(query):
+                        calls.append("observe")
+                        if stage == "observe":
+                            await wait_for_cancel()
+                        return replace(present(query), observed_ns=monotonic_ns())
+
+                    async def reread(request):
+                        calls.append("reread")
+                        if stage == "reread":
+                            await wait_for_cancel()
+                        return view(request)
+
+                    recovery = pr.ProvisionRecovery(rt.ReadOnlyRangeRuntime(observe), reread)
+                    task = asyncio.create_task(recovery.check(origin(), BOX, view(), monotonic_ns()+LIMIT_NS))
+                    await asyncio.wait_for(entered.wait(), 1)
+                    task.cancel()
+                    with self.assertRaises(asyncio.CancelledError) as caught:
+                        await task
+                    self.assertIsNone(caught.exception.__context__)
+                    self.assertEqual(caught.exception.args, ())
+                    self.assertEqual(task.cancelling(), 1)
+                    self.assertEqual(calls, ["observe"] if stage == "observe" else ["observe", "reread"])
+
+    async def test_cancellation_before_and_during_reread(self):
+        async def observe(query):
+            calls.append("observe")
+            asyncio.get_running_loop().call_soon(asyncio.current_task().cancel, BOX)
+            return replace(present(query), observed_ns=monotonic_ns())
+
+        async def reread(request):
+            calls.append("reread")
+            try:
+                await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                if stage == "inside":
+                    raise asyncio.CancelledError(BOX) from RuntimeError(BOX)
+                return view(request)
+
+        async def worker():
+            task = asyncio.current_task()
+            if stage == "before":
+                task.cancel(BOX)
+            if stage == "between":
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.sleep(0)
+            recovery = pr.ProvisionRecovery(rt.ReadOnlyRangeRuntime(observe), reread)
+            with self.assertRaises(asyncio.CancelledError) as caught:
+                await recovery.check(origin(), BOX, view(), monotonic_ns()+LIMIT_NS)
+            self.assertEqual(caught.exception.args, ())
+            self.assertIsNone(caught.exception.__context__)
+            self.assertIsNone(caught.exception.__cause__)
+            self.assertEqual(task.cancelling(), 2 if stage == "between" else 1)
+
+        for stage, count in (("before", 0), ("between", 1), ("inside", 2)):
+            calls = []
+            await asyncio.create_task(worker())
+            self.assertEqual(calls, ["observe", "reread"][:count])
+
+    async def test_reread_cancel_checkpoint_uses_existing_deadline(self):
+        calls = []
+
+        async def observe(query):
+            calls.append("observe")
+            return present(query)
+
+        async def reread(request):
+            calls.append("reread")
+            return view(request)
+
+        async def worker():
+            task = asyncio.current_task()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.sleep(0)
+            recovery = pr.ProvisionRecovery(rt.ReadOnlyRangeRuntime(observe), reread)
+            with patch.object(rt, "time") as clock, patch.object(pr, "time", clock):
+                clock.monotonic_ns.side_effect = (8, 9, 11, 12, LIMIT_NS, LIMIT_NS)
+                self.assertIs(await recovery.check(origin(), BOX, view(), LIMIT_NS), P.PENDING)
+            self.assertEqual((calls, task.cancelling()), (["observe"], 1))
+
+            calls.clear()
+            with patch.object(rt, "time") as clock, patch.object(pr, "time", clock):
+                # Reread resumes at 20, so checking at 15 is a clock reversal.
+                clock.monotonic_ns.side_effect = (8, 9, 11, 12, 20, 15)
+                self.assertIs(await recovery.check(origin(), BOX, view(), LIMIT_NS), P.PENDING)
+            self.assertEqual((calls, task.cancelling()), (["observe", "reread"], 1))
+
+        await asyncio.create_task(worker())
+
+    async def test_internal_reread_timeout_keeps_pending(self):
+        calls = []
+
+        async def observe(query):
+            calls.append("observe")
+            return replace(present(query), observed_ns=monotonic_ns())
+
+        async def reread(request):
+            calls.append("reread")
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                return view(request)
+
+        recovery = pr.ProvisionRecovery(rt.ReadOnlyRangeRuntime(observe), reread)
+        check = recovery.check(origin(), BOX, view(), monotonic_ns()+100_000_000)
+        self.assertIs(await asyncio.wait_for(check, 1), P.PENDING)
+        self.assertEqual(calls, ["observe", "reread"])
+
+    async def test_overlapping_checks_share_no_observation_or_reread(self):
+        for stage in ("crossed", "stale", "deadline"):
+            with self.subTest(stage=stage), patch.object(rt, "time") as clock, patch.object(pr, "time", clock):
+                clock.monotonic_ns.return_value = 10
+                observed, requests = [], []
+                replies = {}
+                observed_both = asyncio.Event()
+                read_both = asyncio.Event()
+
+                async def observe(query):
+                    name = asyncio.current_task().get_name()
+                    observed.append((name, query.request_id))
+                    if len(observed) == 2:
+                        observed_both.set()
+                    await observed_both.wait()
+                    if stage == "stale" and name == "first":
+                        return replace(present(query), observed_ns=9)
+                    return present(query)
+
+                async def reread(request):
+                    name = asyncio.current_task().get_name()
+                    requests.append((name, request))
+                    replies[name] = view(request)
+                    if stage == "stale":
+                        return replies[name]
+                    if len(replies) == 2:
+                        if stage == "deadline":
+                            clock.monotonic_ns.return_value = LIMIT_NS
+                        read_both.set()
+                    await read_both.wait()
+                    if stage == "deadline":
+                        return replies[name]
+                    return replies["second" if name == "first" else "first"]
+
+                recovery = pr.ProvisionRecovery(rt.ReadOnlyRangeRuntime(observe), reread)
+                budgets = (("first", LIMIT_NS), ("second", LIMIT_NS + 1))
+                tasks = [asyncio.create_task(recovery.check(origin(), BOX, view(), deadline), name=name)
+                         for name, deadline in budgets]
+                results = await asyncio.wait_for(asyncio.gather(*tasks), 1)
+                self.assertCountEqual([name for name, _ in observed], ["first", "second"])
+                self.assertEqual(len({rid for _, rid in observed}), 2)
+                expected = ["second"] if stage == "stale" else ["first", "second"]
+                self.assertCountEqual([name for name, _ in requests], expected)
+                self.assertEqual(len({rid for _, rid in requests}), len(expected))
+                self.assertEqual(results, [P.PENDING, P.PENDING if stage == "crossed" else P.ENDED_MATCH])
+
+    async def test_previous_read_replay_rejected_for_both_candidates(self):
+        for outcome, reply, expected in (("ended", present, P.ENDED_MATCH),
+                                         ("not_executed", absent, P.NOT_EXECUTED_ABSENT)):
+            with self.subTest(outcome=outcome), patch.object(rt, "time") as clock, patch.object(pr, "time", clock):
+                clock.monotonic_ns.return_value = 10
+                observations, requests, views = [], [], []
+
+                async def observe(query):
+                    observations.append(query.request_id)
+                    return reply(query)
+
+                async def reread(request):
+                    requests.append(request)
+                    views.append(view(request, outcome=outcome))
+                    # All facts and times still match. Only the request ID is stale.
+                    return views[0] if len(views) == 2 else views[-1]
+
+                recovery = pr.ProvisionRecovery(rt.ReadOnlyRangeRuntime(observe), reread)
+                for verdict in (expected, P.PENDING, expected):
+                    result = await recovery.check(origin(), BOX, view(outcome=outcome), LIMIT_NS)
+                    self.assertIs(result, verdict)
+                for calls in (observations, requests):
+                    self.assertEqual(len(calls), 3)
+                    self.assertEqual(len(set(calls)), 3)
