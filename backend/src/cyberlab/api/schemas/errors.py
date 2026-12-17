@@ -17,3 +17,10 @@ class ApiErrorBody(BaseModel):
 class ApiError(BaseModel):
     model_config = ConfigDict(extra="forbid")
     error: ApiErrorBody
+
+
+def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    """Document explicit route errors and the common client error envelope."""
+    # The 4XX fallback prevents FastAPI from documenting its built-in validation
+    # response instead of the platform's ApiError.
+    return {status: {"model": ApiError} for status in (*statuses, "4XX")}
