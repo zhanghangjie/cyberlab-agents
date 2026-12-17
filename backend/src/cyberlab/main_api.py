@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from cyberlab.api.middleware.errors import install_error_handlers
 from cyberlab.api.v1.admin_quotas import router as admin_quotas_router
+from cyberlab.api.v1.admin_sandboxes import router as admin_sandboxes_router
 from cyberlab.api.v1.admin_system_config import router as admin_config_router
 from cyberlab.api.v1.admin_users import router as admin_users_router
 from cyberlab.api.v1.admin_weights import router as admin_weights_router
@@ -53,6 +54,7 @@ def create_app(config_service_factory: Callable[[], ConfigService] = ConfigServi
     application.state.config_service_factory = config_service_factory
     install_error_handlers(application)
     application.include_router(admin_quotas_router, prefix="/api/v1")
+    application.include_router(admin_sandboxes_router, prefix="/api/v1")
     application.include_router(admin_config_router, prefix="/api/v1")
     application.include_router(admin_users_router, prefix="/api/v1")
     application.include_router(admin_weights_router, prefix="/api/v1")
