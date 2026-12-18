@@ -1,4 +1,4 @@
-"""§3.10.20: read only independently registered synthetic lifecycle cases."""
+"""§3.10.20–21: read only independently registered synthetic lifecycle cases."""
 import asyncio
 import io
 import sys
@@ -10,7 +10,11 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import test_runtime_provision_recovery as recovery
+import test_runtime_renewal_chain as chain
+import test_runtime_renewal_replay as replay
+import test_runtime_restart_evidence as restart
 import test_runtime_startup as start
+import test_runtime_stop_evidence as stop
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[2] / "src"), *sys.path]):
     from cyberlab.sandbox_manager import lifecycle_service as ls
@@ -172,4 +176,136 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
                     if field == "reread" and bad is None:
                         self.assertEqual([mode for mode, _ in self.calls], ["recover"])
             self.assertIs(ls.LifecycleService(fail).provision(KEY), S.PENDING)
+        self.assertEqual(output.getvalue(), "")
+
+
+R = ls.RestartCheck
+RENEW = replace(KEY, operation="renew")
+DESTROY = replace(KEY, operation="destroy", intent_id=stop.STOP)
+RECONCILE = replace(KEY, operation="reconcile", intent_id=stop.OTHER)
+
+
+def renewal_case():
+    data = replay.history()
+    proof = ls.RenewalEvidence(data["commits"], data["visible"])
+    return ls.RenewalCase(data["expected"], proof, data["as_of"])
+
+
+def stop_case():
+    return ls.RestartCase(stop.origin(), stop.sample(), stop.history(stop.sample(4)), stop.LATE)
+
+
+class LifecycleHistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.source = ls.LifecycleSource(self.read, self.unexpected, self.unexpected)
+        self.service = ls.LifecycleService(lambda intent: self.source)
+
+    def unexpected(self, query):
+        self.calls.append("unexpected")
+        raise AssertionError("unexpected async reader call")
+
+    def read(self, mode, request):
+        self.calls.append(mode)
+        return ls.LifecycleRead(request, self.registered, self.data)
+
+    def verify(self, key, case, result, registered=None):
+        self.calls.clear()
+        self.registered = replace(key) if registered is None else registered
+        self.data = case
+        self.assertIs(getattr(self.service, key.operation)(key), result)
+        self.assertEqual(self.calls, [key.operation])
+
+    def test_renew_replays_only_bound_history_even_after_expiry(self):
+        case = renewal_case()
+        self.assertGreater(case.as_of, case.expected.after.lease_expires_at)
+        self.verify(RENEW, case, replay.OK)
+        for name in ("intent_id", "caller", "request_ref"):
+            other = replace(RENEW, **{name: uuid4()})
+            self.verify(other, case, replay.WAIT)
+            self.verify(RENEW, case, replay.WAIT, registered=other)
+        for evidence in (None, object(), replace(case.evidence, commits=()), replace(case.evidence, visible=None)):
+            self.verify(RENEW, replace(case, evidence=evidence), replay.WAIT)
+        self.verify(RENEW, replace(case, as_of=True), replay.WAIT)
+        self.verify(RENEW, stop_case(), replay.WAIT)
+
+    def test_destroy_requires_first_intent_not_later_competitor(self):
+        case = stop_case()
+        self.verify(DESTROY, case, R.STOP_RECORDED)
+        self.verify(replace(DESTROY, intent_id=stop.OTHER), case, R.PENDING)
+        later = stop.sample(stop_reason="ttl", stop_intent_id=stop.OTHER)
+        for bad in (replace(case, snapshot=later), replace(case, history=stop.history(later)),
+                    replace(case, history=stop.StopHistory((), ())), replace(case, history="no_renewals")):
+            self.verify(DESTROY, bad, R.PENDING)
+            self.verify(RECONCILE, bad, R.PENDING)
+        self.verify(DESTROY, case, R.PENDING, registered=replace(DESTROY, caller=uuid4()))
+
+    def test_stopped_reconciliation_never_walks_lease_chain(self):
+        case = stop_case()
+        with patch.object(ls, "check_renewal_chain", wraps=ls.check_renewal_chain) as renewals:
+            self.verify(RECONCILE, case, R.STOP_RECORDED)
+            self.verify(replace(RECONCILE, intent_id=stop.STOP), case, R.PENDING)
+            for history in (None, chain.history(chain.ONE, chain.TWO), "no_renewals"):
+                self.verify(RECONCILE, replace(case, history=history), R.PENDING)
+            renewals.assert_not_called()
+
+    def test_no_renewals_requires_explicit_confirmation_and_initial_projection(self):
+        for pair, same in restart.PAIRS:
+            for seconds, result in ((2, same), (51, R.HEARTBEAT), (121, R.TTL)):
+                now = restart.T0 + seconds * restart.S
+                case = ls.RestartCase(restart.original(pair), restart.snapshot(now, pair), "no_renewals", now)
+                self.verify(RECONCILE, case, result)
+                for history in (None, "", restart.Text("no_renewals"), stop.history(), chain.history()):
+                    self.verify(RECONCILE, replace(case, history=history), R.PENDING)
+                self.verify(DESTROY, case, R.PENDING)
+
+    def test_renewal_chain_must_match_latest_locked_lease_no_fallback(self):
+        for pair, same in restart.PAIRS:
+            history = chain.history(chain.ONE, chain.TWO, pair=pair)
+            for seconds, result in ((121, same), (131, R.HEARTBEAT), (201, R.TTL)):
+                now = seconds * chain.S
+                case = ls.RestartCase(chain.original(pair), chain.snapshot(now, pair), history, now)
+                self.verify(RECONCILE, case, result)
+                for bad in (None, "no_renewals", chain.history(chain.ONE, pair=pair),
+                            replace(history, entries=history.entries[-1:])):
+                    self.verify(RECONCILE, replace(case, history=bad), R.PENDING)
+                stale = chain.snapshot(now, pair, activity=50, committed=65, tx=history.entries[0].visible.tx)
+                self.verify(RECONCILE, replace(case, snapshot=stale), R.PENDING)
+                self.verify(RECONCILE, replace(case, as_of=now+1), R.PENDING)
+
+    def test_pending_projection_stops_before_history(self):
+        case = stop_case()
+        stale = replace(case, as_of=case.as_of + 1)
+        with patch.object(ls, "check_stop_evidence", wraps=ls.check_stop_evidence) as stops:
+            self.verify(RECONCILE, stale, R.PENDING)
+            stops.assert_not_called()
+
+    def test_generation_and_request_mismatch(self):
+        for key, data, pending in ((RENEW, renewal_case(), replay.WAIT),
+                                   (DESTROY, stop_case(), R.PENDING), (RECONCILE, stop_case(), R.PENDING)):
+            self.verify(replace(key, binding=replace(key.binding, generation=uuid4())), data, pending)
+            self.verify(key, data, pending, registered=replace(key, request_ref=uuid4()))
+
+    def test_authority_loss_and_replacement_including_before_return(self):
+        self.data = stop_case()
+        for key in (DESTROY, RECONCILE):
+            self.registered = replace(key)
+            for index in range(3):
+                for changed in ((None, replace(self.source)) if index else (None,)):
+                    self.calls.clear()
+                    sources = iter([self.source] * index + [changed])
+                    service = ls.LifecycleService(lambda intent: next(sources))
+                    self.assertIs(getattr(service, key.operation)(key), R.PENDING)
+                    self.assertEqual(self.calls, [key.operation] if index else [])
+
+    def test_read_exceptions_do_not_escape(self):
+        def fail(mode, request):
+            raise RuntimeError(recovery.BOX)
+
+        self.source = replace(self.source, read=fail)
+        output = io.StringIO()
+        with redirect_stdout(output), redirect_stderr(output), self.assertNoLogs():
+            self.assertIs(self.service.renew(RENEW), replay.WAIT)
+            self.assertIs(self.service.destroy(DESTROY), R.PENDING)
+            self.assertIs(self.service.reconcile(RECONCILE), R.PENDING)
         self.assertEqual(output.getvalue(), "")

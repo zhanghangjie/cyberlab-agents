@@ -1,14 +1,19 @@
-"""§3.10.20: read-only lifecycle review, without execution or replay authority."""
+"""§3.10.20–21: read-only lifecycle review, without execution or replay authority."""
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID, uuid4
 
 from .lease import _range
 from .provision_recovery import ProvisionCheck, ProvisionRecovery, ProvisionView
 from .recovery import _uuid
+from .renewal_chain import RenewalEvidence, RenewalHistory, check_renewal_chain
+from .renewal_replay import RenewalCheck, RenewalRecord, verify_renewal_replay
+from .restart_evidence import RestartCheck, RestartOrigin, RestartSnapshot, check_restart
 from .runtime import ObservationQuery, ObservationSample, ReadOnlyRangeRuntime, RuntimeBinding
 from .startup import StartCheck, StartOrigin, StartSnapshot, _origin_ok, check_start
+from .stop_evidence import StopHistory, check_stop_evidence
 from .verifier_source import _distinct
 
 
@@ -36,10 +41,25 @@ class RecoveryCase:
 
 
 @dataclass(frozen=True, slots=True, repr=False)
+class RenewalCase:
+    expected: RenewalRecord
+    evidence: RenewalEvidence
+    as_of: int
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class RestartCase:
+    origin: RestartOrigin
+    snapshot: RestartSnapshot
+    history: StopHistory | RenewalHistory | Literal["no_renewals"]
+    as_of: int
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class LifecycleRead:
     read_id: UUID
     key: LifecycleKey
-    data: StartCase | RecoveryCase
+    data: StartCase | RecoveryCase | RenewalCase | RestartCase
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -58,6 +78,27 @@ def _matches(origin, key):
     return _origin_ok(origin) and LifecycleKey(
         origin.binding, origin.intent_id, origin.operation, origin.caller, origin.request_ref
     ) == key
+
+
+def _reconcile(key: LifecycleKey, case: RestartCase) -> RestartCheck:
+    origin, snapshot, history, at = case.origin, case.snapshot, case.history, case.as_of
+    result = check_restart(origin, snapshot, at)
+    if result is RestartCheck.PENDING or origin.lease.binding != key.binding:
+        return RestartCheck.PENDING
+    if result is RestartCheck.STOP_RECORDED:
+        if type(history) is not StopHistory or snapshot.record.stop_intent_id == key.intent_id:
+            return RestartCheck.PENDING
+        return check_stop_evidence(origin, snapshot, history, at)
+
+    if result not in (RestartCheck.SAME_READY, RestartCheck.SAME_RUNNING, RestartCheck.TTL, RestartCheck.HEARTBEAT):
+        return RestartCheck.PENDING
+    if type(history) is RenewalHistory:
+        if check_renewal_chain(origin, snapshot, history, at) is result:
+            return result
+    elif type(history) is str and history == "no_renewals":
+        if snapshot.record.lease.last_heartbeat_at is None:
+            return result
+    return RestartCheck.PENDING
 
 
 class LifecycleService:
@@ -147,3 +188,51 @@ class LifecycleService:
             return result
         except Exception:
             return ProvisionCheck.PENDING
+
+    def renew(self, key: LifecycleKey) -> RenewalCheck:
+        """Check the prior transaction even when its lease has since expired."""
+        try:
+            row, check, _, _ = self._open(key, "renew", RenewalCase)
+            case = row.data
+            record, proof = case.expected, case.evidence
+            if type(proof) is not RenewalEvidence:
+                return RenewalCheck.PENDING
+            result = verify_renewal_replay(record, proof.commits, proof.visible, case.as_of)
+            if result is not RenewalCheck.RECORDED:
+                return RenewalCheck.PENDING
+            registered = LifecycleKey(
+                record.origin.binding, record.intent_id, record.operation, record.caller, record.request_ref
+            )
+            if registered != key:
+                return RenewalCheck.PENDING
+            check()
+            return result
+        except Exception:
+            return RenewalCheck.PENDING
+
+    def destroy(self, key: LifecycleKey) -> RestartCheck:
+        """Only the original stop intent may match the first recorded stop."""
+        try:
+            row, check, _, _ = self._open(key, "destroy", RestartCase)
+            case = row.data
+            if type(case.history) is not StopHistory:
+                return RestartCheck.PENDING
+            result = check_stop_evidence(case.origin, case.snapshot, case.history, case.as_of)
+            if result is not RestartCheck.STOP_RECORDED or case.origin.lease.binding != key.binding:
+                return RestartCheck.PENDING
+            if case.snapshot.record.stop_intent_id != key.intent_id:
+                return RestartCheck.PENDING
+            check()
+            return result
+        except Exception:
+            return RestartCheck.PENDING
+
+    def reconcile(self, key: LifecycleKey) -> RestartCheck:
+        try:
+            row, check, _, _ = self._open(key, "reconcile", RestartCase)
+            result = _reconcile(key, row.data)
+            if result is not RestartCheck.PENDING:
+                check()
+            return result
+        except Exception:
+            return RestartCheck.PENDING
