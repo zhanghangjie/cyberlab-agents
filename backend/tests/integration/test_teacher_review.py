@@ -16,6 +16,7 @@ from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.common.db.repositories import teacher_review as review
 from cyberlab.common.db.repositories.reports import ReportDenied
+from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.jwt import create_access_token
 from cyberlab.domain.auth.password import DUMMY_PASSWORD_HASH
 
@@ -144,3 +145,34 @@ async def test_dynamic_deadline_and_atomic_failure(draft, attempt, monkeypatch):
         assert not await db.scalar(text("SELECT count(*) FROM evaluation_revisions"))
         assert not await db.scalar(text("SELECT count(*) FROM events WHERE event_type='evaluation.teacher_reviewed'"))
     assert not events and (await attempt())[0].version == 2
+
+
+@pytest.mark.parametrize("name", ["evaluation.teacher_reviewed", "evaluation.confirmed"])
+@pytest.mark.parametrize("match", ["both", "aggregate", "payload", "neither"])
+async def test_prior_review_event(draft, attempt, name, match):
+    send, engine, _, confirm, _, grade, notices = draft
+    assert (await send("POST", confirm)).status_code == 200
+    notices.clear()
+    eid, other = grade["evaluation_id"], "evl_" + "6" * 26
+    aggregate = eid if match in ("both", "aggregate") else other
+    payload = dict(evaluation_id=eid if match in ("both", "payload") else other, version=2, weighted_total=40)
+    if name == "evaluation.teacher_reviewed":
+        payload["revision_kind"] = "initial_review"
+    async with engine.begin() as db:
+        await db.execute(Event.__table__.insert().values(
+            event_id="evt_" + "6" * 26, event_type=name, aggregate_type="evaluation",
+            aggregate_id=aggregate, session_id=grade["session_id"], actor_id="t1",
+            visibility="student", payload_json=payload,
+        ))
+        count = await db.scalar(text("SELECT count(*) FROM events"))
+    if match == "neither":
+        saved, sequences = await attempt()
+        assert saved.version == 2 and len(sequences) == 2
+        return
+    with pytest.raises(ValueError):
+        await attempt()
+    async with engine.connect() as db:
+        assert (await db.execute(text("SELECT * FROM evaluations"))).mappings().one() == grade
+        assert not await db.scalar(text("SELECT count(*) FROM evaluation_revisions"))
+        assert await db.scalar(text("SELECT count(*) FROM events")) == count
+        assert not notices
