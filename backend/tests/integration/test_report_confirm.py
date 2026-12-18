@@ -10,6 +10,7 @@ from test_log_session_start import log_api as log_api
 from test_report_generate import PROBE, rejected, report_ready as report_ready
 
 from cyberlab.api.v1 import reports
+from cyberlab.db.models.events import Event
 from cyberlab.dispatcher import worker
 
 
@@ -57,6 +58,42 @@ async def test_owner_freezes_once(draft):
             SELECT actor_id,visibility,session_id,aggregate_type,aggregate_id,payload_json FROM events
             WHERE event_type='report.student_confirmed'
         """))).one() == ("s1", "teacher", grade["session_id"], "report", rid, dict(report_id=rid, version=1))
+
+
+@pytest.mark.parametrize("match", ["both", "aggregate", "payload", "neither"])
+async def test_draft_with_existing_confirmation_evidence(draft, match):
+    send, engine, _, confirm, card, grade, notices = draft
+    rid = card["report_id"]
+    other = "rpt_" + "6" * 26
+    aggregate = rid if match in ("both", "aggregate") else other
+    payload = rid if match in ("both", "payload") else other
+    async with engine.begin() as db:
+        await db.execute(Event.__table__.insert().values(
+            event_id="evt_" + "6" * 26, event_type="report.student_confirmed", aggregate_type="report",
+            aggregate_id=aggregate, session_id=grade["session_id"], actor_id=card["student_id"],
+            visibility="teacher", payload_json={"report_id": payload, "version": 1},
+        ))
+        before = (await db.execute(text("SELECT * FROM reports"))).mappings().one()
+
+    reply = await send("POST", confirm, headers=[("Idempotency-Key", "report-confirm:" + rid)])
+    if match == "neither":
+        assert reply.status_code == 200 and reply.json() == card | {"report_status": "student_confirmed"}
+        assert notices == ["report.student_confirmed"]
+    else:
+        rejected(reply, 500, "INTERNAL_ERROR")
+        assert not notices
+
+    async with engine.connect() as db:
+        after = (await db.execute(text("SELECT * FROM reports"))).mappings().one()
+        assert after == (dict(before, status="student_confirmed") if match == "neither" else before)
+        rows = (await db.execute(text("""
+            SELECT aggregate_id, payload_json FROM events
+            WHERE event_type='report.student_confirmed' ORDER BY seq
+        """))).all()
+        expected = [(aggregate, {"report_id": payload, "version": 1})]
+        if match == "neither":
+            expected.append((rid, {"report_id": rid, "version": 1}))
+        assert rows == expected
 
 
 async def test_history_and_waiting_revocation(draft):
