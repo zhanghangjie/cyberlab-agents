@@ -167,7 +167,8 @@ async def _notify_review(sequences):
             continue
 
 
-@review_router.post("/evaluations/{evaluation_id}/teacher-review", response_model=EvaluationView, openapi_extra={
+@review_router.post("/evaluations/{evaluation_id}/teacher-review", response_model=EvaluationView,
+                    responses=error_responses(400, 401, 403, 409, 500), openapi_extra={
     "parameters": [{
         "in": "header", "name": "Idempotency-Key", "required": False,
         "schema": {"type": "string", "minLength": 1},

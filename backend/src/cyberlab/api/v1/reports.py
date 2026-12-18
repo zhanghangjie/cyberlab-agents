@@ -37,7 +37,8 @@ def _task_response(task, rid):
     ))
 
 
-@router.post("/sessions/{session_id}/reports", response_model=ReportTaskResponse, status_code=202, openapi_extra={
+@router.post("/sessions/{session_id}/reports", response_model=ReportTaskResponse, status_code=202,
+             responses=error_responses(400, 401, 403, 404, 409, 500), openapi_extra={
     "parameters": [{
         "in": "header", "name": "Idempotency-Key", "required": False,
         "schema": {"type": "string", "minLength": 1},
@@ -166,7 +167,8 @@ async def _has_body(request: Request) -> bool:
     return False
 
 
-@router.post("/reports/{report_id}/confirm", response_model=ReportView, openapi_extra={
+@router.post("/reports/{report_id}/confirm", response_model=ReportView,
+             responses=error_responses(400, 401, 403, 409, 500), openapi_extra={
     "parameters": [{
         "in": "header", "name": "Idempotency-Key", "required": False,
         "schema": {"type": "string", "minLength": 1},
