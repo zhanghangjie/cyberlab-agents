@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, fields
 
+from runtime_handoff_evidence import Handoff, handoff_progress
+
 
 @dataclass(frozen=True)
 class Admission:
@@ -18,7 +20,7 @@ class Admission:
     target: str
     provisioned: tuple  # after commit: session, sandbox, generation, credential, scope
     writes: tuple
-    original_score: int
+    original_score: int | None
     inherited: tuple
 
 
@@ -32,7 +34,8 @@ def _complete(a, number, old):
     if len(a.provisioned) != 5 or not _strings(a.provisioned[:4], 4):
         return False
     session, box, generation, credential, scope = a.provisioned
-    if (scope != a.scope or box == "box" or generation == "g1" or credential == "credential1"
+    if (not _strings(scope, 4) or scope != a.scope or box == "box" or generation == "g1"
+            or credential == "credential1"
             or session != a.target or session in old or len(set(a.provisioned[:4])) != 4):
         return False
     if not all(w[0] == a.transaction for w in a.writes):
@@ -45,6 +48,45 @@ def _complete(a, number, old):
 
 def matches_rebuild(history, requests):
     """Fixed original scope, identity and score. Inputs reflect each post-lock snapshot."""
+    return _matches_rebuild(history, requests, 84, set())
+
+
+def matches_linked_rebuild(loss, scans, history, requests, visible_counts):
+    """Each count is the independently verified prefix visible at this request's lock."""
+    progress = handoff_progress(loss, scans)
+    if progress is None or progress[0] not in (Handoff.PENDING, Handoff.HANDED):
+        return False
+    if loss.binding != ("old", "box", "g1", "student", "loss"):
+        return False
+    if (type(visible_counts) is not tuple or type(requests) is not tuple
+            or len(visible_counts) != len(requests)):
+        return False
+    first_abort = progress[1]
+    snapshots = []
+    previous = 0
+    for count in visible_counts:
+        if type(count) is not int or not previous <= count <= len(scans):
+            return False
+        previous = count
+        handed = first_abort is not None and first_abort <= count
+        snapshots.append(("aborted", "handed") if handed else (loss.locked[1], "pending"))
+    transactions = {loss.transaction, *(s.transaction for s in scans)}
+    score = loss.grade[2] if loss.grade else None
+    return _matches_rebuild(history, requests, score, transactions, snapshots)
+
+
+def _valid_admission(a, score):
+    if type(a) is not Admission:
+        return False
+    for field in fields(Admission):
+        expected = type(score) if field.name == "original_score" else field.type
+        if type(getattr(a, field.name, ...)) is not expected:
+            return False
+    return (a.original_score == score
+            and all(type(v) is str for row in (a.scope, a.loss, a.released) for v in row))
+
+
+def _matches_rebuild(history, requests, score, transactions, snapshots=None):
     if type(history) is not tuple or type(requests) is not tuple or not requests:
         return False
     old, numbers = set(), set()
@@ -56,17 +98,15 @@ def matches_rebuild(history, requests):
         numbers.add(row[1])
     if "old" not in old:
         return False
-    transactions = set()
     prior = {"old-key": ("", "old")}
     successor = None
-    for a in requests:
-        if type(a) is not Admission or any(type(getattr(a, f.name)) is not f.type for f in fields(a)):
+    for index, a in enumerate(requests):
+        if not _valid_admission(a, score):
             return False
         if not a.transaction or a.transaction in transactions or not a.key or a.inherited:
             return False
         transactions.add(a.transaction)
-        if a.original_score != 84 or len(a.available) != 4 or not all(
-                type(v) is int and v >= 0 for v in a.available):
+        if len(a.available) != 4 or not all(type(v) is int and v >= 0 for v in a.available):
             return False
         owner = ("student", "class", "assignment", "scenario")
         if not a.authorized or not a.window_open or a.scope != owner or (a.source and a.source not in old):
@@ -74,8 +114,18 @@ def matches_rebuild(history, requests):
         elif a.key in prior:
             source, previous = prior[a.key]
             result, target = ("read", previous) if a.source == source else ("key_conflict", "")
+            if snapshots is not None and result == "read" and source == "old":
+                # Replay need not fetch cleanup or quota again. Reject contradictory evidence.
+                if (snapshots[index] != ("aborted", "handed")
+                        or (a.loss and a.loss != ("old", "box", "g1", "loss", *snapshots[index]))
+                        or (a.released and a.released[:2] != ("box", "g1"))):
+                    return False
         elif a.source != "old":
             result, target = "denied", ""
+        elif snapshots is not None and (
+                a.loss != ("old", "box", "g1", "loss", *snapshots[index])
+                or a.released[:2] != ("box", "g1")):
+            return False
         elif (successor or a.loss != ("old", "box", "g1", "loss", "aborted", "handed")
               or a.released != ("box", "g1", "absent", "no_pending", "slot_returned", "visible")):
             result, target = "conflict", ""
