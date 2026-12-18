@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Annotated
 
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from cyberlab.api.middleware.errors import PlatformError
 from cyberlab.common.db.repositories import UsersRepository
+from cyberlab.common.db.repositories.evaluation_read import begin_snapshot
 from cyberlab.db.models.users import User
 from cyberlab.db.session import SessionFactory
 from cyberlab.domain.auth.jwt import TokenError, decode_access_token, password_fingerprint_matches
@@ -41,12 +43,31 @@ async def get_current_user(
     session: AsyncSession = Depends(get_db_session, scope="function"),
 ) -> UserView:
     """解析 Bearer JWT 后回查 DB 的 status/role；授权只用 DB 值（B-08）。"""
+    return await _authenticated_user(request, credentials, session, snapshot=False)
+
+
+async def get_snapshot_user(
+    request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    session: AsyncSession = Depends(get_db_session, scope="function"),
+) -> UserView:
+    """Authenticate and read history under the same read-only snapshot."""
+    return await _authenticated_user(request, credentials, session, snapshot=True)
+
+
+SnapshotUser = Annotated[UserView, Depends(get_snapshot_user)]
+
+
+async def _authenticated_user(
+    request: Request, credentials: HTTPAuthorizationCredentials | None, session: AsyncSession, *, snapshot: bool,
+) -> UserView:
     if credentials is None:
         raise PlatformError(401, "UNAUTHENTICATED", "Authentication required")
     try:
         payload = decode_access_token(credentials.credentials)
     except TokenError as exc:
         raise PlatformError(401, exc.code, "Authentication failed") from None
+    if snapshot:
+        await begin_snapshot(session)
     user = await UsersRepository(session).get_by_id(str(payload["sub"]))
     if user is None:
         raise PlatformError(401, "UNAUTHENTICATED", "Authentication required")
