@@ -1,24 +1,20 @@
 """Assignment write contracts (phase2 §§3.3.6, 3.5)."""
-import re
-from datetime import UTC, datetime
+from datetime import datetime
 
 from pydantic import Field, field_validator
 
 from cyberlab.api.schemas.classes import AssignmentStatus, _reject_nul
+from cyberlab.common.instants import input_instant
 from cyberlab.domain.auth.models import ContractModel
 
 
 def _utc_time(value: object) -> datetime | None:
     if value is None:
         return None
-    # fromisoformat accepts arbitrary separators and normalizes overflowing offset minutes.
-    if not isinstance(value, str) or not re.fullmatch(
-        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.,][0-9]+)?)?"
-        r"(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])", value,
-    ):
+    if not isinstance(value, str) or "T" not in value:
         raise ValueError("Expected ISO-8601 timestamp with timezone")
     try:
-        return datetime.fromisoformat(value).astimezone(UTC)
+        return input_instant(value)
     except OverflowError:
         raise ValueError("Timestamp out of range") from None
 

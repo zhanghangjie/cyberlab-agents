@@ -1,10 +1,10 @@
 """Session start request and response contracts (phase2 §3.5)."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
-from cyberlab.common.instants import INSTANT as _INSTANT, stored_instant as _instant
+from cyberlab.common.instants import input_instant as _list_instant, stored_instant as _instant
 from cyberlab.domain.auth.models import ContractModel
 
 
@@ -113,29 +113,6 @@ class LogDatasetView(ContractModel):
 class SuspiciousSource(ContractModel):
     source_ip: str
     reason: str = Field(min_length=1, max_length=500)
-
-
-def _list_instant(raw: str) -> datetime:
-    """Section 3.3.1: an ISO fraction applies to the least significant supplied unit."""
-    match = _INSTANT.fullmatch(raw) if isinstance(raw, str) else None
-    if not match:
-        raise ValueError
-    fraction = match["fraction"]
-    clock_digits = len(match["clock"].replace(":", ""))
-    if not fraction or clock_digits == 6:
-        return _instant(raw)
-
-    # fromisoformat reads even a fractional hour or minute as fractional seconds.
-    whole = raw[:match.end("clock")] + raw[match.end("fraction"):]
-    local = datetime.fromisoformat(whole)
-    if local.tzinfo is None:
-        raise ValueError
-    unit_us = 3_600_000_000 if clock_digits == 2 else 60_000_000
-    micros = 0
-    # Multiply decimal digits from right to left, keeping only the integer carry.
-    for digit in reversed(fraction):
-        micros = (int(digit) * unit_us + micros) // 10
-    return (local + timedelta(microseconds=micros)).astimezone(timezone.utc)
 
 
 # Only server-side readback of persisted items may use the historical parser.
