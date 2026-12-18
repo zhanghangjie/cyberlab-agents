@@ -88,6 +88,20 @@ async def test_publish_close_and_reopen(publish, settings_api, monkeypatch):
         assert event.payload_json == {"operation": "patch" if i else "create", "changed_fields": changed}
 
 
+async def test_fractional_window_uses_actual_instants(publish):
+    write, engine = publish
+    draft = await write(BODY | {"start_at": "2099-01-01T00.5+01:00", "due_at": "20990101T0030,5+0100"})
+    key = draft["assignment_id"]
+    assert draft["start_at"] == "2098-12-31T23:30:00Z"
+    assert draft["due_at"] == "2098-12-31T23:30:30Z"
+    before = await state(engine)
+    assert await write({"start_at": "20981231T233000Z", "due_at": "2098-12-31T23:30.5Z"}, key) == draft
+    assert await state(engine) == before
+    for patch in ({"start_at": "20981231T2330.5Z"}, {"due_at": "2098-12-31T23:29.9Z"}):
+        assert (await write(patch, key, expected=400))["error"]["code"] == "VALIDATION_ERROR"
+        assert await state(engine) == before
+
+
 async def test_denied_writes_leave_no_history(publish):
     write, engine = publish
     key = (await write(BODY))["assignment_id"]
