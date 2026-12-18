@@ -14,14 +14,32 @@ def _check(valid):
         raise ValueError("Invalid review record")
 
 
-async def verify_confirmation(db, row, report):
+def check_confirmation_status(report):
     _check(report.status == "student_confirmed")
-    await verify_report(db, row, report)
-    events = (await db.execute(text("""
+
+
+async def _confirmation_events(db, report_id):
+    return (await db.execute(text("""
         SELECT aggregate_type, aggregate_id, session_id, actor_id, visibility, payload_json
         FROM events WHERE event_type='report.student_confirmed'
           AND (aggregate_id=:rid OR payload_json->>'report_id'=:rid) LIMIT 2
-    """), {"rid": report.report_id})).all()
+    """), {"rid": report_id})).all()
+
+
+async def verify_new_confirmation(db, row, report):
+    """While holding the report lock, reject a draft with prior confirmation evidence."""
+    await verify_report(db, row, report)
+    _check(not await _confirmation_events(db, report.report_id))
+
+
+async def verify_confirmation(db, row, report):
+    check_confirmation_status(report)
+    await verify_report(db, row, report)
+    events = await _confirmation_events(db, report.report_id)
+    check_confirmation_events(report, events)
+
+
+def check_confirmation_events(report, events):
     _check(len(events) == 1)
     event = events[0]
     _check(event[:5] == ("report", report.report_id, report.session_id, report.student_id, "teacher"))
@@ -40,13 +58,23 @@ def _revision(raw):
     return data
 
 
-async def verify_review(db, row, report):
+def check_review_header(row):
     _check(row.version == 2 and row.status == "confirmed" and row.confirmed_at and row.evaluator_teacher_id)
+
+
+async def verify_review(db, row, report):
+    check_review_header(row)
     revisions = (await db.execute(text("""
         SELECT revision_id, teacher_id, created_at, revision_kind, reason,
                CAST(old_scores_json AS text) AS prior, CAST(new_scores_json AS text) AS final
         FROM evaluation_revisions WHERE evaluation_id=:eid LIMIT 2
     """), {"eid": row.evaluation_id})).all()
+    before = check_review_revisions(row, revisions)
+    await verify_confirmation(db, before, report)
+    return before
+
+
+def check_review_revisions(row, revisions):
     _check(len(revisions) == 1)
     revision = revisions[0]
     _check(re.fullmatch(r"rev_[0-7][0-9A-HJKMNP-TV-Z]{25}", revision.revision_id))
@@ -63,5 +91,4 @@ async def verify_review(db, row, report):
     manual = {key: new["scores"][key] for key in MANUAL}
     supplement = row.practical_score if before.status == "missing_evidence" else None
     _check(score_review(old, manual, supplement, row.comment_text) == new)
-    await verify_confirmation(db, before, report)
     return before
