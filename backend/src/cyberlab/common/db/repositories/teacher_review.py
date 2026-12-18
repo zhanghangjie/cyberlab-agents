@@ -54,7 +54,13 @@ async def initial_review(db, user, eid, reauthenticate, keys, expected, manual, 
     if not reports or reports[0].status != "student_confirmed":
         raise ReportDenied("REPORT_NOT_CONFIRMED")
     await verify_confirmation(db, row, reports[0])
-    if await db.scalar(text("SELECT 1 FROM evaluation_revisions WHERE evaluation_id=:eid"), {"eid": eid}):
+    if await db.scalar(text("""
+        SELECT 1 FROM evaluation_revisions WHERE evaluation_id=:eid
+        UNION ALL
+        SELECT 1 FROM events WHERE event_type IN ('evaluation.teacher_reviewed', 'evaluation.confirmed')
+          AND (aggregate_id=:eid OR payload_json->>'evaluation_id'=:eid)
+        LIMIT 1
+    """), {"eid": eid}):
         raise ValueError
     old = snapshot(row)
     try:
