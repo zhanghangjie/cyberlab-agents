@@ -33,6 +33,25 @@ class HistoryErrorContractTests(unittest.TestCase):
                     else:
                         self.assertNotEqual(schema.get("$ref"), "#/components/schemas/ApiError")
 
+    def test_write_errors(self):
+        common = {400, 401, 403, 409, 500}
+        matrix = {
+            "/sessions": (202, "StartSessionResponse", common | {404, 422, 429, 503}),
+            "/sessions/{session_id}/end": (202, "SessionView", common | {422, 503}),
+            "/sessions/{session_id}/log-analysis/submissions": (201, "LogAnalysisSubmissionView", common | {422, 503}),
+            "/sessions/{session_id}/reports": (202, "ReportTaskResponse", common | {404}),
+            "/reports/{report_id}/confirm": (200, "ReportView", common),
+            "/evaluations/{evaluation_id}/teacher-review": (200, "EvaluationView", common),
+        }
+        for path, (success, model, statuses) in matrix.items():
+            with self.subTest(path=path):
+                responses = self.spec["paths"]["/api/v1" + path]["post"]["responses"]
+                self.assertEqual(set(responses), {str(success), "4XX"} | set(map(str, statuses)))
+                for status, response in responses.items():
+                    schema = response["content"]["application/json"]["schema"]
+                    expected = model if status == str(success) else "ApiError"
+                    self.assertEqual(schema, {"$ref": "#/components/schemas/" + expected})
+
     def test_error_envelope(self):
         schemas = self.spec["components"]["schemas"]
         for name, keys in (("ApiError", {"error"}),

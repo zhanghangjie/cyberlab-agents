@@ -63,7 +63,8 @@ async def _create_log_run(db, student_id, assignment_id, digest, admission: LogA
     return session, await append_event(db, event)
 
 
-@router.post("", response_model=StartSessionResponse, status_code=202, openapi_extra={
+@router.post("", response_model=StartSessionResponse, status_code=202,
+             responses=error_responses(400, 401, 403, 404, 409, 422, 429, 500, 503), openapi_extra={
     "parameters": [{
         "in": "header", "name": "Idempotency-Key", "required": False,
         "schema": {"type": "string", "minLength": 8, "maxLength": 64},
@@ -274,7 +275,8 @@ def _is_replay(last: dict | None, client_seq: int, items: dict) -> bool:
     raise PlatformError(409, "IDEMPOTENCY_CONFLICT", "Submission conflict")
 
 
-@router.post("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView, status_code=201)
+@router.post("/{session_id}/log-analysis/submissions", response_model=LogAnalysisSubmissionView, status_code=201,
+             responses=error_responses(400, 401, 403, 409, 422, 500, 503))
 async def submit_log(session_id: str, body: LogAnalysisSubmissionRequest, request: Request, user: CurrentUser,
                      db: Database, tasks: BackgroundTasks) -> LogAnalysisSubmissionView:
     if user.role != "student":
@@ -316,7 +318,8 @@ async def submit_log(session_id: str, body: LogAnalysisSubmissionRequest, reques
     return _submission_view(run, run.state_json)
 
 
-@router.post("/{session_id}/end", response_model=SessionView, status_code=202)
+@router.post("/{session_id}/end", response_model=SessionView, status_code=202,
+             responses=error_responses(400, 401, 403, 409, 422, 500, 503))
 async def end_session(session_id: str, body: EndSessionRequest, request: Request, user: CurrentUser,
                       db: Database, tasks: BackgroundTasks) -> SessionView:
     if user.role != "student":
