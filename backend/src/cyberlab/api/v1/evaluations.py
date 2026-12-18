@@ -1,26 +1,28 @@
-"""Read the two R-056 detail views under one authentication and data snapshot."""
+"""Log evaluation reads under one authentication and data snapshot per request."""
 import json
+from base64 import urlsafe_b64encode
 from decimal import Decimal
+from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 
 from cyberlab.api import deps
 from cyberlab.api.middleware.errors import PlatformError
+from cyberlab.api.schemas.errors import error_responses
 from cyberlab.api.schemas.evaluations import EvaluationView, ScoreSet, TeacherReviewRequest, WeightSet
-from cyberlab.api.v1.classes import CurrentUser, Database
-from cyberlab.common.db.repositories.evaluation_read import begin_snapshot, read_evaluation
+from cyberlab.api.schemas.classes import Page
+from cyberlab.api.schemas.sessions import _list_instant
+from cyberlab.api.v1.classes import CurrentUser, Database, Limit, _after, _class
+from cyberlab.common.db.repositories.classes import ClassesRepository
+from cyberlab.common.db.repositories.evaluation_batch import verify_review_batch
+from cyberlab.common.db.repositories.evaluation_read import list_class_evaluations, read_evaluation
 from cyberlab.common.db.repositories.evaluation_review import verify_review
 from cyberlab.common.db.repositories.reports import ReportDenied, linked_report
 from cyberlab.common.db.repositories.teacher_review import initial_review
 from cyberlab.events import bus
 
 
-async def _snapshot(db: Database) -> None:
-    # Router dependencies run before CurrentUser's first database lookup.
-    await begin_snapshot(db)
-
-
-router = APIRouter(dependencies=[Depends(_snapshot)])
+router = APIRouter()
 _COMMENTS = {"auto_draft": "已按日志练习评分规则生成实战分，待教师复核。",
              "missing_evidence": "证据不足，请教师复核。"}
 _ITEMS = ("suspicious_source", "timeline", "remediation")
@@ -91,13 +93,64 @@ async def _detail(db, user, key, *, by_session):
         raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
 
 
-@router.get("/sessions/{session_id}/evaluation", response_model=EvaluationView)
-async def session_evaluation(session_id: str, user: CurrentUser, db: Database) -> EvaluationView:
+def _evaluation_boundary(cursor):
+    key = _after(cursor)
+    if key is None:
+        return None
+    instant, evaluation_id = key.split("|")
+    if not evaluation_id or urlsafe_b64encode(f":{key}".encode()).decode() != cursor:
+        raise ValueError
+    return _list_instant(instant), evaluation_id
+
+
+@router.get("/classes/{class_id}/evaluations", response_model=Page[EvaluationView],
+            responses=error_responses(400, 401, 403, 404, 500))
+async def class_evaluations(
+    class_id: str, user: deps.SnapshotUser, db: Database, student_id: str | None = None,
+    status: Literal["auto_draft", "missing_evidence", "teacher_reviewed", "confirmed", "archived"] | None = None,
+    from_time: str | None = Query(None, alias="from"), to: str | None = None,
+    limit: Limit = 20, cursor: str | None = None,
+) -> Page[EvaluationView]:
+    try:
+        if student_id is not None and (not student_id.strip() or "\0" in student_id):
+            raise ValueError
+        start = _list_instant(from_time) if from_time is not None else None
+        end = _list_instant(to) if to is not None else None
+        if start and end and start > end:
+            raise ValueError
+        after = _evaluation_boundary(cursor)
+    except (ValueError, OverflowError):
+        raise PlatformError(400, "VALIDATION_ERROR", "Invalid request parameters") from None
+    await _class(ClassesRepository(db), user, class_id, staff_only=True)
+    try:
+        rows, more = await list_class_evaluations(
+            db, user, class_id, limit=limit, student_id=student_id, status=status, start=start, end=end, after=after,
+        )
+        await verify_review_batch(db, user, [row for row in rows if row.version == 2])
+        items = [
+            _view(row, row.evidence_refs, row.evidence_refs["missing_items"]) if row.version == 2
+            else _project(row)
+            for row in rows
+        ]
+        boundary = None
+        if more:
+            last = items[-1]
+            key = f":{last.created_at.isoformat()}|{last.evaluation_id}"
+            boundary = urlsafe_b64encode(key.encode()).decode()
+        return Page[EvaluationView](items=items, next_cursor=boundary)
+    except Exception:
+        raise PlatformError(500, "INTERNAL_ERROR", "Internal server error") from None
+
+
+@router.get("/sessions/{session_id}/evaluation", response_model=EvaluationView,
+            responses=error_responses(401, 403, 404, 500))
+async def session_evaluation(session_id: str, user: deps.SnapshotUser, db: Database) -> EvaluationView:
     return await _detail(db, user, session_id, by_session=True)
 
 
-@router.get("/evaluations/{evaluation_id}", response_model=EvaluationView)
-async def evaluation_detail(evaluation_id: str, user: CurrentUser, db: Database) -> EvaluationView:
+@router.get("/evaluations/{evaluation_id}", response_model=EvaluationView,
+            responses=error_responses(401, 403, 404, 500))
+async def evaluation_detail(evaluation_id: str, user: deps.SnapshotUser, db: Database) -> EvaluationView:
     return await _detail(db, user, evaluation_id, by_session=False)
 
 
@@ -114,7 +167,16 @@ async def _notify_review(sequences):
             continue
 
 
-@review_router.post("/evaluations/{evaluation_id}/teacher-review", response_model=EvaluationView)
+@review_router.post("/evaluations/{evaluation_id}/teacher-review", response_model=EvaluationView, openapi_extra={
+    "parameters": [{
+        "in": "header", "name": "Idempotency-Key", "required": False,
+        "schema": {"type": "string", "minLength": 1},
+        "description": (
+            "If supplied, send exactly once. The raw value must match initial-review:{evaluation_id} byte for byte. "
+            "Empty, duplicate or mismatched values return 400. Replays do not return a cached success."
+        ),
+    }],
+})
 async def teacher_review(evaluation_id: str, body: TeacherReviewRequest, request: Request,
                          user: CurrentUser, db: Database, tasks: BackgroundTasks) -> EvaluationView:
     async def reauthenticate():
