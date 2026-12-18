@@ -61,11 +61,16 @@ def _networks(rows):
     return not expected  # No interfaces for code_exec in this closed projection.
 
 
+def _valid_stamp(stamp):
+    return (type(stamp) is tuple and len(stamp) == 6
+            and all(type(value) is str and value for value in stamp))
+
+
 def _observed(rows, stamp, expected):
     if len(rows) != len(expected):
         return False
     for row in rows:
-        if (type(row) is not tuple or not row or row[0] != stamp
+        if (type(row) is not tuple or not row or not _valid_stamp(row[0]) or row[0] != stamp
                 or not all(type(x) is str for x in row[1:]) or row[1:] not in expected):
             return False
         expected.remove(row[1:])
@@ -73,11 +78,13 @@ def _observed(rows, stamp, expected):
 
 
 def matches_topology(approved, t):
-    if (type(t) is not Topology or type(approved) is not tuple or len(approved) != 6
-            or not all(type(v) is str and v for v in approved)
+    if (type(t) is not Topology or not _valid_stamp(approved) or not _valid_stamp(t.stamp)
             or any(type(getattr(t, f.name)) is not tuple for f in fields(t))
             or t.stamp != approved or not _networks(t.networks)):
         return False
+    for rows in (t.published, t.mounts):
+        if len(rows) != 1 or type(rows[0]) is not tuple or not all(type(v) is str for v in rows[0]):
+            return False
     if t.published != (("web", "vm_only"),) or t.mounts != (("manager", "instance_engine"),):
         return False
     if not _labels(t.engine_scope) or set(t.engine_scope) != {"a", "b", "code_exec", "endpoints"}:

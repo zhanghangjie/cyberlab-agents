@@ -53,14 +53,17 @@ def _closure(edges, starts):
     return reachable
 
 
+def _valid_stamp(stamp):
+    return (type(stamp) is tuple and len(stamp) == 6
+            and all(type(value) is str and value for value in stamp))
+
+
 def matches_catalog(approved, snapshot):
     """Require the same independent run stamp used for topology observations."""
-    if (type(approved) is not tuple or len(approved) != 6
-            or not all(type(v) is str and v for v in approved)):
-        return False
     if (type(snapshot) is not Catalog or snapshot.defaults or snapshot.stale
-            or snapshot.stamp != approved
-            or any(type(getattr(snapshot, f.name)) is not tuple for f in fields(Catalog))):
+            or any(type(getattr(snapshot, f.name)) is not tuple for f in fields(Catalog))
+            or not _valid_stamp(approved) or not _valid_stamp(snapshot.stamp)
+            or snapshot.stamp != approved):
         return False
     for rows, width in ((snapshot.grants, 3), (snapshot.links, 3), (snapshot.owners, 3),
                         (snapshot.connections, 4), (snapshot.controls, 2)):
