@@ -52,7 +52,7 @@ def matches_cutover(c):
     if c.outcome == "interrupted_closed":
         return (len(origins) == 1 and not c.grants and c.rollback_window_end == 0
                 and tuple(when) == prefix + ("interrupt",))
-    obligations = {"create", "owner", "revoke_public", "revoke_others", "minimal", "sm_only"}
+    obligations = {"create", "owner", "revoke_public", "revoke_others", "minimal", "validator_only"}
     if (len(origins) != 2 or len(c.grants) != len(obligations)
             or {op for op, _ in c.grants} != obligations or len({tx for _, tx in c.grants}) != 1):
         return False
@@ -70,3 +70,46 @@ def matches_cutover(c):
                 "incompatible_closed")
     return (tuple(when) == prefix + activation + rollback
             and when["invalidate"] < c.rollback_window_end < c.replay_preserved_until)
+
+
+def matches_cutover_recovery(interrupted, readback, opened, rolled_back, writer_checks):
+    """R-064 §3.10.1 synthetic committed readback and sampled old-writer denials.
+
+    A readback is (source, second, snapshot). Ordered checkpoints can share
+    a second. These samples do not establish actual provenance or grant access.
+    """
+    if type(readback) is not tuple or len(readback) != 3:
+        return False
+    source, second, observed = readback
+    if (type(source) is not str or source != "independent_committed" or type(second) is not int
+            or not all(matches_cutover(c) for c in (interrupted, observed, opened, rolled_back))
+            or observed is interrupted or observed != interrupted
+            or interrupted.outcome != "interrupted_closed"
+            or opened.outcome != "open" or rolled_back.outcome != "rollback_closed"):
+        return False
+
+    prefix = interrupted.timeline[:-1]
+    if (opened.timeline[:len(prefix)] != prefix
+            or rolled_back.timeline[:len(opened.timeline)] != opened.timeline
+            or not interrupted.timeline[-1][1] <= second <= dict(opened.timeline)["rotate"]
+            or not set(interrupted.mappings) <= set(opened.mappings)
+            or set(opened.mappings) != set(rolled_back.mappings)
+            or set(opened.grants) != set(rolled_back.grants)):
+        return False
+    for earlier, later in ((interrupted, opened), (opened, rolled_back)):
+        if (earlier.quarantined != later.quarantined or set(earlier.retained) != set(later.retained)
+                or earlier.window_end != later.window_end
+                or earlier.replay_preserved_until > later.replay_preserved_until):
+            return False
+
+    start = next(i for i, (name, _) in enumerate(prefix) if name == "disable_old_writes")
+    expected = (interrupted.timeline[start:] + (("readback", second),)
+                + rolled_back.timeline[len(prefix):])
+    if type(writer_checks) is not tuple or len(writer_checks) != len(expected):
+        return False
+    for row, checkpoint in zip(writer_checks, expected):
+        if (type(row) is not tuple or len(row) != 3 or type(row[0]) is not str
+                or type(row[1]) is not int or type(row[2]) is not str
+                or row[:2] != checkpoint or row[2] != "disabled"):
+            return False
+    return True

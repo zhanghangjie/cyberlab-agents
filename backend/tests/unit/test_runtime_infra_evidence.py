@@ -163,3 +163,50 @@ class InfrastructureTests(unittest.TestCase):
                 self.assertFalse(matches_topology(RUN, replace(VM, probes=bad)))
             duplicate = swap(VM.probes, i, VM.probes[i-1])
             self.assertFalse(matches_topology(RUN, replace(VM, probes=duplicate)))
+
+    def test_native_stamps_for_every_evidence_source(self):
+        class Text(str):
+            pass
+
+        class Stamp(tuple):
+            pass
+
+        for bad in (Stamp(RUN), *(swap(RUN, i, Text(value)) for i, value in enumerate(RUN))):
+            for check, snapshot in ((matches_catalog, DB), (matches_topology, VM)):
+                self.assertFalse(check(bad, snapshot))
+                self.assertFalse(check(RUN, replace(snapshot, stamp=bad)))
+            for field in ("controls", "probes"):
+                rows = getattr(VM, field)
+                for i, row in enumerate(rows):
+                    mixed = swap(rows, i, swap(row, 0, bad))
+                    self.assertFalse(matches_topology(RUN, replace(VM, **{field: mixed})))
+
+    def test_native_publication_and_mount_identity(self):
+        class Text(str):
+            pass
+
+        class Pair(tuple):
+            pass
+
+        for field in ("published", "mounts"):
+            row, = getattr(VM, field)
+            for bad in (Pair(row), swap(row, 0, Text(row[0])), swap(row, 1, Text(row[1]))):
+                self.assertFalse(matches_topology(RUN, replace(VM, **{field: (bad,)})))
+
+    def test_validator_identity_and_topology_must_share_approved_run(self):
+        def accepted(db, topology):
+            return matches_catalog(RUN, db) and matches_topology(RUN, topology)
+
+        self.assertTrue(accepted(DB, VM))
+        other = swap(RUN, 3, "other-policy")
+        topology = replace(VM, stamp=other, controls=tuple(swap(r, 0, other) for r in VM.controls),
+                           probes=tuple(swap(r, 0, other) for r in VM.probes))
+        self.assertTrue(matches_topology(other, topology))
+        self.assertFalse(accepted(DB, topology))
+        self.assertFalse(accepted(replace(DB, stamp=other), VM))
+        for actor in ("api", "sm", "worker"):
+            pool = next(row[2] for row in DB.connections if row[0] == actor)
+            for idx, value in ((1, actor), (2, pool)):
+                mixed = tuple(swap(row, idx, value) if row[0] == "validator" else row
+                              for row in DB.connections)
+                self.assertFalse(accepted(replace(DB, connections=mixed), VM))

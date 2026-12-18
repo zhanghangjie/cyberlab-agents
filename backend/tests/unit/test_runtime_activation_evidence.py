@@ -108,7 +108,7 @@ OPEN = Cutover(
                      ("approved_run", 85), ("open", 86)),
     (("legacy_a", "g1", "legacy_a"), ("legacy_b", "g2", "legacy_b")),
     (("create", 4), ("owner", 4), ("revoke_public", 4), ("revoke_others", 4),
-     ("minimal", 4), ("sm_only", 4)),
+     ("minimal", 4), ("validator_only", 4)),
     "disabled", ("legacy_c", "isolated", "charged"), ("event", "loss", "history", "slot"),
     70, 0, 71,
 )
@@ -150,6 +150,17 @@ class CutoverTests(unittest.TestCase):
                 grants = OPEN.grants[:i] + row + OPEN.grants[i+1:]
                 self.assertFalse(matches_cutover(replace(OPEN, grants=grants)))
 
+    def test_activation_execute_is_exclusive_to_isolated_validator(self):
+        # R-066 §3.10.1: an SM module label alone cannot establish the login identity.
+        for sample in (OPEN, BACK):
+            base = tuple(row for row in sample.grants if row[0] != "validator_only")
+            for extra in ((), (("sm_only", 4),), (("ordinary_sm", 4),),
+                          (("validator_only", 4), ("sm_only", 4)), (("validator_only", 5),)):
+                with self.subTest(outcome=sample.outcome, extra=extra):
+                    self.assertFalse(matches_cutover(replace(sample, grants=base + extra)))
+            with self.subTest(outcome=sample.outcome, valid=True):
+                self.assertTrue(matches_cutover(sample))
+
     def test_replay_window_precedes_verification(self):
         for sample in (OPEN, BACK):
             for checkpoint, allowed, rejected in (
@@ -167,3 +178,40 @@ class CutoverTests(unittest.TestCase):
         self.assertFalse(matches_cutover(replace(BACK, replay_preserved_until=160)))
         self.assertFalse(matches_cutover(replace(BACK, outcome="open")))
         self.assertFalse(matches_cutover(replace(BACK, timeline=BACK.timeline + (("open", 162),))))
+
+    def test_interrupted_cutover_requires_independent_committed_history(self):
+        from runtime_cutover_evidence import matches_cutover_recovery
+
+        observed = replace(CLOSED)
+        readback = ("independent_committed", 8, observed)
+        checkpoints = CLOSED.timeline[5:] + (("readback", 8),) + BACK.timeline[7:]
+        checks = tuple((name, at, "disabled") for name, at in checkpoints)
+
+        def accepted(read=readback, opened=OPEN, back=BACK, writers=checks):
+            return matches_cutover_recovery(CLOSED, read, opened, back, writers)
+
+        self.assertTrue(accepted())
+        for bad in (None, list(readback), readback[:2], ("unknown", 8, observed),
+                    ("uncommitted", 8, observed), (readback[0], 8, CLOSED),
+                    (readback[0], 8, replace(observed, mappings=OPEN.mappings[1:])),
+                    (readback[0], 8, replace(observed, quarantined=("legacy_c", "isolated", "free")))):
+            self.assertFalse(accepted(read=bad))
+        for at in (7, 9, 8.0, True):
+            self.assertFalse(accepted(read=(readback[0], at, observed)))
+
+        fork = (("legacy_a", "g3", "legacy_a"), OPEN.mappings[1])
+        self.assertTrue(matches_cutover(replace(OPEN, mappings=fork)))
+        self.assertFalse(accepted(opened=replace(OPEN, mappings=fork), back=replace(BACK, mappings=fork)))
+        self.assertFalse(accepted(back=replace(BACK, mappings=fork)))
+        self.assertFalse(accepted(opened=replace(OPEN, replay_preserved_until=162)))
+        self.assertFalse(accepted(back=replace(BACK, window_end=69)))
+        self.assertFalse(accepted(back=replace(BACK, grants=tuple((op, 5) for op, _ in BACK.grants))))
+        self.assertFalse(accepted(back=replace(BACK, timeline=(("close", 2),) + BACK.timeline[1:])))
+
+        for bad in (None, list(checks), checks[::-1], checks + checks[:1]):
+            self.assertFalse(accepted(writers=bad))
+        for i, (name, at, state) in enumerate(checks):
+            self.assertFalse(accepted(writers=checks[:i] + checks[i+1:]))
+            for bad in ((name, at, "resumed"), (name, at, "unknown"), (name, at + 1, state),
+                        (name, float(at), state), (name, at), None, list(checks[i])):
+                self.assertFalse(accepted(writers=checks[:i] + (bad,) + checks[i+1:]))
