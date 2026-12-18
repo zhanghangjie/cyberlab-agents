@@ -4,7 +4,8 @@ import unittest
 from dataclasses import fields, replace
 
 from runtime_handoff_evidence import Loss, Scan, matches_handoff
-from runtime_rebuild_evidence import Admission, matches_rebuild
+from runtime_handoff_evidence import Handoff, handoff_progress, matches_prior_end
+from runtime_rebuild_evidence import Admission, matches_rebuild, matches_linked_rebuild
 
 
 SOURCE = ("old", "box", "g1", "student", "loss")
@@ -179,3 +180,141 @@ class RebuildTests(unittest.TestCase):
         for bad in (replace(CREATE, authorized=False), replace(CREATE, window_open=False),
                     replace(CREATE, available=(1, True, 1, 1))):
             self.assertFalse(matches_rebuild(HISTORY, (bad,)))
+
+
+NEW = replace(CREATE, original_score=None)
+WAIT = replace(SCAN, other_key="busy", after=(), writes=(), disposition="wait")
+PENDING = replace(REJECT, original_score=None, loss=REJECT.loss[:4] + ("active", "pending"))
+
+
+def linked(scans, counts, *requests, loss=LOSS):
+    return matches_linked_rebuild(loss, scans, HISTORY, requests, counts)
+
+
+class LossOrderTests(unittest.TestCase):
+    """§5.7.2: verify both commits and what each admission could already see."""
+
+    def test_prior_end_or_stop_prevents_loss(self):
+        for pair in (("ready", "provisioning"), ("running", "active")):
+            for reason in ("already_stopping", "already_ended"):
+                prior = replace(LOSS, locked=(*pair, reason), writes=())
+                self.assertTrue(matches_prior_end(prior, ()))
+                self.assertFalse(matches_handoff(prior, ()))
+                self.assertFalse(matches_prior_end(prior, (SCAN,)))
+                self.assertFalse(matches_prior_end(replace(prior, writes=LOSS.writes), ()))
+                self.assertFalse(linked((), (0,), NEW, loss=prior))
+            unknown = replace(LOSS, locked=(*pair, "unknown"), writes=())
+            self.assertIsNone(handoff_progress(unknown, ()))
+
+    def test_cleanup_cannot_substitute_for_committed_abort(self):
+        rollback = Scan(SOURCE, "rb", 45, "rolled_back", (), (), "clear", (), (), "rescan")
+        scans = (rollback, SCAN, REPEAT)
+        failed = replace(LOSS, writes=())
+        self.assertEqual(handoff_progress(failed, ()), (Handoff.NOT_COMMITTED, None))
+        self.assertFalse(linked((), (0,), PENDING, loss=failed))
+        self.assertEqual(handoff_progress(LOSS, scans), (Handoff.HANDED, 2))
+        for pair in (("ready", "provisioning"), ("running", "active")):
+            loss = replace(LOSS, locked=(*pair, "missing_no_race"))
+            pending = replace(PENDING, loss=swap(PENDING.loss, 4, pair[1]))
+            self.assertTrue(linked((), (0,), pending, loss=loss))
+            self.assertFalse(linked((), (0,), NEW, loss=loss))
+            for count in range(4):
+                self.assertEqual(linked(scans, (count,), NEW, loss=loss), count >= 2)
+                self.assertEqual(linked(scans, (count,), pending, loss=loss), count < 2)
+            self.assertTrue(linked(scans, (1, 2), pending, NEW, loss=loss))
+
+    def test_busy_can_defer_queue_alone_or_abort_as_well(self):
+        later = replace(SCAN, transaction="late", at=60,
+                        writes=tuple(("late", *row[1:]) for row in SCAN.writes))
+        handed = replace(WAIT, writes=ABORT)
+        queued = replace(later, writes=later.writes[3:])
+        self.assertEqual(handoff_progress(LOSS, (WAIT,)), (Handoff.PENDING, None))
+        self.assertTrue(linked((WAIT,), (1,), PENDING))
+        self.assertFalse(linked((WAIT,), (1,), NEW))
+        self.assertFalse(linked((WAIT, later), (1,), NEW))
+        self.assertTrue(linked((WAIT, later), (2,), NEW))
+        self.assertTrue(linked((handed, queued), (1,), NEW))
+        self.assertTrue(linked((handed, queued), (2,), NEW))
+        self.assertFalse(linked((handed, later), (2,), NEW))
+        duplicate = replace(queued, before=TASK)
+        self.assertFalse(linked((SCAN, duplicate), (2,), NEW))
+
+    def test_terminal_evaluation_task_is_not_the_handoff(self):
+        for status, result in (("failed", "pending"), ("cancelled", "pending"), ("succeeded", "recheck")):
+            task = TASK[:-2] + (status, 1)
+            scan = replace(SCAN, before=task, after=task, writes=ABORT, disposition=result)
+            self.assertFalse(linked((scan,), (0,), NEW))
+            self.assertTrue(linked((scan,), (1,), NEW))
+
+    def test_grade_is_original_only_and_cannot_authorize_early_creation(self):
+        self.assertFalse(matches_rebuild(HISTORY, (NEW,)))
+        self.assertFalse(linked((SCAN,), (1,), CREATE))
+        for value in (0, 1, 84, 100):
+            grade = ("old", "evaluation", value)
+            loss = replace(LOSS, grade=grade)
+            scan = replace(SCAN, grade=grade, writes=ABORT, after=(), disposition="evaluated")
+            good = replace(CREATE, original_score=value)
+            self.assertTrue(linked((scan,), (1,), good, loss=loss))
+            self.assertFalse(linked((scan,), (0,), good, loss=loss))
+            for bad in (None, bool(value), float(value), value+1):
+                self.assertFalse(linked((scan,), (1,), replace(good, original_score=bad), loss=loss))
+            self.assertFalse(linked((scan,), (1,), replace(good, inherited=(value,)), loss=loss))
+
+    def test_visible_prefix_replay_and_uniqueness(self):
+        scans = (SCAN, REPEAT)
+        read = replace(REJECT, result="read", target="next", available=(0, 0, 0, 0), original_score=None)
+        for counts in ((1, 1), (1, 2), (2, 2)):
+            self.assertTrue(linked(scans, counts, NEW, read))
+        for counts in (None, (), (1,), (1, 2, 2), [1, 2], (True, 2), (1, 2.0), (2, 1), (1, 3)):
+            self.assertFalse(linked(scans, counts, NEW, read))
+        self.assertFalse(linked(scans, (-1,), PENDING))
+        self.assertFalse(linked(scans, (1, 2), NEW, replace(read, writes=NEW.writes)))
+        self.assertFalse(linked(scans, (1, 2), NEW, replace(read, key="other")))
+        self.assertTrue(linked(scans, (1, 2), NEW, replace(REJECT, key="other", original_score=None)))
+
+    def test_source_identity_and_transactions(self):
+        old = replace(REJECT, key="old-key", source="", target="old", result="read", original_score=None)
+        self.assertTrue(linked((SCAN, REPEAT), (0,), old))
+        for tx in ("m", "w", "r"):
+            reused = replace(old, transaction=tx)
+            self.assertFalse(linked((SCAN, REPEAT), (0,), reused))
+        for i, label in enumerate(SOURCE):
+            writes = tuple(tuple("x" if v == label else v for v in row) for row in LOSS.writes)
+            other = replace(LOSS, binding=swap(SOURCE, i, "x"), writes=writes)
+            self.assertTrue(matches_handoff(other, ()))
+            self.assertFalse(linked((), (0,), PENDING, loss=other))
+        for i in range(4):
+            self.assertFalse(linked((), (0,), replace(PENDING, loss=swap(PENDING.loss, i, "x"))))
+        self.assertFalse(linked((), (0,), replace(PENDING, released=swap(PENDING.released, 1, "x"))))
+
+    def test_nested_types_checked_before_equality(self):
+        class Alias(str):
+            def __eq__(self, other):
+                raise AssertionError("unexpected field comparison")
+
+            __ne__ = __eq__
+
+        bad = replace(LOSS, locked=swap(LOSS.locked, 2, Alias("already_stopping")))
+        self.assertFalse(matches_handoff(bad, (SCAN,)))
+        self.assertFalse(matches_handoff(LOSS, (SCAN, replace(REPEAT, before=swap(TASK, 1, Alias("old"))))))
+        forged = (swap(ABORT[0], 1, Alias("worker")), *SCAN.writes[1:])
+        self.assertFalse(linked((replace(SCAN, writes=forged),), (1,), NEW))
+        scope = swap(SCOPE, 0, Alias("student"))
+        for request in (replace(NEW, loss=swap(NEW.loss, 0, Alias("old"))),
+                        replace(NEW, released=swap(NEW.released, 1, Alias("g1"))),
+                        replace(NEW, scope=scope), replace(NEW, provisioned=swap(NEW.provisioned, 4, scope))):
+            self.assertFalse(linked((SCAN,), (1,), request))
+
+    def test_successor_replay_checks_supplied_evidence_only(self):
+        read = replace(REJECT, result="read", target="next", available=(0, 0, 0, 0), original_score=None)
+        for good in (read, replace(read, loss=()), replace(read, released=()), replace(read, loss=(), released=())):
+            self.assertTrue(linked((SCAN,), (1, 1), NEW, good))
+        for bad in (replace(read, loss=PENDING.loss), replace(read, loss=swap(read.loss, 0, "wrong")),
+                    replace(read, released=swap(read.released, 1, "wrong"))):
+            self.assertFalse(linked((SCAN,), (1, 1), NEW, bad))
+
+    def test_instance_cannot_mask_admission_field_types(self):
+        forged = replace(CREATE, original_score=84.0)
+        vars(forged)["__dataclass_fields__"] = {}
+        self.assertTrue(matches_rebuild(HISTORY, (CREATE,)))
+        self.assertFalse(matches_rebuild(HISTORY, (forged,)))
