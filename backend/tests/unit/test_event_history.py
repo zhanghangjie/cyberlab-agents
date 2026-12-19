@@ -1,11 +1,16 @@
 """R-117, phase2 §3.3.19: offline history authorization and projection checks."""
 import unittest
+from base64 import urlsafe_b64encode
 from datetime import UTC, datetime
 
+import httpx
+from sqlalchemy import event
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Session
 
 from cyberlab.db.models.events import Event
 from cyberlab.domain.auth.models import UserView
+from cyberlab.main_api import create_app
 
 NOW = datetime(2026, 1, 2, tzinfo=UTC)
 
@@ -22,6 +27,51 @@ def _sql(role, sid=None, kind=None, visibility=None):
 
 
 class EventHistoryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unauthenticated_without_transaction(self):
+        calls = []
+
+        def reject(session, transaction):
+            calls.append(True)
+            raise AssertionError("Unexpected database transaction")
+
+        transport = httpx.ASGITransport(app=create_app(), raise_app_exceptions=False)
+        event.listen(Session, "after_transaction_create", reject)
+        try:
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                reply = await client.get("/api/v1/events")
+                self.assertEqual(reply.status_code, 401)
+                self.assertEqual(reply.json()["error"]["code"], "UNAUTHENTICATED")
+        finally:
+            event.remove(Session, "after_transaction_create", reject)
+        self.assertFalse(calls)
+
+    def test_contract(self):
+        spec = create_app().openapi()
+        op = spec["paths"]["/api/v1/events"]["get"]
+        params = {p["name"]: p["schema"] for p in op["parameters"]}
+        self.assertEqual(set(params), {"session_id", "event_type", "visibility", "after_seq", "cursor", "limit"})
+        self.assertEqual([params["limit"][k] for k in ("minimum", "maximum", "default")], [1, 100, 20])
+        self.assertTrue({"400", "401", "403", "500"} <= op["responses"].keys())
+        ref = op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+        page = spec["components"]["schemas"][ref.split("/")[-1]]
+        self.assertEqual(page["properties"]["items"]["items"]["$ref"], "#/components/schemas/EventView")
+
+    def test_boundary(self):
+        from cyberlab.api.middleware.errors import PlatformError
+        from cyberlab.api.v1.events import _event_boundary
+
+        self.assertEqual(_event_boundary("000", None), 0)
+        self.assertEqual(_event_boundary("2", "Ojk="), 9)
+        self.assertEqual(_event_boundary("10", "Ojk="), 10)
+        self.assertEqual(_event_boundary(str(2**63 - 1), None), 2**63 - 1)
+        for raw in ("", "+1", " 0", "-1", "１", "0" * 20, str(2**63)):
+            with self.subTest(raw=raw), self.assertRaises((ValueError, PlatformError)):
+                _event_boundary(raw, None)
+        keys = (":0", ":01", ":１", ":+1", "9", ":" + str(2**63))
+        for token in ["", "Ojk", "Ojl="] + [urlsafe_b64encode(k.encode()).decode() for k in keys]:
+            with self.subTest(token=token), self.assertRaises((ValueError, PlatformError)):
+                _event_boundary("0", token)
+
     def test_sql_scope_and_intersection(self):
         student = _sql("student", "s", "session.started", "admin")
         for part in ("sessions.student_id = 'u'", "session_id = 's'", "events.event_type = 'session.started'",
