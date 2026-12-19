@@ -21,12 +21,7 @@ _FIELD_ADAPTERS = {
 }
 
 
-async def append_event(tx: AsyncSession, event: Event) -> int:
-    """Append within an active caller-owned transaction and return the pending sequence."""
-    if not tx.in_transaction() or not tx.is_active:
-        raise ValueError("append_event requires an active transaction")
-
-    payload = deepcopy(event.payload_json)
+def validate_event(event: Event, payload: dict) -> tuple[str, bool]:
     if not isinstance(payload, dict):
         raise ValueError("Invalid event payload")
     validate_payload_safety(event.event_type, payload)
@@ -71,6 +66,16 @@ async def append_event(tx: AsyncSession, event: Event) -> int:
         or event.session_id is not None or not event.actor_id
     ):
         raise ValueError("Invalid user audit envelope")
+    return visibility, revision
+
+
+async def append_event(tx: AsyncSession, event: Event) -> int:
+    """Append within an active caller-owned transaction and return the pending sequence."""
+    if not tx.in_transaction() or not tx.is_active:
+        raise ValueError("append_event requires an active transaction")
+
+    payload = deepcopy(event.payload_json)
+    visibility, revision = validate_event(event, payload)
     values = dict(
         event_id=event.event_id,
         event_type=event.event_type,
